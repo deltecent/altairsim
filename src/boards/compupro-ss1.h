@@ -189,6 +189,8 @@ private:
     // interrupt wire, and arm one alarm for the next moment the chip changes on its own.
     void     refresh();
     uint64_t nextEdge() const;
+    // Latch the IR edges since the last sample into both 8259As (see the .cpp).
+    void     senseEdges();
 
     // The 8253's counter clock: pin-49 ticks of the bus CLOCK, or 0 with no clock or bus.
     uint64_t pin49() const;
@@ -229,6 +231,11 @@ private:
     // is always 0 at an instruction boundary, which is the only place a snapshot lands.
     uint8_t  intaByte_ = 0;
     uint16_t intaAddr_ = 0;
+
+    // The pin-49 tick of the last senseEdges(): a timer rise after it and up to now is an
+    // edge even if OUT reads high at both samples. Not serialized: a restore re-anchors it
+    // at the restored time, and a rise from before the snapshot is in the 8259A's latch.
+    uint64_t sensedAt_ = 0;
 
     Clock::Handle wake_ = Clock::kNone;
 };

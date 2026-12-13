@@ -77,6 +77,12 @@ public:
     // CARD's nextEdge() folds these in once an OUT feeds an enabled interrupt (Phase 4).
     uint64_t nextEdge(int n, uint64_t now) const;
 
+    // Did counter n's OUT rise (low to high) at an edge after `from` and at or before `to`?
+    // The card samples OUT only when it runs, and a mode 2 low pulse is one tick wide, so
+    // two samples that both read high can hide a rise. An edge-triggered 8259A on OUT must
+    // still see it: the card asks here and latches the edge (compupro-ss1.cpp).
+    bool roseBetween(int n, uint64_t from, uint64_t to) const;
+
     std::string describe(uint64_t now) const;  // "C0 mode2 count=1234 OUT=1; ..."
 
     // A snapshot keeps each counter's phase (the edges since its load), not the edge it

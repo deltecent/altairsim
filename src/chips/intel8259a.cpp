@@ -111,8 +111,10 @@ int Intel8259a::winner(uint8_t live) const {
     return -1;
 }
 
-void Intel8259a::senseEdges(uint8_t live) {
-    edge_ |= (uint8_t)(live & ~pins_);  // rising edges latch; masked in level mode's math
+void Intel8259a::senseEdges(uint8_t live, uint8_t rose) {
+    // Rising edges latch, the sampled ones and the ones the card reports; masked in level
+    // mode's math.
+    edge_ |= (uint8_t)((live & ~pins_) | rose);
     pins_ = live;
 }
 

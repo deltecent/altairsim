@@ -221,6 +221,28 @@ uint64_t Intel8253::nextEdge(int n, uint64_t now) const {
     return (uint64_t)(c.loadTick_ + (int64_t)eNext);
 }
 
+bool Intel8253::roseBetween(int n, uint64_t from, uint64_t to) const {
+    const Counter& c = c_[n];
+    if (!c.armed || to <= from) return false;
+
+    // In ticks since the load: a rise at elapsed tick r counts when ef < r <= et. A sample
+    // from before the load reads 0, and no mode rises at the load itself.
+    uint32_t N  = effectiveN(c);
+    uint64_t ef = elapsed(c, from), et = elapsed(c, to);
+    switch (c.mode) {
+    case 0:  // the one rise, at terminal count
+        return ef < N && N <= et;
+    case 4:  // the strobe is low for tick N, and OUT rises at N + 1
+        return ef < (uint64_t)N + 1 && (uint64_t)N + 1 <= et;
+    case 2:  // OUT rises at each reload, at every multiple of N
+    case 3:
+        // N = 1 has no low tick: mode 3 stays high, and mode 2 (not a legal count) low.
+        return N >= 2 && et / N > ef / N;
+    default:  // modes 1, 5: no self-driven edge (see outOf)
+        return false;
+    }
+}
+
 uint16_t Intel8253::toBcd(uint32_t v) {
     v %= 10000;
     return (uint16_t)(((v / 1000 % 10) << 12) | ((v / 100 % 10) << 8) |
