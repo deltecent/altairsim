@@ -10,6 +10,22 @@ register, the bit or the command that was wrong.
 
 ---
 
+## Unreleased
+
+**Fixes.**
+
+- The CompuPro SS-1, `ss1`, answers an interrupt acknowledge when the request went away after
+  the processor saw it (issue #992). With the processor flat out, a timer `OUT` line can fall
+  between pin 73 and the acknowledge. The board did not answer the acknowledge. The bus read
+  `FF`, the processor executed `RST 7`, and pin 73 stayed on, so the processor took the
+  interrupt again. Now the board answers as a real 8259A does, with a CALL to the slave's IR7
+  address. That answer sets no in-service bit, and pin 73 goes off.
+- An 8253 timer in mode 2 on the `ss1` interrupts each period when the 8259A is in edge-triggered
+  mode (issue #992). In mode 2, `OUT` is low for one tick of the 2 MHz clock in each period. The
+  board found a rising edge only when one look at `OUT` saw it low and the next saw it high.
+  Because a look almost never falls on the low tick, the timer interrupted once. Now the board
+  gets each rising edge from the counter's schedule.
+
 ## 1.4.0
 
 **1.4.0 adds `FAULT`, which makes a sector of a disk bad to test the retry code of a guest. It

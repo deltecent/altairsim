@@ -719,6 +719,42 @@ void test_ss1() {
         CHECK(g.t.nextEdge(1, g.now) == b1 + 9, "mode 2 next edge is the low pulse (count 1)");
     }
 
+    SECTION("SS-1 8253 -- roseBetween finds a rising OUT edge between two samples");
+    {
+        // The board samples OUT at moments of its own choosing; a mode 2 low pulse is one
+        // tick wide, so a rising edge can lie between two samples that both read high.
+        TimerRig g;
+        CHECK(!g.t.roseBetween(0, g.now, g.now + 1000), "a disarmed counter never rises");
+
+        g.t.writeControl(ctrl(0, kLsb, 2), g.now);  // mode 2, N = 10: low at 9, high at 10
+        g.t.writeCounter(0, 10, g.now);
+        uint64_t b = g.now;
+        CHECK(!g.t.roseBetween(0, b, b + 9), "mode 2: the low tick is a fall, not a rise");
+        CHECK(g.t.roseBetween(0, b + 9, b + 10), "mode 2: OUT rises at the reload");
+        CHECK(g.t.out(0, b + 5) && g.t.out(0, b + 15) && g.t.roseBetween(0, b + 5, b + 15),
+              "mode 2: high at both samples, and still a rise between them");
+        CHECK(!g.t.roseBetween(0, b + 10, b + 19), "mode 2: no rise inside one period");
+        CHECK(!g.t.roseBetween(0, b + 15, b + 15), "an empty interval has no edge");
+
+        g.t.writeControl(ctrl(1, kLsb, 3), g.now);  // mode 3, N = 10: rises at 10, 20, ...
+        g.t.writeCounter(1, 10, g.now);
+        b = g.now;
+        CHECK(g.t.roseBetween(1, b + 3, b + 12), "mode 3: the rise at the period boundary");
+        CHECK(!g.t.roseBetween(1, b + 11, b + 19), "mode 3: the fall at mid-period is not a rise");
+
+        g.t.writeControl(ctrl(2, kLsb, 0), g.now);  // mode 0, N = 100: one rise, at TC
+        g.t.writeCounter(2, 100, g.now);
+        b = g.now;
+        CHECK(g.t.roseBetween(2, b + 50, b + 150), "mode 0: the rise at terminal count");
+        CHECK(!g.t.roseBetween(2, b + 100, b + 200), "mode 0: and none after it");
+
+        g.t.writeControl(ctrl(2, kLsb, 4), g.now);  // mode 4, N = 5: low at 5, high at 6
+        g.t.writeCounter(2, 5, g.now);
+        b = g.now;
+        CHECK(!g.t.roseBetween(2, b, b + 5), "mode 4: the strobe's fall is not a rise");
+        CHECK(g.t.roseBetween(2, b + 5, b + 6), "mode 4: OUT rises one tick after the strobe");
+    }
+
     SECTION("SS-1 8253 -- BCD counting");
     {
         TimerRig g;
@@ -1099,6 +1135,74 @@ void test_ss1() {
         CHECK(ss1->read(ic) == 0x1C, "INTA 2: the slave's IR7 address low (0x221C)");
         CHECK(ss1->read(ic) == 0x22, "INTA 3: address high");
         CHECK(ss1->slave().isr() == 0x00, "the default IR7 sets no slave in-service bit");
+    }
+
+    SECTION("SS-1 board -- a request gone before the acknowledge is the default IR7, not FFh");
+    {
+        // Flat out, the 8253 counts host time, and the card's alarm is a T-state estimate.
+        // So OUT can fall with nothing re-driving pin 73: the CPU still sees the interrupt
+        // and acknowledges it. A real 8259A answers that INTA with its default IR7. Before,
+        // the SS-1 claimed the cycle only while the request was live, so nothing drove the
+        // bus, an 8086 read vector FFh, and pin 73 stayed up for the next instruction too.
+        Machine  m;
+        uint64_t ns = 1000000000;
+        m.bus.busClock().setHostNs([&ns] { return ns; });
+        auto* ss1 = buildIntMachine(m);
+        std::string err;
+        setProperty(*(dynamic_cast<Board*>(m.find("cpu0"))), "clock_hz", "0", err);  // flat out
+
+        // Timer 0, mode 3, N = 100: OUT high 50 ticks (25 us), then low 50 ticks.
+        m.bus.ioWrite(0x57, ctrl(0, kLsb, 3));
+        m.bus.ioWrite(0x54, 100);
+        initSs1Pics(m, 0x50, (uint8_t)(~(1u << 7) & 0xFFu), (uint8_t)(~(1u << 1) & 0xFFu), 0x15);
+        ns += 30000;  // tick 60: the low half
+        m.pump();
+        CHECK(!m.bus.intPending(), "OUT low: nothing asking");
+        ns += 25000;  // tick 110: OUT rose at 100
+        m.pump();
+        CHECK(m.bus.intPending(), "the rising edge raises slave IR1 -> master IR7 -> pin 73");
+
+        ns += 30000;  // tick 170: OUT fell at 150, and nothing ran to see it
+        CHECK(m.bus.intPending(), "pin 73 still shows the request the CPU last saw");
+        CHECK(m.bus.intAck() == 0xCD, "INTA 1: the SS-1 answers, the bus does not float");
+        CHECK(m.bus.intAck() == 0x1C, "INTA 2: the slave's IR7 address low (0x221C)");
+        CHECK(m.bus.intAck() == 0x22, "INTA 3: address high");
+        CHECK(ss1->master().isr() == 0x00 && ss1->slave().isr() == 0x00,
+              "the default IR7 sets no in-service bit, so no EOI is owed");
+        CHECK(!m.bus.intPending(), "and pin 73 drops: the CPU does not take it again");
+    }
+
+    SECTION("SS-1 board -- edge mode: a mode 2 rate generator interrupts each period");
+    {
+        // Mode 2's OUT is low for one tick a period. The card samples OUT when it runs,
+        // which almost never lands on that tick, so both samples read high. The rising
+        // edge comes from the counter's schedule instead.
+        Machine  m;
+        uint64_t ns = 1000000000;
+        m.bus.busClock().setHostNs([&ns] { return ns; });
+        buildIntMachine(m);
+        std::string err;
+        setProperty(*(dynamic_cast<Board*>(m.find("cpu0"))), "clock_hz", "0", err);  // flat out
+
+        // Timer 0, mode 2, N = 100: low for tick 99, high again at 100 (50 us a period).
+        m.bus.ioWrite(0x57, ctrl(0, kLsb, 2));
+        m.bus.ioWrite(0x54, 100);
+        initSs1Pics(m, 0x50, (uint8_t)(~(1u << 7) & 0xFFu), (uint8_t)(~(1u << 1) & 0xFFu), 0x15);
+        ns += 40000;  // tick 80
+        m.pump();
+        CHECK(!m.bus.intPending(), "OUT high since ICW1, no edge yet");
+        ns += 20000;  // tick 120: the low tick and the rise both went by
+        m.pump();
+        CHECK(m.bus.intPending(), "the rise between two high samples raises pin 73");
+        CHECK(m.bus.intAck() == 0xCD, "INTA 1: CALL");
+        CHECK(m.bus.intAck() == 0x04, "INTA 2: the slave's IR1 address low (0x2204)");
+        CHECK(m.bus.intAck() == 0x22, "INTA 3: address high");
+        m.bus.ioWrite(0x52, 0x20);  // EOI the slave
+        m.bus.ioWrite(0x50, 0x20);  // and the master
+        CHECK(!m.bus.intPending(), "served: nothing asking");
+        ns += 50000;  // tick 220: the next period's rise at 200
+        m.pump();
+        CHECK(m.bus.intPending(), "the next period asks again");
     }
 
     SECTION("SS-1 board -- the UART's RxRDY interrupts through the cascade");

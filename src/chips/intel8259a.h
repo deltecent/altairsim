@@ -79,8 +79,10 @@ public:
     bool intOut(uint8_t live) const { return winner(live) >= 0; }  // the INT pin
 
     // EDGE bookkeeping for edge-triggered mode; the CARD calls this at its sample points.
-    // A no-op to intOut() in level-triggered mode (but it still tracks the pins).
-    void senseEdges(uint8_t live);
+    // A no-op to intOut() in level-triggered mode (but it still tracks the pins). `rose`
+    // is the lines the card knows rose since its last sample even if both samples read
+    // the same level (a pulse narrower than the sampling, such as an 8253 mode 2 OUT).
+    void senseEdges(uint8_t live, uint8_t rose = 0);
 
     // ACKNOWLEDGE: latch the winner into ISR (and, in edge mode, drop its request
     // latch). Returns the level acknowledged. With nothing serviceable -- the request

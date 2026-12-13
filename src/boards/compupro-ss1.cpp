@@ -58,10 +58,16 @@ Ss1Board::~Ss1Board() {
 // ports are read/write with a chip fitted; empty, they float (the stock board), as does
 // the UART status port on a write.
 //
-// AND THE IntAck CYCLE, but only when the master would actually interrupt OR a CALL
-// fetch is already in progress: once the acknowledge starts, the board must keep
-// claiming the cycle to drive all three CALL bytes even though the first one set the
-// in-service bit that drops the master's INT. Pure -- intaByte_ is read, not moved.
+// AND THE IntAck CYCLE: when the master would interrupt, OR a CALL fetch is already in
+// progress (once the acknowledge starts, the board must keep claiming the cycle to drive
+// all three CALL bytes even though the first one set the in-service bit that drops the
+// master's INT), OR the board still drives pin 73 for a master request that has gone.
+// That last case is real: in edge mode a request needs its IR line high until the
+// acknowledge, and flat out a timer OUT can fall after the CPU saw INT. A real 8259A still
+// answers that INTA, with its default IR7 (intAckByte()). Unanswered, the bus floats to
+// FFh, the 8080 executes RST 7, and pin 73 stays up. Only the UART's legacy
+// `interrupt = int` jumper drives pin 73 without the master, and while it alone explains
+// the pin the board does not claim. Pure -- intaByte_ and the latched pin are read.
 bool Ss1Board::decodes(const BusCycle& c) const {
     if (!enabled_) return false;
     if ((c.type == Cycle::IoWrite || c.type == Cycle::IoRead) && mathFitted() &&
@@ -86,8 +92,13 @@ bool Ss1Board::decodes(const BusCycle& c) const {
                p == uartDataPort() || p == uartStatusPort() || p == uartModePort() ||
                p == uartCmdPort();
     }
-    if (c.type == Cycle::IntAck)
-        return intaByte_ != 0 || (clock_ && master_.intOut(masterLive()));
+    if (c.type == Cycle::IntAck) {
+        if (intaByte_ != 0) return true;
+        if (!clock_) return false;
+        if (master_.intOut(masterLive())) return true;
+        const bool legacy = uart_.jumper == IrqJumper::Int && uart_.rxReady();
+        return intWire() && !legacy;  // the master's request went after the CPU saw it
+    }
     return false;
 }
 
@@ -105,10 +116,11 @@ bool Ss1Board::decodes(const BusCycle& c) const {
 // A chip with nothing serviceable answers with its DEFAULT IR7 (the IR7 vector, no ISR
 // bit). For the slave that is its own IR7 address. A master default IR7 is level 7,
 // which is the cascade input here, so it goes to the slave the same way -- the data
-// sheet does not spell that corner out. decodes() claims the cycle only while the
-// master's INT is live, so from the bus neither default is reached today.
+// sheet does not spell that corner out. decodes() claims the cycle when the board drives
+// pin 73 for a request that has gone, so the slave's default IR7 is what the CPU gets.
 uint8_t Ss1Board::intAckByte() {
     if (intaByte_ == 0) {
+        senseEdges();  // a timer edge since the last sample counts at this acknowledge
         int mlvl = master_.acknowledge(masterLive());
 
         Intel8259a* src = &master_;
@@ -189,18 +201,20 @@ void Ss1Board::write(const BusCycle& c) {
     }
 
     // The dual 8259A. Programming a controller (a mask write, an EOI, a mode change)
-    // can move the master's INT, so every path falls through to refresh().
-    if (p == picMaster0Port()) { master_.write(false, c.data); refresh(); return; }
-    if (p == picMaster1Port()) { master_.write(true, c.data); refresh(); return; }
-    if (p == picSlave0Port())  { slave_.write(false, c.data); refresh(); return; }
-    if (p == picSlave1Port())  { slave_.write(true, c.data); refresh(); return; }
+    // can move the master's INT, so every path falls through to refresh(). Each one first
+    // latches the edges up to now, so a write (ICW1 resets the edge sense) acts after them.
+    if (p == picMaster0Port()) { senseEdges(); master_.write(false, c.data); refresh(); return; }
+    if (p == picMaster1Port()) { senseEdges(); master_.write(true, c.data); refresh(); return; }
+    if (p == picSlave0Port())  { senseEdges(); slave_.write(false, c.data); refresh(); return; }
+    if (p == picSlave1Port())  { senseEdges(); slave_.write(true, c.data); refresh(); return; }
 
     // The 8253. Its OUT lines feed the slave 8259A now (Phase 4), so a programming
-    // write can change an interrupt input -- refresh() re-samples and re-arms.
-    if (p == timerCtlPort()) { timer_.writeControl(c.data, pin49()); refresh(); return; }
-    if (p == timer0Port())   { timer_.writeCounter(0, c.data, pin49()); refresh(); return; }
-    if (p == timer1Port())   { timer_.writeCounter(1, c.data, pin49()); refresh(); return; }
-    if (p == timer2Port())   { timer_.writeCounter(2, c.data, pin49()); refresh(); return; }
+    // write can change an interrupt input -- refresh() re-samples and re-arms. The edges
+    // of the old count are latched first: a new count forgets its schedule.
+    if (p == timerCtlPort()) { senseEdges(); timer_.writeControl(c.data, pin49()); refresh(); return; }
+    if (p == timer0Port())   { senseEdges(); timer_.writeCounter(0, c.data, pin49()); refresh(); return; }
+    if (p == timer1Port())   { senseEdges(); timer_.writeCounter(1, c.data, pin49()); refresh(); return; }
+    if (p == timer2Port())   { senseEdges(); timer_.writeCounter(2, c.data, pin49()); refresh(); return; }
 
     // The math chip. A command starts BUSY and will set END/SVREQ at its end; refresh()
     // arms the deadline for that edge.
@@ -317,6 +331,7 @@ void Ss1Board::reset(Reset r) {
         timer_.powerOn();  // the 8253 has no bus-reset pin either -- power-on only
         master_.powerOn();        // ...nor the 8259As: undefined until ICW1, so all-masked
         slave_.powerOn();
+        sensedAt_ = pin49();      // pin 49 counts from 0 again
     }
     refresh();  // do NOT clear wake_ first: a bus reset does not empty the queue.
 }
@@ -348,15 +363,28 @@ void Ss1Board::refresh() {
     if (!clock_) return;
 
     uart_.poll(*clock_);
-    // Latch any rising edges for edge-triggered 8259A mode (harmless in the level-
-    // triggered default). Sense the slave first: the master's IR7 reads the slave's INT.
-    slave_.senseEdges(slaveLive());
-    master_.senseEdges(masterLive());
+    senseEdges();
     intChanged();  // a source may have moved -- re-drive pin 73 through the master's INT
 
     clock_->cancel(wake_);
     wake_ = Clock::kNone;
     if (uint64_t next = nextEdge()) wake_ = clock_->at(next, [this] { refresh(); });
+}
+
+// Latch any rising edges for edge-triggered 8259A mode (harmless in the level-triggered
+// default). Sense the slave first: the master's IR7 reads the slave's INT. A timer OUT is
+// sampled here AND asked for a rise since the last sample: a mode 2 OUT is low for one
+// tick a period, and a sample almost never lands on it, so both samples read high and a
+// level comparison alone never sees the edge. The rise comes from the 8253's schedule.
+void Ss1Board::senseEdges() {
+    if (!clock_) return;
+    const uint64_t now  = pin49();
+    uint8_t        rose = 0;
+    for (int n = 0; n < 3; ++n)
+        if (timer_.roseBetween(n, sensedAt_, now)) rose |= (uint8_t)(1u << (kSlaveTimer0 + n));
+    slave_.senseEdges(slaveLive(), rose);
+    master_.senseEdges(masterLive());
+    sensedAt_ = now;
 }
 
 uint64_t Ss1Board::nextEdge() const {
@@ -416,6 +444,7 @@ void Ss1Board::deserialize(StateReader& r) {
     slave_.deserialize(r);
     chip().deserialize(r, pin49());
     intaByte_ = 0;
+    sensedAt_ = pin49();  // the timer's phase is restored relative to now
     refresh();  // re-drive the interrupt wire and re-arm the deadline from restored state
 }
 
