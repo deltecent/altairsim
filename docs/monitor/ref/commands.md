@@ -355,11 +355,15 @@ ends the halt. DUMP and DISASM still read memory while it is halted.
 ### FILL — `F[ILL]`
 
 ```
-FILL <range> <byte>
+FILL <range> <byte> [ROM]
 ```
+Write <byte> to each address in <range>. FILL writes through the bus, so an
+address in ROM does not change. With ROM, FILL burns the byte into ROM, as
+MOVE, EDIT and DEPOSIT do. The byte must be 00-FF.
 
 ```
-FILL 0-3FF 00
+FILL 0-3FF 00         ; clear the first 1K
+FILL FF00-FFFF FF ROM ; burn FF into the ROM at FF00
 ```
 
 
@@ -507,7 +511,8 @@ binary. FORMAT= says it outright when the name would guess wrong, and wins.
 OCTAL and PRN are LISTINGS, not load formats: OCTAL is split-octal addresses
 and octal bytes, the way the MITS manuals and front panel showed memory; PRN
 is the DISASM listing -- address, object bytes, mnemonic and any SYMBOLS labels
--- written to a file for reading and marking up. Both follow the console base.
+-- written to a file for reading and marking up. OCTAL is always in octal.
+PRN uses the console base, so a console in hex gives a listing in hex.
 LOAD does not read either back: BIN and HEX round-trip, OCTAL and PRN do not.
 
 ```
@@ -524,6 +529,10 @@ SAVE out.dat 0-FFF FORMAT=HEX  ; hex, though it is not called .hex
 ```
 SEARCH <range> <bytes...>|"str"
 ```
+Find each place in <range> where the pattern starts. The pattern is one or more
+bytes (00-FF), or a quoted string, or both. SEARCH prints the address of each
+match, then the number of matches. A match must end inside the range. SEARCH
+changes nothing.
 
 ```
 SEA 0-FFFF C3
@@ -999,6 +1008,10 @@ to pick its own base -- `MACHINE default` then MOUNT/RUN, or `MACHINE none` then
 BOARDS ADD to build one from scratch. On the command line, `altairsim -s FILE` runs
 the same file at startup and exits with its status. FILE is named from where you
 launched, and the paths in it are relative to it, as in a DO file.
+
+A LINE THAT FAILS DOES NOT STOP A DO FILE. The lines after it run, as in a
+machine's startup list. `-x` and `-s` stop at the first line that fails. A DO
+given as an `-x` line fails if any of its lines failed, so `-x` stops after it.
 
 It is a LINE RUNNER, not SIMH's scripting language: no arguments, no IF or GOTO.
 For conditional or interactive automation, drive a live guest over --mcp.

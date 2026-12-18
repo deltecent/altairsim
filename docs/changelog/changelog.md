@@ -28,34 +28,39 @@ register, the bit or the command that was wrong.
 - `COMPARE` gives the correct total when more than 32 bytes are different. It stopped at the
   33rd difference and gave 33 as the total, so `COMPARE 0-FF 100` on two different pages said
   `33 difference(s)`, not 256. Now it shows the first 32 differences and counts all of them.
-- The monitor gives an error for a range that runs past `FFFF` (issue #996). Before, the range
-  continued at `0000`. For example, `FILL FFF8/10 AA` also wrote `0000`-`0007`, and
-  `SAVE a.bin 0-1FFFF` wrote a 128 KB file. `MOVE` and `COMPARE` did the same at the second
-  address, and `LOAD AT` did the same for a flat binary. Now each of these commands stops with
-  an error and changes nothing.
-- `FILL`, `OUT` and `SEARCH` give an error for a byte that is more than `FF` (issue #996).
-  Before, they used only the low 8 bits, so `FILL 0-F 1FF` filled with `FF`. `DEPOSIT`
-  already gave this error. `SEARCH` with an empty string now gives an error. Before, it found
-  a match at every address in the range, and one more address after it.
-- `DISASM`, `BREAK` and `BREAK MEM` give an error for an address that is more than `FFFF`, and
-  `BREAK IO` for a port that is more than `FF` (issue #996). Before, `DISASM 10000` started at
-  `0000`, and `BREAK` added a breakpoint that could never stop the machine.
-- The monitor gives an error for a number that is more than 32 bits (issue #998). Before, it
-  used only the low 32 bits, before any other check. For example, `EX 100000000` examined
-  `0000`, and `IN 100000010` read port `10`.
-- `WHO` gives an error for an address that is more than `FFFF`, and `WHO IO` for a port that is
-  more than `FF` (issue #998). Before, `WHO 10000` reported on `0000`.
-- `RESET` gives an error for a word that is not `CPU` (issue #998). Before, `RESET CPUX` reset
-  every board on the bus.
-- `HISTORY 0` gives an error (issue #998). Before, it said that the history was empty.
-- `TRACE ON MASK=` with no type in the list gives an error (issue #998). Before, it traced every
-  cycle.
-- `SYMBOLS LOAD` gives an error for a word after the file that is not `REPLACE` (issue #998).
-  Before, it ignored the word and merged the symbols.
-- The debugger guide and `DRIVING-WITH-AI.md` said that `COMPARE` can compare memory with a
-  file (issue #995). It cannot. `COMPARE` takes a range and an address, and a file name gives
-  `not a number`. The two documents now say this. To check a load against a file, `LOAD` the
-  file at a free address, then `COMPARE` the two ranges.
+- The monitor gives an error for a value that does not fit, and changes nothing (issues #996
+  and #998). Before, it cut the value to fit and gave no message:
+  - A range that runs past `FFFF`. The range continued at `0000`, so `FILL FFF8/10 AA` also
+    wrote `0000`-`0007`, and `SAVE a.bin 0-1FFFF` wrote a 128 KB file. `MOVE` and `COMPARE`
+    did the same at the second address, and `LOAD AT` did the same for a flat binary.
+  - A byte that is more than `FF` in `FILL`, `OUT` and `SEARCH`. `FILL 0-F 1FF` filled with
+    `FF`. `DEPOSIT` already gave this error.
+  - An address that is more than `FFFF` in `DISASM`, `BREAK`, `BREAK MEM` and `WHO`, and a port
+    that is more than `FF` in `BREAK IO` and `WHO IO`. `DISASM 10000` started at `0000`, and
+    `BREAK` added a breakpoint that could never stop the machine.
+  - A number that is more than 32 bits. The monitor used only the low 32 bits, so
+    `EX 100000000` examined `0000`, and `IN 100000010` read port `10`.
+- The monitor gives an error for a command word or a list that it does not know (issues #996
+  and #998). Before, it ignored the mistake:
+  - `SEARCH` with an empty string found a match at every address in the range, and one more.
+  - `RESET CPUX` reset every board on the bus.
+  - `HISTORY 0` said that the history was empty.
+  - `TRACE ON MASK=` with no type in the list traced every cycle.
+  - `SYMBOLS LOAD` with a word after the file that is not `REPLACE` merged the symbols.
+- Some HELP text, a `LOAD` message and two documents said something that is not true, or left
+  out a fact (issues #995 and #996):
+  - The debugger guide and `DRIVING-WITH-AI.md` said that `COMPARE` can compare memory with a
+    file. `COMPARE` takes a range and an address. To check a load against a file, `LOAD` the
+    file at a free address, then `COMPARE` the two ranges.
+  - `HELP SAVE` said that an OCTAL file uses the console base. An OCTAL file is always in
+    octal. Only a PRN listing uses the console base.
+  - `LOAD` of a HEX or S-record file with a start address printed `(no CPU yet)`, also on a
+    machine with a processor. `LOAD` does not set the PC, and the message now says
+    `(the PC is not set)`.
+  - `HELP FILL` and `HELP SEARCH` gave only examples. They now say what each command does, and
+    the usage line of `FILL` shows `ROM`, which `FILL` already accepted.
+  - `HELP DO` now says that a line that fails does not stop a DO file, and that `-x` and `-s`
+    stop at the first line that fails.
 
 ## 1.4.0
 

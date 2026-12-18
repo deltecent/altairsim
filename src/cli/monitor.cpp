@@ -5413,7 +5413,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
     }
 
     if (cmd == "FILL") {
-        if (!need(3, "FILL <range> <byte>")) return true;
+        if (!need(3, "FILL <range> <byte> [ROM]")) return true;
         uint32_t lo, hi, v;
         if (!range(a[1], lo, hi, out) || !byteVal(a[2], v, out)) return true;
         for (uint32_t A = lo; A <= hi; ++A) {
@@ -5654,7 +5654,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
             out << buf << "\n";
         }
         if (img.hasStart) {
-            std::snprintf(buf, sizeof buf, "  start address %s (no CPU yet)", fmtWord(img.start).c_str());
+            std::snprintf(buf, sizeof buf, "  start address %s (the PC is not set)", fmtWord(img.start).c_str());
             out << buf << "\n";
         }
         flush(out);
@@ -5662,7 +5662,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
     }
 
     if (cmd == "SAVE") {
-        if (!need(3, "SAVE <file> <range> [FORMAT=BIN|HEX|OCTAL]")) return true;
+        if (!need(3, "SAVE <file> <range> [FORMAT=BIN|HEX|OCTAL|PRN]")) return true;
         a[1] = unquote(a[1]);
         a[1] = resolveInput(a[1]);  // ...the same rule as LOAD, in reverse
         uint32_t lo, hi;

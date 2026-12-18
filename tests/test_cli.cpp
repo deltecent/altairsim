@@ -3929,6 +3929,22 @@ void test_achieved_hz() {
         CHECK(d8.str().find("no CPU") != std::string::npos,
               "a .PRN with no CPU to disassemble is refused, not written empty");
 
+        // A start record is reported, and LOAD leaves the PC alone. The message said
+        // "(no CPU yet)" on every machine, a CPU or not (#996).
+        const std::string startHex = (dir / "start.hex").generic_string();
+        {
+            std::ofstream f(startHex);
+            f << ":02010000AABB98\n:0400000500000100F6\n:00000001FF\n";  // start 0100
+        }
+        mon.exec("EXAMINE 0", o);  // PC = 0000, so a PC set by LOAD would show
+        std::ostringstream s1;
+        mon.exec("LOAD " + startHex, s1);
+        CHECK(s1.str().find("start address 0100 (the PC is not set)") != std::string::npos,
+              "LOAD reports a HEX start address and says the PC is not set");
+        CHECK(s1.str().find("no CPU") == std::string::npos,
+              "LOAD on a machine with a CPU does not say there is no CPU");
+        CHECK(mm.cpu() && mm.cpu()->pc() == 0x0000, "LOAD does not move the PC to the start address");
+
         fs::remove_all(dir, ec);
     }
 
