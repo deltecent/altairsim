@@ -553,15 +553,18 @@ zero tells the register `A` from the number `0A`.
 
 ## Searching, filling, moving: `SEARCH`, `FILL`, `MOVE`, `COMPARE`
 
-These commands operate on blocks of memory. `COMPARE` can use a file as its second operand. Use
-it to compare the data that the machine loaded with the data that you wanted to load.
+These commands operate on blocks of memory. `COMPARE` compares a range with the same number of
+bytes at a second address. To check a load against a file, `LOAD` the file at a free address
+first, then `COMPARE` the two ranges.
 
 ```
 SEARCH 0-FFFF C3 00 2C      find these bytes
 SEARCH 0-FFFF "BDOS"        ...or this string
 FILL 100-1FF 00
 MOVE 100-1FF 2000
-COMPARE 100-1FF 2000        ...or compare with a file
+COMPARE 100-1FF 2000        compare with the copy at 2000
+LOAD good.bin AT 8000       put a known-good file at a free address...
+COMPARE 100-1FF 8000        ...and compare with it
 ```
 
 ## Running real bus cycles by hand: `IN`, `OUT`
