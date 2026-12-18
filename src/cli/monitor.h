@@ -9,6 +9,7 @@
 
 #include "core/machine.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <fstream>
@@ -63,6 +64,10 @@ public:
 
     bool failed() const { return failed_; }
     int exitCode() const { return failed_ ? 1 : 0; }
+
+    // How many idle naps this monitor's run loop has taken (#948). A test reads it, from
+    // another thread while RUN runs, to check the nap decision without timing the guest.
+    uint64_t idleNaps() const { return idleNaps_.load(); }
 
     // MCP mode: the server is single-threaded, so a command that enters the unbounded run
     // loop would hang the whole connection. When set, RUN sets PC and returns instead of
@@ -270,6 +275,7 @@ private:
     Machine& m_;
     bool failed_ = false;
     bool quit_ = false;
+    std::atomic<uint64_t> idleNaps_{0};  // see idleNaps()
     bool mcpMode_ = false;  // RUN parks instead of blocking -- see setMcpMode()
     ConsoleHolds consoleHolds_;  // empty = wiredToConsole
     ConsoleTaker consoleTaker_;  // empty = takeConsole() with consoleHolds_

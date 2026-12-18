@@ -3583,9 +3583,17 @@ void test_may_nap() {
         // sender waiting on port B timed out at its own speed only when port A was not on
         // the host console.
         //
+        // The checks count the naps the run loop takes (Monitor::idleNaps). They used to
+        // compare the guest's speed over 150 ms with and without `idle`, and a busy host
+        // that stopped the test for part of one run failed it (#1000).
+        //
         // 0000 MVI A,03 / OUT 12 / MVI A,15 / OUT 12  -- reset port B's 6850, then 8N1
         // 0008 IN 12 / INX H / MOV A,H / ORA L / JNZ 0008 / INX D / JMP 0008
-        auto passes = [&](bool idle, const char* program) {
+        //
+        // untilNap: run until the first nap, for 10 s at most. Otherwise run 150 ms. A slow
+        // host only naps less in 150 ms, so a check for no nap cannot fail on one.
+        struct Run { uint64_t naps; uint64_t passes; };
+        auto run = [&](bool idle, const char* program, bool untilNap) {
             Machine m;
             Monitor mon(m);
             std::ostringstream sink;
@@ -3600,7 +3608,12 @@ void test_may_nap() {
             std::atomic<bool>  done{false};
             std::ostringstream o;
             std::thread        t([&] { mon.exec("RUN 0", o); done = true; });
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            const auto t0 = std::chrono::steady_clock::now();
+            const auto limit = untilNap ? std::chrono::milliseconds(10000)
+                                        : std::chrono::milliseconds(150);
+            while (std::chrono::steady_clock::now() - t0 < limit &&
+                   !(untilNap && mon.idleNaps() > 0))
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
             while (!done) {
                 Debugger::requestStop();
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -3613,31 +3626,28 @@ void test_may_nap() {
                 if (rd.name == "DE") de = rd.get();
                 if (rd.name == "HL") hl = rd.get();
             }
-            return de * 65536 + hl;
+            return Run{mon.idleNaps(), de * 65536 + hl};
         };
 
-        // The same 150 ms, the same host. Flat out, the 20 ms warmup is the only time the
-        // napping guest runs at full speed; after it, 2,000 instructions take a 4 ms nap.
-        // The bar is a factor of 2, far from the 7 or more the two runs differ by.
-        const char*    wait   = "3E 03 D3 12 3E 15 D3 12 DB 12 23 7C B5 C2 08 00 13 C3 08 00";
-        const uint64_t spun   = passes(/*idle=*/false, wait);
-        const uint64_t napped = passes(/*idle=*/true, wait);
-        CHECK(spun > 0 && napped > 0, "precondition: both guests ran");
-        CHECK(napped * 2 < spun,
+        const char* wait = "3E 03 D3 12 3E 15 D3 12 DB 12 23 7C B5 C2 08 00 13 C3 08 00";
+        const Run   spun   = run(/*idle=*/false, wait, /*untilNap=*/false);
+        const Run   napped = run(/*idle=*/true, wait, /*untilNap=*/true);
+        CHECK(spun.passes > 0 && napped.passes > 0, "precondition: both guests ran");
+        CHECK(spun.naps == 0, "with idle=off the waiting guest never naps");
+        CHECK(napped.naps > 0,
               "a guest waiting on port B naps, with its console on no host line at all");
 
         // The same spin, but it sends a byte on port B each time TDRE is set, as an XMODEM
         // sender sends a block. It reads an empty receiver just as often, and it is WORKING.
-        // A transfer is never slowed, so it keeps its full speed with `idle` on.
+        // A transfer is never slowed, so it takes no nap with `idle` on.
         //
         // 0008 IN 12 / ANI 02 / JZ 0011 / OUT 13 / 0011 INX H / MOV A,H / ORA L / JNZ 0008
         //      / INX D / JMP 0008
-        const char*    send   = "3E 03 D3 12 3E 15 D3 12 DB 12 E6 02 CA 11 00 D3 13 "
-                                "23 7C B5 C2 08 00 13 C3 08 00";
-        const uint64_t sendOff = passes(/*idle=*/false, send);
-        const uint64_t sendOn  = passes(/*idle=*/true, send);
-        CHECK(sendOff > 0 && sendOn > 0, "precondition: both senders ran");
-        CHECK(sendOn * 2 > sendOff, "a guest sending on port B never naps");
+        const char* send = "3E 03 D3 12 3E 15 D3 12 DB 12 E6 02 CA 11 00 D3 13 "
+                           "23 7C B5 C2 08 00 13 C3 08 00";
+        const Run   sender = run(/*idle=*/true, send, /*untilNap=*/false);
+        CHECK(sender.passes > 0, "precondition: the sender ran");
+        CHECK(sender.naps == 0, "a guest sending on port B never naps");
     }
 }
 
