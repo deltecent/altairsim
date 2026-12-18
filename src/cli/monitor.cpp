@@ -5453,20 +5453,18 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         if (!need(3, "COMPARE <range> <addr>")) return true;
         uint32_t lo, hi, dst;
         if (!range(a[1], lo, hi, out) || !addrSym(a[2], dst, out)) return true;
+        // Print the first 32 mismatches, but count them all: the total is the real one.
         int diff = 0;
         for (uint32_t A = lo; A <= hi; ++A) {
             uint8_t x = rd(A), y = rd(dst + (A - lo));
-            if (x != y) {
-                std::snprintf(buf, sizeof buf, "%s %s != %s %s", fmtWord((uint16_t)A).c_str(),
-                              fmtByte(x).c_str(), fmtWord((uint16_t)(dst + (A - lo))).c_str(),
-                              fmtByte(y).c_str());
-                out << buf << "\n";
-                if (++diff > 32) {
-                    out << "... (more)\n";
-                    break;
-                }
-            }
+            if (x == y) continue;
+            if (++diff > 32) continue;
+            std::snprintf(buf, sizeof buf, "%s %s != %s %s", fmtWord((uint16_t)A).c_str(),
+                          fmtByte(x).c_str(), fmtWord((uint16_t)(dst + (A - lo))).c_str(),
+                          fmtByte(y).c_str());
+            out << buf << "\n";
         }
+        if (diff > 32) out << "... (more)\n";
         out << diff << " difference(s)\n";
         return true;
     }
