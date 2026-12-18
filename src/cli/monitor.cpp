@@ -2251,6 +2251,7 @@ void Monitor::runMachine(std::ostream& out, bool stepOver) {
         } else if (idleSince == clk::time_point{}) {
             idleSince = clk::now();         // the first quiet slice. Now we watch.
         } else if (clk::now() - idleSince >= kIdleWarmup) {
+            ++idleNaps_;
             std::this_thread::sleep_for(kIdleNap);
             continue;
         }
