@@ -667,6 +667,35 @@ void test_cli() {
               "FILL and DUMP work on a backplane with no processor");
     }
 
+    SECTION("COMPARE prints the first 32 differences and counts all of them");
+    {
+        Machine mc;
+        Monitor cmon(mc);
+        std::ostringstream o;
+        cmon.exec("BOARDS ADD memory mem0", o);
+        cmon.exec("REGION ADD mem0 type=ram at=0 size=1K", o);
+        cmon.exec("FILL 0-FF 00", o);
+        cmon.exec("FILL 100-1FF 11", o);
+        cmon.exec("FILL 200-2FF 00", o);
+        cmon.exec("FILL 280-280 AA", o);
+
+        std::ostringstream oneDiff;
+        cmon.exec("COMPARE 0-FF 200", oneDiff);
+        CHECK(oneDiff.str() == "0080 00 != 0280 AA\n1 difference(s)\n",
+              "COMPARE lists one mismatch and a total of 1");
+
+        std::ostringstream all;
+        cmon.exec("COMPARE 0-FF 100", all);
+        const std::string s = all.str();
+        size_t shown = 0;
+        for (size_t p = s.find(" != "); p != std::string::npos; p = s.find(" != ", p + 1)) ++shown;
+        CHECK(shown == 32, "COMPARE prints 32 mismatches, no more");
+        CHECK(s.find("001F 00 != 011F 11\n... (more)\n") != std::string::npos,
+              "the 32nd mismatch is 001F, then the cut is marked");
+        CHECK(s.find("256 difference(s)") != std::string::npos,
+              "COMPARE counts every mismatch past the 32 it prints: 256, not 33");
+    }
+
     SECTION("SET CONSOLE base=octal -- the wire class reads and writes SPLIT octal");
     {
         // MITS documentation and the front panel speak octal. base=octal moves the

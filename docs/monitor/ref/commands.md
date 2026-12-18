@@ -233,8 +233,9 @@ TYPE is for a line or two. To send a whole file, use PASTE.
 COMPARE <range> <addr>
 ```
 Byte for byte, a <range> against the SAME LENGTH starting at <addr> -- memory to
-memory, both in the machine's address space. Every mismatch prints both
-addresses and their bytes; then a total. It changes nothing and runs no cycle.
+memory, both in the machine's address space. The first 32 mismatches print both
+addresses and their bytes; then the total of all of them. It changes nothing and
+runs no cycle.
 
 ```
 COMPARE 0-FF 200        ; page 0 against page 2

@@ -546,8 +546,9 @@ static const std::vector<CommandDef> kCommands = {
     // than no help: it sends you looking for the typo in your own command.
     {"COMPARE", true, nullptr, "COMPARE <range> <addr>",  // COM
      "Byte for byte, a <range> against the SAME LENGTH starting at <addr> -- memory to\n"
-     "memory, both in the machine's address space. Every mismatch prints both\n"
-     "addresses and their bytes; then a total. It changes nothing and runs no cycle.\n"
+     "memory, both in the machine's address space. The first 32 mismatches print both\n"
+     "addresses and their bytes; then the total of all of them. It changes nothing and\n"
+     "runs no cycle.\n"
      "\n"
      "  COMPARE 0-FF 200        ; page 0 against page 2\n"
      "  COMPARE FF00-FFFF E000  ; the boot PROM against a copy up at E000"},

@@ -25,6 +25,9 @@ register, the bit or the command that was wrong.
   board found a rising edge only when one look at `OUT` saw it low and the next saw it high.
   Because a look almost never falls on the low tick, the timer interrupted once. Now the board
   gets each rising edge from the counter's schedule.
+- `COMPARE` gives the correct total when more than 32 bytes are different. It stopped at the
+  33rd difference and gave 33 as the total, so `COMPARE 0-FF 100` on two different pages said
+  `33 difference(s)`, not 256. Now it shows the first 32 differences and counts all of them.
 
 ## 1.4.0
 
