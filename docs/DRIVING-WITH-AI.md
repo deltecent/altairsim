@@ -631,7 +631,7 @@ turns a guess into a fact. Grouped by what you are trying to see:
 | Disassemble | `DISASM <addr> <count>` | Peeks, and decodes for the CPU actually in the machine. **Must start on an opcode** — one byte off and the listing is fiction (it re-syncs a line or two later, so it can look right while its first instruction is a phantom). Single-step to a known boundary if unsure. |
 | Patch one byte / a run | `DEPOSIT <addr> <bytes>` / `EDIT <addr>` | A **real** bus write — it says so if nothing decodes the address, rather than pretending. `EDIT` also assembles an instruction in place (`IN 10` → `DB 10`). |
 | Name things | `SYMBOLS LOAD prog.PRN` | Then `BREAK START`, and `DISASM` reads `CALL BDOS`, not a bare address. A `.PRN`/`.LST` listing is richer than a `.SYM` (it marks `EQU`s); an L80 `.SYM` holds globals only. |
-| Find / fill / move / compare | `SEARCH` `FILL` `MOVE` `COMPARE` | `COMPARE <range> <file>` checks what the machine loaded against what you meant to load. |
+| Find / fill / move / compare | `SEARCH` `FILL` `MOVE` `COMPARE` | `COMPARE <range> <addr>` checks a range against the same number of bytes at `<addr>`. To check a load against a file, `LOAD <file> AT <addr>` at a free address first. |
 
 **The bus and the boards**
 

@@ -52,6 +52,10 @@ register, the bit or the command that was wrong.
   cycle.
 - `SYMBOLS LOAD` gives an error for a word after the file that is not `REPLACE` (issue #998).
   Before, it ignored the word and merged the symbols.
+- The debugger guide and `DRIVING-WITH-AI.md` said that `COMPARE` can compare memory with a
+  file (issue #995). It cannot. `COMPARE` takes a range and an address, and a file name gives
+  `not a number`. The two documents now say this. To check a load against a file, `LOAD` the
+  file at a free address, then `COMPARE` the two ranges.
 
 ## 1.4.0
 
