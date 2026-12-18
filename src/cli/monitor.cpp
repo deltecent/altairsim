@@ -501,6 +501,28 @@ bool Monitor::addrSym(const std::string& t, uint32_t& out, std::ostream& err) {
     return addr(t, out, err);
 }
 
+bool Monitor::addrSym16(const std::string& t, uint32_t& out, std::ostream& err) {
+    if (!addrSym(t, out, err)) return false;
+    if (out > 0xFFFF) {
+        err << "address is 16 bits: 0000-FFFF\n";
+        failed_ = true;
+        return false;
+    }
+    return true;
+}
+
+// A byte that does not fit is an error, never cut to its low 8 bits: `FILL 0-F 1FF` that
+// filled with FF would be a typo the machine quietly acted on.
+bool Monitor::byteVal(const std::string& t, uint32_t& out, std::ostream& err) {
+    if (!addr(t, out, err)) return false;
+    if (out > 0xFF) {
+        err << "byte is 8 bits: 00-FF (" << t << ")\n";
+        failed_ = true;
+        return false;
+    }
+    return true;
+}
+
 // Something only the operator sees: a count, a width, a depth. DECIMAL.
 bool Monitor::count(const std::string& t, uint32_t& out, std::ostream& err) {
     std::string e;
@@ -527,13 +549,22 @@ bool Monitor::range(const std::string& t, uint32_t& lo, uint32_t& hi, std::ostre
         // LO is an address (a symbol resolves it); LEN is a length and stays on addr().
         if (!addrSym(t.substr(0, sl), lo, err) || !addr(t.substr(sl + 1), len, err)) return false;
         if (len == 0) len = 1;
-        hi = lo + len - 1;
+        // In 64 bits, so a huge LEN cannot wrap back under FFFF before the check below.
+        const uint64_t end = (uint64_t)lo + len - 1;
+        hi = end > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)end;
     } else {
         if (!addrSym(t, lo, err)) return false;
         hi = lo;
     }
     if (hi < lo) {
         err << "range ends before it starts: " << t << "\n";
+        failed_ = true;
+        return false;
+    }
+    // Memory ends at FFFF. A range past it is refused, not wrapped to 0000: every caller
+    // casts to 16 bits, so `FILL FFF8/10 AA` used to write 0000-0007 as well (#996).
+    if (hi > 0xFFFF) {
+        err << "range runs past FFFF: " << t << "\n";
         failed_ = true;
         return false;
     }
@@ -4992,17 +5023,11 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
             lo = dumpNext_;  // already on a page boundary, so this is a full page
             hi = lo | 0xFF;
         } else if (a[1].find('-') == std::string::npos && a[1].find('/') == std::string::npos) {
-            if (!addrSym(a[1], lo, out)) return true;
-            if (lo > 0xFFFF) {
-                out << "address is 16 bits: 0000-FFFF\n";
-                failed_ = true;
-                return true;
-            }
+            if (!addrSym16(a[1], lo, out)) return true;
             hi = lo | 0xFF;
         } else if (!range(a[1], lo, hi, out)) {
             return true;
         }
-        if (hi > 0xFFFF) hi = 0xFFFF;
         dumpNext_ = (hi + 1) & 0xFFFF;  // wraps to 0000 off the top, like the CPU
 
         // WIDTH is bytes-per-line. It is a COUNT -- it never reaches the machine --
@@ -5099,12 +5124,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         if (!addressed) {
             // EXAMINE NEXT: the panel steps the counter and shows what is there.
             A = (uint32_t)((pcOwner->pc() + 1) & 0xFFFF);
-        } else if (!addrSym(a[1], A, out)) {
-            return true;
-        }
-        if (A > 0xFFFF) {
-            out << "address is 16 bits: 0000-FFFF\n";
-            failed_ = true;
+        } else if (!addrSym16(a[1], A, out)) {
             return true;
         }
         pcOwner->setPc((uint16_t)A);
@@ -5175,24 +5195,14 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
             A     = cpu->pc();
             first = 1;
         } else {
-            if (!addrSym(a[1], A, out)) return true;
-            if (A > 0xFFFF) {
-                out << "address is 16 bits: 0000-FFFF\n";
-                failed_ = true;
-                return true;
-            }
+            if (!addrSym16(a[1], A, out)) return true;
             first = 2;
         }
         // Every byte is checked before any is written, so a typo writes nothing.
         std::vector<uint8_t> bytes;
         for (size_t i = first; i < a.size(); ++i) {
             uint32_t v;
-            if (!addr(a[i], v, out)) return true;
-            if (v > 0xFF) {
-                out << "byte is 8 bits: 00-FF (" << a[i] << ")\n";
-                failed_ = true;
-                return true;
-            }
+            if (!byteVal(a[i], v, out)) return true;
             bytes.push_back((uint8_t)v);
         }
         if (A + bytes.size() - 1 > 0xFFFF) {
@@ -5248,12 +5258,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         // local that is gone the moment you type '.'.
         if (!need(2, "EDIT <addr> [ROM]")) return true;
         uint32_t A;
-        if (!addrSym(a[1], A, out)) return true;
-        if (A > 0xFFFF) {
-            out << "address is 16 bits: 0000-FFFF\n";
-            failed_ = true;
-            return true;
-        }
+        if (!addrSym16(a[1], A, out)) return true;
         // No keyboard to take the new bytes from -- an MCP `command`, a `startup` list,
         // any exec() that is not inside a REPL. Loop on nothing and it would spin, so say
         // so: DEPOSIT is the non-interactive way to write memory.
@@ -5377,7 +5382,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
     if (cmd == "OUT") {
         if (!need(3, "OUT <port> <byte>")) return true;
         uint32_t p, v;
-        if (!addr(a[1], p, out) || !addr(a[2], v, out)) return true;
+        if (!addr(a[1], p, out) || !byteVal(a[2], v, out)) return true;
         if (p > 0xFF) {
             out << "port is one byte: 00-FF\n";
             failed_ = true;
@@ -5396,7 +5401,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
     if (cmd == "FILL") {
         if (!need(3, "FILL <range> <byte>")) return true;
         uint32_t lo, hi, v;
-        if (!range(a[1], lo, hi, out) || !addr(a[2], v, out)) return true;
+        if (!range(a[1], lo, hi, out) || !byteVal(a[2], v, out)) return true;
         for (uint32_t A = lo; A <= hi; ++A) {
             if (romOverride) {
                 std::string why;
@@ -5427,9 +5432,16 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
                 for (size_t k = 1; k < a[i].size(); ++k) pat.push_back((uint8_t)a[i][k]);
             } else {
                 uint32_t v;
-                if (!addr(a[i], v, out)) return true;
+                if (!byteVal(a[i], v, out)) return true;
                 pat.push_back((uint8_t)v);
             }
+        }
+        // An empty pattern matches everywhere -- and one past the range, since the loop
+        // bound below subtracts 1 from its size. `SEARCH 0-FF ""` is a mistake: say so.
+        if (pat.empty()) {
+            out << "SEARCH: the pattern is empty\n";
+            failed_ = true;
+            return true;
         }
         int hits = 0;
         for (uint32_t A = lo; A + pat.size() - 1 <= hi; ++A) {
@@ -5452,7 +5464,13 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
     if (cmd == "COMPARE") {
         if (!need(3, "COMPARE <range> <addr>")) return true;
         uint32_t lo, hi, dst;
-        if (!range(a[1], lo, hi, out) || !addrSym(a[2], dst, out)) return true;
+        if (!range(a[1], lo, hi, out) || !addrSym16(a[2], dst, out)) return true;
+        // DEPOSIT's rule: a block that would run past FFFF is refused, not wrapped to 0000.
+        if (dst + (hi - lo) > 0xFFFF) {
+            out << "the destination runs past FFFF\n";
+            failed_ = true;
+            return true;
+        }
         // Print the first 32 mismatches, but count them all: the total is the real one.
         int diff = 0;
         for (uint32_t A = lo; A <= hi; ++A) {
@@ -5472,7 +5490,13 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
     if (cmd == "MOVE") {
         if (!need(3, "MOVE <range> <dest>")) return true;
         uint32_t lo, hi, dst;
-        if (!range(a[1], lo, hi, out) || !addrSym(a[2], dst, out)) return true;
+        if (!range(a[1], lo, hi, out) || !addrSym16(a[2], dst, out)) return true;
+        // DEPOSIT's rule: a block that would run past FFFF is refused, not wrapped to 0000.
+        if (dst + (hi - lo) > 0xFFFF) {
+            out << "the destination runs past FFFF\n";
+            failed_ = true;
+            return true;
+        }
         std::vector<uint8_t> tmp;
         for (uint32_t A = lo; A <= hi; ++A) tmp.push_back(rd(A));
         for (size_t k = 0; k < tmp.size(); ++k) {
@@ -5506,7 +5530,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         bool haveAt = false;
         for (size_t i = 2; i + 1 < a.size(); ++i)
             if (is(a[i], "AT")) {
-                if (!addrSym(a[i + 1], at, out)) return true;
+                if (!addrSym16(a[i + 1], at, out)) return true;
                 haveAt = true;
             }
 
@@ -5568,6 +5592,13 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         } else {
             if (!haveAt) {
                 out << a[1] << " is a flat binary and carries no addresses -- it needs AT <addr>\n";
+                failed_ = true;
+                return true;
+            }
+            // A flat binary goes byte for byte from AT. If its last byte would land past
+            // FFFF, refuse it: wrapping the rest to 0000 would overwrite low memory.
+            if (!data.empty() && at + (uint64_t)data.size() - 1 > 0xFFFF) {
+                out << a[1] << " runs past FFFF\n";
                 failed_ = true;
                 return true;
             }
@@ -5783,7 +5814,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
             if (a[1].find('-') != std::string::npos || a[1].find('/') != std::string::npos) {
                 if (!range(a[1], lo, hi, out)) return true;
                 haveRange = true;
-            } else if (!addrSym(a[1], lo, out)) {
+            } else if (!addrSym16(a[1], lo, out)) {
                 return true;
             }
         }
@@ -5977,12 +6008,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
 
         if (a.size() >= 2) {
             uint32_t at;
-            if (!addrSym(a[1], at, out)) return true;
-            if (at > 0xFFFF) {
-                out << "address is 16 bits: 0000-FFFF\n";
-                failed_ = true;
-                return true;
-            }
+            if (!addrSym16(a[1], at, out)) return true;
             cpu->setPc((uint16_t)at);
         }
 
@@ -6120,8 +6146,14 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         } else {
             // A symbol names a memory or PC break target; an I/O break wants a PORT, where a
             // symbol (a memory address) has no meaning -- so that one stays on addr().
-            if (!(io ? addr(a[argi], lo, out) : addrSym(a[argi], lo, out))) return true;
+            if (!(io ? addr(a[argi], lo, out) : addrSym16(a[argi], lo, out))) return true;
             hi = lo;
+        }
+        // A port is one byte. range() already holds an address range to FFFF.
+        if (io && hi > 0xFF) {
+            out << "port is one byte: 00-FF\n";
+            failed_ = true;
+            return true;
         }
 
         // A CONDITION on the breakpoint. Two keywords, and which is legal depends on the

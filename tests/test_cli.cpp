@@ -696,6 +696,77 @@ void test_cli() {
               "COMPARE counts every mismatch past the 32 it prints: 256, not 33");
     }
 
+    SECTION("a range past FFFF, and a byte or port over FF, is refused -- never cut (#996)");
+    {
+        Machine mw;
+        Monitor wm(mw);
+        std::ostringstream o;
+        wm.exec("BOARDS ADD memory mem0", o);
+        wm.exec("REGION ADD mem0 type=ram at=0 size=64K", o);
+        wm.exec("FILL 0-FFFF 00", o);
+        auto exec1 = [&](const std::string& line) {
+            std::ostringstream r;
+            wm.exec(line, r);
+            return r.str();
+        };
+        auto has = [](const std::string& s, const char* what) {
+            return s.find(what) != std::string::npos;
+        };
+
+        CHECK(has(exec1("FILL 0-F 1FF"), "byte is 8 bits: 00-FF (1FF)"),
+              "FILL refuses a byte over FF");
+        CHECK(mw.bus.peek(0) == 0x00, "...and fills nothing");
+        CHECK(has(exec1("OUT 10 1FF"), "byte is 8 bits: 00-FF (1FF)"),
+              "OUT refuses a byte over FF");
+        CHECK(has(exec1("SEARCH 0-F 1234"), "byte is 8 bits: 00-FF (1234)"),
+              "SEARCH refuses a pattern byte over FF, rather than searching for 34");
+        const std::string empty = exec1("SEARCH 10-13 \"\"");
+        CHECK(has(empty, "SEARCH: the pattern is empty") && !has(empty, "match"),
+              "an empty SEARCH pattern is an error, not a match at every address");
+
+        CHECK(has(exec1("FILL FFF8/10 AA"), "range runs past FFFF: FFF8/10"),
+              "FILL refuses a range past FFFF");
+        CHECK(mw.bus.peek(0x0000) == 0x00 && mw.bus.peek(0xFFF8) == 0x00,
+              "...and writes neither end -- 0000 is not filled by a wrap");
+        CHECK(has(exec1("FILL 0/FFFFFFFF AA"), "range runs past FFFF"),
+              "a LEN so large it would wrap 32 bits is still refused");
+        CHECK(has(exec1("D 0-1FFFF"), "range runs past FFFF"), "DUMP refuses, not clamps");
+        CHECK(has(exec1("DISASM 10000 CPU=8080"), "address is 16 bits"),
+              "DISASM refuses an address over FFFF");
+        const std::filesystem::path savedFile =
+            std::filesystem::temp_directory_path() / "altairsim-996.bin";
+        std::filesystem::remove(savedFile);
+        CHECK(has(exec1("SAVE \"" + savedFile.generic_string() + "\" 0-1FFFF"),
+                  "range runs past FFFF"),
+              "SAVE refuses a range past FFFF");
+        CHECK(!std::filesystem::exists(savedFile), "...and writes no file");
+        std::filesystem::remove(savedFile);
+
+        wm.exec("FILL 0-F 11", o);
+        CHECK(has(exec1("MOVE 0-F FFF8"), "the destination runs past FFFF"),
+              "MOVE refuses a block whose end lands past FFFF");
+        CHECK(mw.bus.peek(0xFFF8) == 0x00, "...and moves nothing");
+        CHECK(has(exec1("COMPARE FFF0-FFFF FFF8"), "the destination runs past FFFF"),
+              "COMPARE refuses a second block past FFFF");
+
+        const size_t nBreaks = mw.debug.breakpoints().size();
+        CHECK(has(exec1("BREAK 10000"), "address is 16 bits"), "BREAK refuses a PC over FFFF");
+        CHECK(has(exec1("BREAK MEM W 10000"), "address is 16 bits"),
+              "BREAK MEM refuses an address over FFFF");
+        CHECK(has(exec1("BREAK IO R 100"), "port is one byte: 00-FF"),
+              "BREAK IO refuses a port over FF");
+        CHECK(has(exec1("BREAK IO R F0-100"), "port is one byte: 00-FF"),
+              "BREAK IO refuses a port range that ends over FF");
+        CHECK(mw.debug.breakpoints().size() == nBreaks, "none of them was added");
+
+        // The edges stay legal.
+        CHECK(has(exec1("FILL FFF0-FFFF 22"), "filled FFF0-FFFF with 22"), "FILL may end at FFFF");
+        CHECK(has(exec1("MOVE 0-F FFF0"), "16 bytes moved") && mw.bus.peek(0xFFFF) == 0x11,
+              "MOVE may end at FFFF");
+        CHECK(has(exec1("D FFFF"), "FFF0"), "DUMP FFFF works");
+        CHECK(has(exec1("BREAK IO R FF"), "io r"), "BREAK IO R FF is a port");
+    }
+
     SECTION("SET CONSOLE base=octal -- the wire class reads and writes SPLIT octal");
     {
         // MITS documentation and the front panel speak octal. base=octal moves the

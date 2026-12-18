@@ -131,6 +131,10 @@ private:
     // addr(), but a loaded symbol's name resolves to its value first. ONLY for a
     // true address -- never a port or a byte, which addr() also parses (core/symbols.h).
     bool addrSym(const std::string& t, uint32_t& out, std::ostream& err);
+    // addrSym(), and the address must fit in 16 bits: an 8080 has no 10000.
+    bool addrSym16(const std::string& t, uint32_t& out, std::ostream& err);
+    // addr(), and the value must fit in one byte -- a data byte or a port.
+    bool byteVal(const std::string& t, uint32_t& out, std::ostream& err);
     bool count(const std::string& t, uint32_t& out, std::ostream& err);
     bool range(const std::string& t, uint32_t& lo, uint32_t& hi, std::ostream& err);
 

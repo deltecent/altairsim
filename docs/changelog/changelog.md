@@ -28,6 +28,18 @@ register, the bit or the command that was wrong.
 - `COMPARE` gives the correct total when more than 32 bytes are different. It stopped at the
   33rd difference and gave 33 as the total, so `COMPARE 0-FF 100` on two different pages said
   `33 difference(s)`, not 256. Now it shows the first 32 differences and counts all of them.
+- The monitor gives an error for a range that runs past `FFFF` (issue #996). Before, the range
+  continued at `0000`. For example, `FILL FFF8/10 AA` also wrote `0000`-`0007`, and
+  `SAVE a.bin 0-1FFFF` wrote a 128 KB file. `MOVE` and `COMPARE` did the same at the second
+  address, and `LOAD AT` did the same for a flat binary. Now each of these commands stops with
+  an error and changes nothing.
+- `FILL`, `OUT` and `SEARCH` give an error for a byte that is more than `FF` (issue #996).
+  Before, they used only the low 8 bits, so `FILL 0-F 1FF` filled with `FF`. `DEPOSIT`
+  already gave this error. `SEARCH` with an empty string now gives an error. Before, it found
+  a match at every address in the range, and one more address after it.
+- `DISASM`, `BREAK` and `BREAK MEM` give an error for an address that is more than `FFFF`, and
+  `BREAK IO` for a port that is more than `FF` (issue #996). Before, `DISASM 10000` started at
+  `0000`, and `BREAK` added a breakpoint that could never stop the machine.
 
 ## 1.4.0
 
