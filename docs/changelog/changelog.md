@@ -40,6 +40,18 @@ register, the bit or the command that was wrong.
 - `DISASM`, `BREAK` and `BREAK MEM` give an error for an address that is more than `FFFF`, and
   `BREAK IO` for a port that is more than `FF` (issue #996). Before, `DISASM 10000` started at
   `0000`, and `BREAK` added a breakpoint that could never stop the machine.
+- The monitor gives an error for a number that is more than 32 bits (issue #998). Before, it
+  used only the low 32 bits, before any other check. For example, `EX 100000000` examined
+  `0000`, and `IN 100000010` read port `10`.
+- `WHO` gives an error for an address that is more than `FFFF`, and `WHO IO` for a port that is
+  more than `FF` (issue #998). Before, `WHO 10000` reported on `0000`.
+- `RESET` gives an error for a word that is not `CPU` (issue #998). Before, `RESET CPUX` reset
+  every board on the bus.
+- `HISTORY 0` gives an error (issue #998). Before, it said that the history was empty.
+- `TRACE ON MASK=` with no type in the list gives an error (issue #998). Before, it traced every
+  cycle.
+- `SYMBOLS LOAD` gives an error for a word after the file that is not `REPLACE` (issue #998).
+  Before, it ignored the word and merged the symbols.
 
 ## 1.4.0
 

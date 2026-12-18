@@ -365,6 +365,12 @@ static bool parseNum(const std::string& in, uint32_t& out, int base, std::string
         err = "negative: '" + in + "'";
         return false;
     }
+    // Past 32 bits the cast below would keep only the low bits -- `EX 100000000` examined
+    // 0000, past every 16-bit check a caller makes (issue #998). Refused here, once.
+    if (v > 0xFFFFFFFFLL) {
+        err = "too large: '" + in + "'";
+        return false;
+    }
     out = (uint32_t)v;
     return true;
 }
@@ -4549,6 +4555,11 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
             if (!need(3, "WHO IO <port>")) return true;
             uint32_t p;
             if (!addr(a[2], p, out)) return true;
+            if (p > 0xFF) {  // as IN: a port that does not fit is refused, never cut
+                out << "port is one byte: 00-FF\n";
+                failed_ = true;
+                return true;
+            }
             // A port has two sides: IN and OUT decode independently, and a board may
             // claim one without the other (a status port that only reads, a strobe
             // that only writes). Probe both so WHO tells the whole truth.
@@ -4569,7 +4580,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
             return true;
         }
         uint32_t A;
-        if (!addrSym(a[1], A, out)) return true;
+        if (!addrSym16(a[1], A, out)) return true;
 
         for (Cycle t : {Cycle::MemRead, Cycle::MemWrite}) {
             cyc = BusCycle{};
@@ -4986,7 +4997,9 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         if (!subunit(a[1], b, u, UnitUse::Mount, out)) return true;
         std::string err;
         if (!b->unmount(u.name, err)) {
-            out << b->id << ": " << err << "\n";
+            // Many boards' errors already name `<id>:<unit>`; don't name the board twice.
+            if (err.rfind(b->id + ":", 0) != 0) out << b->id << ": ";
+            out << err << "\n";
             failed_ = true;
         } else {
             // Only a ROM socket has pages to float; a drive or a recorder is just empty (#577).
@@ -6275,6 +6288,13 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         for (size_t i = 2; i < a.size(); ++i) {
             if (upper(a[i]).rfind("MASK=", 0) == 0) {
                 std::string list = a[i].substr(5);
+                // A mask that names nothing would be mask 0 -- which means NO mask, every
+                // cycle. Refused rather than read as the opposite of what it says.
+                if (list.find_first_not_of(',') == std::string::npos) {
+                    out << "TRACE: MASK= names nothing -- pick from IN,OUT,IRQ,DMA,CONTENTION\n";
+                    failed_ = true;
+                    return true;
+                }
                 size_t start = 0;
                 while (start <= list.size()) {
                     size_t comma = list.find(',', start);
@@ -6348,6 +6368,11 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         if (a.size() > argi) {
             uint32_t cnt;
             if (!count(a[argi], cnt, out)) return true;
+            if (cnt == 0) {  // 0 asked for nothing, and the reply said the ring was empty
+                out << "HISTORY: the count must be 1 or more\n";
+                failed_ = true;
+                return true;
+            }
             n = cnt;
         }
 
@@ -6384,7 +6409,14 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         // RESET CPU is a DEBUGGING CONVENIENCE AND NOT A REAL SIGNAL (DESIGN.md 6).
         // There is no wire on the backplane that resets the processor and nothing
         // else, and saying so is the difference between a tool and a lie.
-        if (a.size() >= 2 && is(a[1], "CPU")) {
+        // A word that is not CPU is refused: `RESET CPUX` used to pulse RESET* to every
+        // board -- the one reset the typist did NOT ask for (issue #998).
+        if (a.size() > 2 || (a.size() == 2 && !is(a[1], "CPU"))) {
+            out << "usage: RESET [CPU]\n";
+            failed_ = true;
+            return true;
+        }
+        if (a.size() == 2) {
             CpuCore* cpu = needCpu(out);
             if (!cpu) return true;
             cpu->reset(Reset::Bus);
@@ -6562,7 +6594,14 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
             }
             std::string shown = unquote(a[2]);                    // the name SHOW SYMBOLS prints
             std::string file  = resolveInput(shown);  // ...and where it actually is
-            bool replace = a.size() > 3 && is(a[3], "REPLACE");
+            // REPLACE is the one option; a misspelt one used to merge without a word.
+            if (a.size() > 4 || (a.size() == 4 && !is(a[3], "REPLACE"))) {
+                out << "SYMBOLS LOAD: unexpected '" << a[a.size() == 4 ? 3 : 4]
+                    << "' -- the only option is REPLACE\n";
+                failed_ = true;
+                return true;
+            }
+            bool replace = a.size() == 4;
 
             std::ifstream f(file, std::ios::binary);
             if (!f) {
@@ -6742,7 +6781,9 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         return true;
     }
 
-    out << "unknown command '" << a[0] << "'. HELP lists them.\n";
+    // Reached only by a table entry with no handler above -- a programming error. The
+    // text is the one the dispatcher gives, so there is one message for one condition.
+    out << upper(a[0]) << ": unknown command. HELP lists them.\n";
     failed_ = true;
     return true;
 }

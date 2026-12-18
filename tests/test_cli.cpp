@@ -767,6 +767,78 @@ void test_cli() {
         CHECK(has(exec1("BREAK IO R FF"), "io r"), "BREAK IO R FF is a port");
     }
 
+    SECTION("a number past 32 bits, and a wrong word, is refused -- never cut or ignored (#998)");
+    {
+        Machine mx;
+        Monitor xm(mx);
+        std::ostringstream o;
+        xm.exec("MACHINE default", o);  // a CPU, memory, and a disk board with empty drives
+        auto exec1 = [&](const std::string& line) {
+            std::ostringstream r;
+            xm.exec(line, r);
+            return r.str();
+        };
+        auto has = [](const std::string& s, const char* what) {
+            return s.find(what) != std::string::npos;
+        };
+
+        // Past 32 bits the low bits used to be kept, past every 16-bit check after it.
+        xm.exec("SET REG PC 123", o);
+        const uint8_t at0 = mx.bus.peek(0);
+        CHECK(has(exec1("EX 100000000"), "too large: '100000000'"), "EXAMINE refuses 2^32");
+        CHECK(mx.cpu()->pc() == 0x123, "...and does not move the PC to 0000");
+        CHECK(has(exec1("FILL 0 100000041"), "too large"), "FILL refuses a byte past 32 bits");
+        CHECK(mx.bus.peek(0) == at0, "...and fills nothing");
+        CHECK(has(exec1("IN 100000010"), "too large"), "IN refuses a port past 32 bits");
+        CHECK(has(exec1("STEP 4294967297"), "too large"), "STEP refuses a count past 32 bits");
+        CHECK(mx.cpu()->pc() == 0x123, "...and runs nothing");
+
+        // WHO looked up the cut value.
+        CHECK(has(exec1("WHO 10000"), "address is 16 bits: 0000-FFFF"), "WHO refuses 10000");
+        CHECK(has(exec1("WHO IO 110"), "port is one byte: 00-FF"), "WHO IO refuses 110");
+        CHECK(has(exec1("WHO FFFF"), "FFFF read"), "WHO FFFF still answers");
+        CHECK(has(exec1("WHO IO FF"), "port FF IN:"), "WHO IO FF still answers");
+
+        // RESET CPUX pulsed RESET* to the whole bus.
+        CHECK(has(exec1("RESET CPUX"), "usage: RESET [CPU]"), "RESET refuses a word that is not CPU");
+        CHECK(mx.cpu()->pc() == 0x123, "...and resets nothing");
+        CHECK(has(exec1("RESET CPU"), "CPU reset") && mx.cpu()->pc() == 0, "RESET CPU still works");
+
+        // HISTORY 0 said the history was empty.
+        xm.exec("STEP 3", o);
+        CHECK(has(exec1("HISTORY 0"), "HISTORY: the count must be 1 or more"), "HISTORY 0 is refused");
+        CHECK(has(exec1("HISTORY BUS 0"), "the count must be 1 or more"), "HISTORY BUS 0 is refused");
+        const std::string two = exec1("HISTORY 2");
+        CHECK(std::count(two.begin(), two.end(), '\n') == 2, "HISTORY 2 gives two lines");
+
+        // MASK= naming nothing was mask 0: every cycle.
+        CHECK(has(exec1("TRACE ON MASK="), "TRACE: MASK= names nothing"), "an empty MASK= is refused");
+        CHECK(has(exec1("TRACE ON MASK=,"), "MASK= names nothing"), "a MASK= of commas is refused");
+        CHECK(has(exec1("TRACE ON MASK=IN"), "trace on"), "MASK=IN is accepted");
+        xm.exec("TRACE OFF", o);
+
+        // A misspelt REPLACE merged without a word.
+        const std::filesystem::path sym = std::filesystem::temp_directory_path() / "altairsim-998.sym";
+        {
+            std::ofstream f(sym, std::ios::binary);
+            f << "0100 START\r\n";
+        }
+        const std::string symName = "\"" + sym.generic_string() + "\"";
+        CHECK(has(exec1("SYMBOLS LOAD " + symName + " REPLAC"),
+                  "SYMBOLS LOAD: unexpected 'REPLAC' -- the only option is REPLACE"),
+              "SYMBOLS LOAD refuses a word that is not REPLACE");
+        CHECK(has(exec1("SYMBOLS LOAD " + symName + " REPLACE X"), "unexpected 'X'"),
+              "...and a second word");
+        CHECK(mx.syms.empty(), "...and loads nothing");
+        CHECK(has(exec1("SYMBOLS LOAD " + symName + " REPLACE"), "1 symbol(s)"), "REPLACE still loads");
+        std::filesystem::remove(sym);
+
+        // UNMOUNT named the board twice: `dsk0: dsk0:drive0 is empty`.
+        const std::string um = exec1("UNMOUNT dsk0:drive0");
+        CHECK(has(um, "dsk0:drive0 is empty") && !has(um, "dsk0: dsk0:"),
+              "UNMOUNT of an empty drive names the board once");
+    }
+
     SECTION("SET CONSOLE base=octal -- the wire class reads and writes SPLIT octal");
     {
         // MITS documentation and the front panel speak octal. base=octal moves the
