@@ -90,7 +90,7 @@ Type the part before the bracket.
 | `E[DIT]` | Enter bytes into memory interactively from an address. | `EDIT <addr> [ROM]` |
 | `EX[AMINE]` | Point the front panel at an address (and show that byte). | `EXAMINE [<addr>]` |
 | `FA[ULT]` | Make a sector of a mounted disk bad, to test the retry code of a guest. | `FAULT [<id>:<u> [LIST \| ADD <t>/<h>/<s> <kind> [count=N] \| CLEAR <t>/<h>/<s> [<kind>] \| CLEAR ALL]]` |
-| `F[ILL]` | Fill a range of memory with a byte. | `FILL <range> <byte>` |
+| `F[ILL]` | Fill a range of memory with a byte. | `FILL <range> <byte> [ROM]` |
 | `HE[LP]` | Show help for a command. | `HELP [<command>]` |
 | `H[ISTORY]` | Replay the recent instruction (or bus-cycle) history. | `HISTORY [BUS\|CPU] [n]` |
 | `I[N]` | Read a byte from an I/O port. | `IN <port>` |
