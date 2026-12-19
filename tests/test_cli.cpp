@@ -21,6 +21,7 @@
 #include "host/display_null.h"
 #include "host/audio.h"
 #include "host/endpoint.h"
+#include "host/cardimg.h"
 #include "host/media.h"
 #include "host/speaker.h"
 #include "host/stream.h"
@@ -2507,6 +2508,54 @@ void test_cli() {
         CHECK(std::filesystem::exists(tmp, ec),
               "a pre-existing file that fails to mount is the operator's -- NOT removed");
         std::filesystem::remove(tmp, ec);
+    }
+
+    // THE BOARD DECIDES WHAT NEEDS A `.geo`, NOT THE FILE NAME (#1007). Every `.img` was taken
+    // for a flash card, so a floppy named `.img` would not mount and CREATE asked it for a
+    // sector count.
+    SECTION("cli: a floppy named .img mounts and is created with no .geo");
+    {
+        namespace fs = std::filesystem;
+        setMediaResolver(openHostMedia);
+        const fs::path dir = fs::temp_directory_path() / "altairsim_img_floppy_test";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        {
+            Machine mImg;
+            Monitor monImg(mImg);
+            auto    runImg = [&](const std::string& line) {
+                std::ostringstream o;
+                monImg.exec(line, o);
+                return o.str();
+            };
+            auto mount = [&](const char* unit, const char* name, const char* rest) {
+                return runImg(std::string("MOUNT ") + unit + " \"" + (dir / name).string() + "\"" + rest);
+            };
+            runImg("BOARDS ADD tarbell fd0");
+            runImg("BOARDS ADD dcdd dsk0");
+            runImg("BOARDS ADD dualsd sd0");
+
+            { std::ofstream(dir / "eight.img", std::ios::binary) << std::string(256256, '\0'); }
+            std::string o = mount("fd0:drive0", "eight.img", "");
+            CHECK(o.find(": mounted ") != std::string::npos, o.c_str());
+
+            o = mount("dsk0:drive0", "blank.img", " CREATE");
+            CHECK(o.find(": mounted ") != std::string::npos, o.c_str());
+            CHECK(fs::exists(dir / "blank.img") && !fs::exists(dir / "blank.geo"),
+                  "CREATE on a floppy makes one file, with no .geo");
+
+            o = mount("sd0:drive0", "card.img", " CREATE");
+            CHECK(o.find("format=") != std::string::npos,
+                  "CREATE on a card board with no size says how to give one");
+            CHECK(!fs::exists(dir / "card.img") && !fs::exists(dir / "card.geo"),
+                  "...and leaves no file behind");
+
+            o = mount("sd0:drive0", "card.img", " CREATE format=dualsd");
+            CHECK(o.find(": mounted ") != std::string::npos, o.c_str());
+            CHECK(fs::exists(dir / "card.img") && fs::exists(dir / "card.geo"),
+                  "CREATE format= makes the image and its .geo");
+        }
+        fs::remove_all(dir);
     }
 
     // `media` AT MOUNT GOES IN WITH THE DISK (#777). It was applied after the mount, as a unit

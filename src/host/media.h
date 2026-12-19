@@ -51,6 +51,12 @@ public:
     // for and why it is on Board and no longer on the memory card.
     virtual bool readOnlyForced() const { return false; }
 
+    // IS size() ONLY THE LENGTH OF THE FILE? True when nothing DECLARED the size. A floppy
+    // controller does not care: it finds the format from the length. A flash card's image can
+    // be shorter than the card, so for a card the length says nothing about the real size, and
+    // a card board must refuse such a medium (requireCardGeometry, host/cardimg.h).
+    virtual bool sizeIsFileLength() const { return false; }
+
     // Both are all-or-nothing: a partial read is a failure, not a short count.
     // A sector is a unit; half of one is not a smaller sector, it is a bad disk.
     virtual bool readAt(uint64_t off, uint8_t* buf, size_t n) = 0;
@@ -181,6 +187,7 @@ public:
     uint64_t size() const override { return bytes_.size(); }
     bool     readOnly() const override { return readOnly_; }
     bool     readOnlyForced() const override { return forced_; }
+    bool     sizeIsFileLength() const override { return true; }
     bool     readAt(uint64_t off, uint8_t* buf, size_t n) override;
     bool     writeAt(uint64_t off, const uint8_t* buf, size_t n) override;
     bool     resize(uint64_t n) override;

@@ -3,6 +3,7 @@
 #include "core/bus.h"
 #include "core/statefile.h"
 #include "core/value.h"
+#include "host/cardimg.h"
 
 #include <cstdio>
 #include <cstring>
@@ -313,6 +314,8 @@ bool DualIdeBoard::mount(const std::string& unit, const std::string& path, bool 
     // geometry probe. A CardImage card owns its own geometry; any MediaFile works the same way.
     auto media = openMedia(resolvePath(path), ro, err);
     if (!media) { err += pathNote(path); return false; }
+    // An image can be shorter than its card, so the length of the file is not the card's size.
+    if (!requireCardGeometry(*media, path, err)) { err += pathNote(path); return false; }
 
     if (media->readOnlyForced()) {
         char m[192];

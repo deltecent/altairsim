@@ -395,8 +395,8 @@ continues to try. When the server comes back, the program says so, and saves the
 quit before that, the changes are lost.
 
 TNFS carries only **single-file images**: a floppy, a minidisk, an 8 MB `fdc8mb` disk and a
-cassette tape. The card images of the CompactFlash and SD boards have a second file (`.img` with
-`.geo`), and you cannot mount them over TNFS.
+cassette tape. The name can end in `.img` or in any other extension. A card image of the
+CompactFlash and SD boards has a second file, the `.geo`, and you cannot mount it over TNFS.
 
 ## Simulate a bad sector: `FAULT`
 

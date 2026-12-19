@@ -2547,6 +2547,20 @@ hundreds of megabytes on real flash can be a few megabytes here. `MOUNT … CREA
 **blank** data card, an empty `.img` and its `.geo`, for the guest to format. A *bootable* card
 must come from a real image, because nothing can make its system tracks. You supply the images.
 
+**The board refuses an image that has no `.geo`.** The `.geo` has the same name as the image, and
+it is in the same folder. It is a text file. This line in it gives the size of the card in
+512-byte sectors:
+
+```
+sectors 15616
+```
+
+Type this command to make a blank card of that size, with its `.geo`:
+
+```
+altairsim> MOUNT sd0:drive1 blank.img CREATE format=dualsd
+```
+
 ### `dualide`: S100Computers IDE-AB (CompactFlash)
 
 The other half of the same S100Computers board. The Dual SD part drives microSD cards. The
@@ -2610,6 +2624,7 @@ At the `->` monitor prompt, the **`P` command** (not the `I` of the Dual SD) rea
 CompactFlash drive 0, and CP/M starts at `A>`.
 
 The cards are the same as on the Dual SD board: a raw **`.img` with a `.geo` file beside it**.
+The board refuses an image that has no `.geo`.
 The image can stop after the live file system, with `FF` after its end. `MOUNT … CREATE` makes a
 blank data card, and a bootable card must come from a real image. For the **whole board** at
 once, add the `dualsd` board of the Dual SD machine file to this one. CompactFlash is then A: and

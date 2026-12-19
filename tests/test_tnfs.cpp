@@ -11,6 +11,7 @@
 
 #include "test.h"
 
+#include "host/cardimg.h"
 #include "host/disk.h"
 #include "host/media.h"
 #include "host/tnfs.h"
@@ -351,6 +352,20 @@ void test_tnfs() {
             // sector 3 (0-based) begins at byte 3*128 = 384.
             CHECK(got == 128 && sec[0] == (uint8_t)(384 % 251), "the right bytes came back");
         }
+        setTnfsUdpConnector(nullptr);
+    }
+
+    SECTION("tnfs: a .img mounts as a plain image, and a card board refuses it (#1007)");
+    {
+        auto b = pattern(1024);
+        serve(b);
+        const std::string url = "tnfs://server/floppy.img";
+        std::string       err;
+        auto              m = openHostMedia(url, true, err);
+        CHECK(m != nullptr && m->size() == 1024, "a floppy named .img mounts over TNFS");
+        CHECK(m && !requireCardGeometry(*m, url, err) && err.find("over TNFS") != std::string::npos,
+              "a card board refuses it: the .geo cannot come with it");
+        m.reset();
         setTnfsUdpConnector(nullptr);
     }
 

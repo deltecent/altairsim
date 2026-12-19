@@ -30,6 +30,14 @@ register, the bit or the command that was wrong.
 
 **Fixes.**
 
+- A floppy image whose name ends in `.img` mounts with no `.geo` file (issue #1007). Every `.img`
+  was taken for a CompactFlash or SD card. `MOUNT d0:drive0 disk.img` on a `tarbell` gave the error
+  `a card image needs a sidecar geometry 'disk.geo'`, and the same file mounted as `disk.dsk`. A
+  `tnfs://` name that ends in `.img` was refused too, and `MOUNT ... CREATE` asked a floppy for a
+  sector count. Now only the `dualsd` and `dualide` boards need the `.geo`.
+- The `dualsd` and `dualide` boards refuse each image that has no `.geo` (issue #1007). Before, they
+  mounted an image with a name such as `card.dsk`, and the card had the size of the file. An image
+  can be shorter than its card, so the guest could get a card that was too small.
 - The CompuPro SS-1, `ss1`, answers an interrupt acknowledge when the request went away after
   the processor saw it (issue #992). With the processor flat out, a timer `OUT` line can fall
   between pin 73 and the acknowledge. The board did not answer the acknowledge. The bus read
