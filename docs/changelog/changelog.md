@@ -23,6 +23,11 @@ register, the bit or the command that was wrong.
   `minidisk` machine replaces `prom0` in this way. The `northstar` and `northstardd` machines keep
   56K, because their disk controller decodes `E800`-`EBFF`.
 
+- The guide *Migrating to altairsim* is up to date. It said that altairsim had no North Star or
+  Micropolis disk controller, and nothing equivalent to the CP/NET support of SIMH. It now lists the North Star, Vector
+  Graphic, Jade and CompuPro controllers, and the sizes of the 5¼-inch images that they mount. It
+  also corrects what it said about the processors, 2SIO ports and CP/NET of the other simulators.
+
 **Fixes.**
 
 - The CompuPro SS-1, `ss1`, answers an interrupt acknowledge when the request went away after
