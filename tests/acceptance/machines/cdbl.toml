@@ -14,11 +14,11 @@
 # below for the `mds` in `minidisk` and change nothing else.
 #
 # It is also the one of the four that is a drop-in for a PROM this program already
-# ships, so it is written as what it is: `default`, with one region different.
+# ships, so it is written as what it is: `default`, with one PROM different.
 #
 # THE MACHINE HAS TO BE BIG ENOUGH. CDBL copies itself to 4C00 and runs there, so it
 # needs at least 20K of zero-wait-state RAM from address 0 and it caps the boot file at
-# 19K. 56K clears both by a wide margin. On an unrecoverable error it lights the INTE
+# 19K. 64K clears both by a wide margin. On an unrecoverable error it lights the INTE
 # lamp, leaves an ASCII code at address 0 and the offending address at 1-2, and prints
 # the code to every standard Altair terminal until you STOP/RESET: `C` checksum, `M`
 # memory, `O` the boot file would have overrun CDBL's own page.
@@ -32,19 +32,12 @@
 name = "cdbl"
 base = "default"
 
-# THE MEMORY BOARD IS REPLACED, NOT EDITED, because a region list is a list: putting a
-# different PROM in means restating the RAM underneath it. 56K is not a preference --
-# the CP/M images beside this tree were BUILT for it, and the "56K" in CP/M's own
-# banner is this number.
+# THE PROM BOARD IS REPLACED, NOT EDITED, because a region list is a list: naming the
+# `type` says "this is the whole board now". The board holds only the PROM, so the base's
+# 64K of RAM is untouched.
 [[board]]
 type = "memory"
-id   = "mem0"
-fill = "random"
-
-  [[board.region]]
-  type = "ram"
-  at   = 0000
-  size = "56K"                # 0000-DFFF
+id   = "prom0"
 
   [[board.region]]
   type  = "rom"

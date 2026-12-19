@@ -331,7 +331,7 @@ With `startup = ["RUN 0000"]` in the machine file, this happens when the program
 
 The PROM is at `FC00`–`FFFF`. **A read there gets the PROM, not the RAM under it,** until the
 first `IN` from port `FE` or `FF`. The PROM then switches itself off, and the machine has the
-**full 64 KB** of RAM. For this reason, this machine has 64K, and a front-panel Altair has 56K.
+**full 64 KB** of RAM.
 The PROM does not use the top of memory all the time. It is a boot device that gets out of the
 way. The same `IN FF` that reads the sense switches switches it off. Period software, such as
 Altair BASIC and the CP/M loaders, gets the full 64K in this way without knowing about it.
@@ -360,7 +360,8 @@ A memory board is **a list of regions**. A real S-100 memory board was the same.
 chips, and each bank decoded the addresses that its jumpers set. A board with 56K of RAM at the
 bottom and a 256-byte boot PROM at `FF00` was an ordinary board.
 
-For this reason, `default` has one memory board, and that board holds both the 56K and the PROM.
+The `default` machine has two memory boards. `mem0` holds 64K of RAM, and `prom0` holds the
+DBL boot PROM at `FF00`. A different boot PROM goes on `prom0`, in place of DBL.
 
 #### `PHANTOM*`: how a boot PROM gets out of the way
 
@@ -369,9 +370,12 @@ When the processor reads the PROM at `FF00`, the PROM asserts `PHANTOM*`. The RA
 stops answering, if its jumper tells it to obey `PHANTOM*`. Two boards decode `FF00`, and only
 one answers.
 
-This is how an Altair with disks boots. The PROM covers the RAM at the top of memory, and the
-loader runs from the PROM. After that, **the loader switches the PROM off**, and the RAM under
-it can be used again. CP/M needs that memory.
+In `default`, `mem0` obeys `PHANTOM*` for reads only (`honors_phantom = "read"`). A read at
+`FF00`–`FFFF` gets DBL. A write there goes into the RAM under the PROM. DBL does not switch
+itself off, so a read of that page always gets the PROM.
+
+Some boot PROMs switch themselves off after the loader runs. The RAM under the PROM can then
+be used again. The PROM on a `turnkey` board does this.
 
 Whether a board obeys `PHANTOM*`, and whether it asserts it, are **jumpers** on the board. You
 set them. If you set them wrong, the machine does not boot, and it does not tell you why. The

@@ -12,6 +12,17 @@ register, the bit or the command that was wrong.
 
 ## Unreleased
 
+**Changes.**
+
+- The `default` machine has 64K of RAM (issue #1004). Before, it had 56K at `0000`-`DFFF`, and
+  nothing decoded `E000`-`FEFF`, so a read there got `FF`. Now the RAM is at `0000`-`FFFF`, and the
+  DBL boot PROM is on its own board, `prom0`. A read at `FF00`-`FFFF` gets DBL. A write there goes
+  into the RAM under the PROM. `BOARDS` lists `mem0` and `prom0`.
+- A machine file with `base = "default"` that puts a different boot PROM at `FF00` must now replace
+  `prom0`, not `mem0`. A file that replaces `mem0` keeps DBL, because DBL is not on `mem0`. The
+  `minidisk` machine replaces `prom0` in this way. The `northstar` and `northstardd` machines keep
+  56K, because their disk controller decodes `E800`-`EBFF`.
+
 **Fixes.**
 
 - The CompuPro SS-1, `ss1`, answers an interrupt acknowledge when the request went away after

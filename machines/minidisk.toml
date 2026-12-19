@@ -25,7 +25,7 @@
 # THIS IS A DELTA, AND IT IS THE FIRST MACHINE THAT HAD TO REMOVE SOMETHING.
 #
 # `base = "default"` brings the CP/M Altair: a front panel, an 8080, a 2SIO console at 0x10,
-# an 88-DCDD at 0x08, 56K, and DBL at FF00. Two of those change here.
+# an 88-DCDD at 0x08, 64K, and DBL at FF00. Two of those change here.
 #
 #   - THE 88-DCDD COMES OUT. It and the 88-MDS both decode 08/09/0A, so they CANNOT COEXIST;
 #     a real Altair had one controller or the other, and so does this file. `remove = true`
@@ -84,20 +84,13 @@ drives = 4
   #
   # Flat out is the default here for the same reason it is on the CPU (`clock_hz = 0`).
 
-# THE BOOT PROM. The memory board is REPLACED, not modified, because a region list is a list:
-# swapping the ROM means restating the RAM under it. 56K is not a preference -- CPM56K-1.DSK
-# was BUILT for it (BOOT.ASM: MEMSIZE, and the BIOS is linked to the top of RAM), so the disk
-# and the machine have to agree or CP/M loads into nothing. The 24K images beside it are the
-# same disk built for a 24K machine, and a config that mounts those must say `size = "24K"`.
+# THE BOOT PROM. The base's PROM board is REPLACED, because a region list is a list:
+# naming `type` says "this is the whole board now", and the board holds only the PROM.
+# The RAM is the base's 64K, unchanged. CPM56K-1.DSK was built for 56K (BOOT.ASM: MEMSIZE,
+# and the BIOS is linked to the top of 56K), so it runs in the low 56K and leaves the rest.
 [[board]]
 type = "memory"
-id   = "mem0"
-fill = "random"
-
-  [[board.region]]
-  type = "ram"
-  at   = 0000
-  size = "56K"                # 0000-DFFF
+id   = "prom0"
 
   [[board.region]]
   type  = "rom"

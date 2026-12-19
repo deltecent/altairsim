@@ -1078,7 +1078,7 @@ built-in's startup: like `base =`, it gives you the HARDWARE, and the lines afte
 do the MOUNTing and RUNning. For a machine from a FILE, use CONFIG LOAD.
 
 ```
-MACHINE default  ; the 56K CP/M Altair, DBL PROM at FF00
+MACHINE default  ; the 64K CP/M Altair, DBL PROM at FF00
 MACHINE none     ; an empty backplane: BOARDS ADD 8080 cpu0, ..., POWER, RUN 0
 ```
 
@@ -1124,7 +1124,7 @@ MOUNT dsk0:drive1 disks/master.dsk WP
 MOUNT dsk0:drive1 new.dsk CREATE      ; a blank disk to FORMAT from the guest
 MOUNT fd0:drive1 new.dsk CREATE media=8ds ; a blank 8" two-sided disk
 MOUNT dsk0:drive1 tnfs://fileserver/cpm/games.dsk ; an image on a TNFS server
-MOUNT mem0:rom0 roms/monitor.bin
+MOUNT prom0:rom0 roms/monitor.bin
 MOUNT ACR tape.bin                    ; the one cassette, its one tape: acr0:tape
 MOUNT ACR new.wav CREATE mode=record  ; a blank tape, in and recording
 MOUNT sol0:tape1 TRK80.WAV extract    ; mount a WAV and split it into .TAP files

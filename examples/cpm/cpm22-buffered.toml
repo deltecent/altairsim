@@ -11,8 +11,8 @@
 # you do not get the repository. Pointing at it from elsewhere gets the same machine.
 #
 # THIS FILE IS A DELTA. `base = "default"` brings the machine -- front panel, 8080,
-# 88-2SIO console at 0x10, 88-DCDD at 0x08 with four empty drives, 56K of RAM, DBL boot
-# PROM at FF00 -- which IS the CP/M Altair. All this file adds is the floppy in drive 0,
+# 88-2SIO console at 0x10, 88-DCDD at 0x08 with four empty drives, 64K of RAM, DBL boot
+# PROM at FF00 on its own board -- which IS the CP/M Altair. All this file adds is the floppy in drive 0,
 # because that is the only thing that makes this machine different from the default one.
 # See machines/default.toml for what the base actually contains, or just run `BOARDS`.
 #
@@ -98,35 +98,32 @@ id = "dsk0"
 # THE MEMORY IS THE BASE'S, and this is the one place this file might have needed to say
 # something about it.
 #
-# 56K is what the base already is, and it is exactly what cpm22b23-56k.dsk was built for
-# -- arithmetic straight out of BOOT.ASM:
+# The base has 64K. cpm22b23-56k.dsk was built for 56K -- arithmetic straight out of
+# BOOT.ASM:
 #
 #     MEMSIZE  equ 56              BIOSLEN equ 1900h   (8" floppy; a minidisk is 1000h)
 #     CCPBASE  = 56*1024 - 1900 - 0E00 - 0800 = B100
 #     BIOSBAS  = B100 + 0800 + 0E00           = C700   ...and C700 + 1900 = E000
 #
-# The BIOS ends at exactly E000, which is where the default machine's RAM stops. They
-# agree, so this file says nothing about memory at all.
+# The BIOS ends at exactly E000. The base's RAM goes on to FFFF, and E000-FFFF just goes
+# unused, so this file says nothing about memory at all.
 #
 # THE CONSTRAINT IS ONE-WAY, which is worth knowing if you go looking for other images of
 # this CP/M -- they were built one per memory size. The same sum for a 24K build gives
-# BIOSBAS 4700 and an end of 6000, and THAT boots in a 56K machine perfectly well: a
+# BIOSBAS 4700 and an end of 6000, and THAT boots in a 64K machine perfectly well: a
 # machine may have MORE RAM than the image was built for (4700-6000 is good RAM here; the
-# 32K above it just goes unused). Only the other direction fails.
+# 40K above it just goes unused). Only the other direction fails.
 #
 # To have the AUTHENTIC smaller machine as well, re-fit the memory board -- 24K shown:
 #
 #     [[board]]
 #     type = "memory"      # `type` on an id the BASE brought REPLACES the board outright,
 #     id   = "mem0"        # which is what you want: regions are a LIST, and adding a
-#     fill = "random"      # second one would OVERLAP the base's 56K, not replace it.
+#     fill = "random"      # second one would OVERLAP the base's 64K, not replace it.
 #
 #       [[board.region]]
 #       type = "ram"
 #       at   = 0000
 #       size = "24K"
 #
-#       [[board.region]]
-#       type  = "rom"      # ...and you must re-state the PROM, because you replaced the
-#       at    = FF00       # whole board. Leave it out and there is nothing at FF00 to RUN.
-#       mount = "builtin:dbl"
+# The DBL PROM is on its own board, prom0, so replacing mem0 leaves it at FF00.

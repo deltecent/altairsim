@@ -1,6 +1,7 @@
 #include "test.h"
 
 #include "boards/registry.h"
+#include "boards/s100-memory.h"
 #include "config/toml.h"
 #include "core/machines.h"
 #include "core/version.h"
@@ -112,7 +113,7 @@ void test_machines() {
               "so nothing was silently dropped on the way through");
     }
 
-    // ---- default: 56K, which is what CP/M means when it says 56K ----
+    // ---- default: 64K of RAM, with the DBL PROM shadowing its top page ----
     const BuiltinMachine* d = findMachine("default");
     CHECK(d != nullptr, "there IS a default machine -- no config file required");
     if (!d) return;
@@ -134,8 +135,11 @@ void test_machines() {
     // The DCDD is the one with consequences beyond this line, though: the default machine
     // is what `base = "default"` STARTS FROM, so its card list is now a contract that
     // other config files depend on. Adding a card here is no longer free.
-    CHECK(m.boards().size() == 6,
-          "a panel, a CPU, a 2SIO, an 88-DCDD, a HOST BRIDGE and a memory card");
+    CHECK(m.boards().size() == 7,
+          "a panel, a CPU, a 2SIO, an 88-DCDD, a HOST BRIDGE, a RAM board and a PROM board");
+    CHECK(m.find("prom0") != nullptr,
+          "the boot PROM is on its OWN board -- one memory board cannot hold RAM and ROM at "
+          "the same address, and on a real Altair DBL was on a separate card (#1004)");
     CHECK(m.find("hb0") != nullptr,
           "the host bridge is in the default machine -- it is the ONLY way to move a file "
           "in or out of a running guest (DESIGN.md 12.2 defers the alternative)");
@@ -154,20 +158,17 @@ void test_machines() {
         CHECK(u.state == "console", "and it is connected to the console");
     }
 
-    // RAM at 0000-DFFF, and NOTHING above it. The top 8K is where the PROM and
-    // the memory-mapped I/O lived; a machine claiming 64K of RAM would be lying
-    // about hardware nobody shipped.
+    // RAM at 0000-FFFF. A 64K Altair was a real machine -- four 16K boards -- and nothing in
+    // this one maps E000-FEFF, so ending the RAM at DFFF only left a hole (#1004).
     CHECK(m.bus.memRead(0x0000) != 0xFF || true, "0000 is populated");  // contents are random
     CHECK(!m.bus.lastUnclaimed(), "a board drives 0000");
     m.bus.memWrite(0x0000, 0x76);
     CHECK(m.bus.memRead(0x0000) == 0x76, "and it is RAM -- it stores a write");
 
-    m.bus.memWrite(0xDFFF, 0x3E);
-    CHECK(m.bus.memRead(0xDFFF) == 0x3E, "DFFF is the last byte of the 56K");
-
-    (void)m.bus.memRead(0xE000);
-    CHECK(m.bus.lastUnclaimed(), "E000 is NOT populated -- nobody drives it");
-    CHECK(m.bus.memRead(0xE000) == 0xFF, "so it floats to FF, which is the bus's answer");
+    m.bus.memWrite(0xE000, 0x3E);
+    CHECK(m.bus.memRead(0xE000) == 0x3E, "E000 is RAM now, not a hole");
+    m.bus.memWrite(0xFEFF, 0x5A);
+    CHECK(m.bus.memRead(0xFEFF) == 0x5A, "and so is FEFF, the byte below the PROM");
 
     // ---- original: the bare Altair as it left Albuquerque, 256 bytes ----
     const BuiltinMachine* k = findMachine("original");
@@ -211,10 +212,9 @@ void test_machines() {
     CHECK(md.bus.memRead(0xFF06) == 0x0E && md.bus.memRead(0xFF07) == 0xEB, "FF06: MVI C,EB");
     CHECK(!md.bus.lastUnclaimed(), "and the PROM really is driving the bus for all of it");
 
-    // A GUEST CANNOT WRITE ROM. Not "the write is rejected" -- the board never
-    // answers the cycle, so nobody drives it and the byte is simply gone.
+    // A GUEST CANNOT WRITE ROM. The PROM board never answers a write cycle; the RAM
+    // under it does (see THE SHADOW below), and the PROM is untouched.
     md.bus.memWrite(0xFF00, 0x00);
-    CHECK(md.bus.lastUnclaimed(), "nobody decodes a write to the PROM");
     CHECK(md.bus.memRead(0xFF00) == 0x21, "so the PROM is untouched");
 
     // 2C00 is where DBL relocates itself to. It had better be RAM, or the PROM's
@@ -224,12 +224,22 @@ void test_machines() {
     md.bus.memWrite(0x2D70, 0xFF);
     CHECK(!md.bus.lastUnclaimed(), "and so is 2D70, the end of its sector buffer");
 
-    // The 8K hole. This is WHY the number is 56K and not 64K: the top of memory
-    // is where the PROM and the memory-mapped I/O lived.
+    // THE SHADOW. prom0 asserts PHANTOM* over FF00-FFFF and mem0 is strapped
+    // honors_phantom = "read": a read there comes from DBL, a write goes to the RAM under it.
     (void)md.bus.memRead(0xE000);
-    CHECK(md.bus.lastUnclaimed(), "E000-FEFF is a hole -- no RAM, no ROM, nothing");
+    CHECK(!md.bus.lastUnclaimed(), "E000 is RAM -- there is no 8K hole any more");
     (void)md.bus.memRead(0xFEFF);
-    CHECK(md.bus.lastUnclaimed(), "right up to the byte below the PROM");
+    CHECK(!md.bus.lastUnclaimed(), "right up to the byte below the PROM");
+
+    auto* ram = dynamic_cast<MemoryBoard*>(md.find("mem0"));
+    CHECK(ram != nullptr, "mem0 is a memory board");
+    if (ram) {
+        md.bus.memWrite(0xFF00, 0x99);
+        CHECK(!md.bus.lastUnclaimed(),
+              "a write to FF00 is CLAIMED -- the RAM under the PROM takes it");
+        CHECK(md.bus.memRead(0xFF00) == 0x21, "but a read still comes from DBL");
+        CHECK(ram->storeAt(0xFF00) == 0x99, "and the byte is in the RAM beneath");
+    }
 
     SECTION("a file or a built-in? decided by SPELLING, never by the filesystem");
 
@@ -323,7 +333,7 @@ id = "dsk0"
     std::string ed;
     CHECK(loadTomlText(kDelta, "delta", md2, ed), "a delta on the default machine loads");
     CHECK(md2.name == "delta", "...and `name` beats the base's, whatever order the keys are in");
-    CHECK(md2.boards().size() == 6, "...with every card the base brought still in the backplane");
+    CHECK(md2.boards().size() == 7, "...with every card the base brought still in the backplane");
     CHECK(md2.find("sio0") != nullptr, "...including the console you did not have to remember");
 
     // `id` WITH NO `type` IS "THE ONE ALREADY IN THE MACHINE". It must not fit a second
@@ -341,7 +351,7 @@ id = "dsk0"
           "...and an id that is in no base is refused, not ignored");
 
     // TYPE + AN ID THE BASE BROUGHT = REPLACE THE CARD OUTRIGHT. This is what makes a
-    // memory board re-fittable: regions are a LIST, so appending a 24K region to a 56K
+    // memory board re-fittable: regions are a LIST, so appending a 24K region to a 64K
     // board would OVERLAP it, not replace it. Naming the type says "this is the whole
     // card now".
     const char* kReplace = R"(
@@ -361,18 +371,17 @@ id   = "mem0"
     Machine     ms;
     std::string es;
     CHECK(loadTomlText(kReplace, "small", ms, es), "re-fitting a card the base brought loads");
-    CHECK(ms.boards().size() == 6, "...and REPLACES it -- there is not a second memory board");
+    CHECK(ms.boards().size() == 7, "...and REPLACES it -- there is not a second memory board");
     ms.bus.memWrite(0x5FFF, 0x42);
     CHECK(ms.bus.memRead(0x5FFF) == 0x42, "5FFF is the top of the new 24K");
     (void)ms.bus.memRead(0x6000);
     CHECK(ms.bus.lastUnclaimed(),
-          "...and 6000 is EMPTY: the base's 56K region is gone, not overlapped by the new "
+          "...and 6000 is EMPTY: the base's 64K region is gone, not overlapped by the new "
           "one. Two boards both answering 0000-5FFF is bus contention, and it is exactly "
           "what appending would have built");
-    (void)ms.bus.memRead(0xFF00);
-    CHECK(ms.bus.lastUnclaimed(),
-          "...and the DBL PROM went with the card it was on. Replace means replace: if you "
-          "want the ROM back, re-state it");
+    CHECK(ms.bus.memRead(0xFF00) == 0x21 && !ms.bus.lastUnclaimed(),
+          "...and the DBL PROM is still at FF00: it is on its own board, prom0, so replacing "
+          "the RAM board does not take it out");
 
     // REMOVE takes a card out of the slot.
     const char* kRemove = R"(
@@ -387,7 +396,7 @@ remove = true
     Machine     mr;
     std::string er;
     CHECK(loadTomlText(kRemove, "nodisk", mr, er), "a delta can pull a card out");
-    CHECK(mr.boards().size() == 5, "...and the backplane really is one card lighter");
+    CHECK(mr.boards().size() == 6, "...and the backplane really is one card lighter");
     CHECK(mr.find("dsk0") == nullptr, "...the floppy controller is gone");
     (void)mr.bus.ioRead(0x08);
     CHECK(mr.bus.lastUnclaimed(), "...and nobody answers port 08 any more -- it FLOATS, as an "
@@ -618,7 +627,7 @@ void test_load_is_atomic() {
     Machine     live;
     std::string e;
     CHECK(loadMachine(*findMachine("default"), live, e), "the default machine loads");
-    CHECK(live.boards().size() == 6, "...and has six cards to lose");
+    CHECK(live.boards().size() == 7, "...and has seven cards to lose");
     const Board* wasMem = live.find("mem0");
     CHECK(wasMem != nullptr, "...one of which is the memory card");
 
@@ -646,7 +655,7 @@ id   = "bad"
     std::string why;
     CHECK(!loadTomlText(kHalfBad, "halfbad", live, why), "a file naming a card that does "
                                                          "not exist is refused");
-    CHECK(live.boards().size() == 6, "...and the machine still has its six cards");
+    CHECK(live.boards().size() == 7, "...and the machine still has its seven cards");
     CHECK(live.find("sioGOOD") == nullptr, "...WITHOUT the card the bad file had already "
                                            "fitted before it died -- the load left nothing "
                                            "behind");
@@ -666,7 +675,7 @@ id   = "bad"
     CHECK(loadTomlText(saved, "mine.toml", live, why),
           "the machine's own CONFIG SAVE output loads back into the RUNNING machine -- "
           "the round trip the manual sells");
-    CHECK(live.boards().size() == 6, "...and it is still six cards, not twelve");
+    CHECK(live.boards().size() == 7, "...and it is still seven cards, not fourteen");
     CHECK(saveTomlText(live) == saved, "...and it is the same machine: save it again and "
                                        "the text is identical");
 
@@ -688,7 +697,7 @@ fill = "zero"
     CHECK(loadTomlText(kDerived, "derived", live, why),
           "a file with a `base` loads into a machine that already has cards");
     CHECK(live.name == "derived", "...and it is the derived machine now");
-    CHECK(live.boards().size() == 6, "...with the base's cards, once each");
+    CHECK(live.boards().size() == 7, "...with the base's cards, once each");
 
     // ---- THE HOST SETTINGS FOLLOW THE SAME RULE (#864) ----
     //

@@ -1,4 +1,4 @@
-# The machine you get when you name none: 56K, and the DBL boot PROM at FF00.
+# The machine you get when you name none: 64K, and the DBL boot PROM at FF00.
 #
 # This is the CP/M-era Altair, not a stock 1975 one. A bare Altair 8800 had NO
 # ROM -- you toggled the bootstrap in from the front panel -- and that machine is
@@ -8,30 +8,27 @@
 # and a default with an empty FF00 is a machine you have to repair before it is
 # any use, which is the opposite of what a default is for.
 #
-# 56K of RAM, 0000-DFFF. RAM stops at E000 to leave the top 8K for the PROM and
-# the memory-mapped I/O a real machine put up there. It is not 64K and it never
-# was -- the "56K" in CP/M's own sign-on banner is this number.
+# 64K of RAM, 0000-FFFF, and the DBL PROM over the top page of it. A 64K Altair was a real
+# machine -- four 16K memory boards -- and nothing in this one maps E000-FEFF, so stopping
+# the RAM at DFFF only left a hole (issue #1004). The 56K CP/M disks still boot: a 56K CP/M
+# does not use the top 8K.
 #
-# NOTHING IS SHADOWED HERE, AND DBL DOES NOT NEED IT TO BE.
+# THE PROM IS ON ITS OWN BOARD, prom0, AS ON A REAL ALTAIR, and it SHADOWS the RAM. One
+# memory board cannot hold RAM and ROM at the same address, so the PROM cannot share mem0.
+# prom0 asserts PHANTOM* over FF00-FFFF, and mem0 is strapped `honors_phantom = "read"`:
+# reads in that page come from DBL, and writes go to the RAM under it. This is the same
+# arrangement as machines/turnkey.toml.
 #
-# An earlier machine file said the PROM "shadows the top page" and set
-# honors_phantom to make a point of it. That was fiction, and it is worth spelling
-# out because it is the exact failure DESIGN.md 0.1 exists to prevent: a plausible
-# story about hardware, believed because it sounded like how things ought to work.
-#
-# The truth is in the PROM itself. DBL's first three instructions are
+# DBL does not need the shadow. Its first three instructions are
 #
 #     FF00  21 13 FF     LXI  H,FF13     ; source: myself, from FF13
 #     FF03  11 00 2C     LXI  D,2C00     ; destination: RAM at 2C00
 #     FF06  0E EB        MVI  C,0EBH     ; 235 bytes
 #
-# -- it copies itself into RAM and runs there, because the EPROM was too slow to
-# execute from. It never writes to FFxx at all. So no write needs to fall through
-# to RAM underneath, hence no reason for the PROM to pull PHANTOM*, and there is
-# not even any RAM up there to shadow: 56K stops at DFFF. (The board can still
-# assert PHANTOM* -- see docs/boards/s100-memory.md. It is a real S-100 signal and
-# other cards need it. This one does not, and saying so is cheaper than a week
-# spent debugging a machine that was never wrong.)
+# -- it copies itself into RAM and runs there, because the EPROM was too slow to execute
+# from, and it never writes to FFxx. The shadow is for the software that runs after it: a
+# program that writes to FF00-FFFF stores its bytes in RAM, as on a 64K machine with a
+# PROM board strapped this way. (docs/boards/s100-memory.md has the PHANTOM* straps.)
 #
 # THE 8080 IS HERE NOW, and it arrived exactly as predicted: as one more [[board]]
 # in this file, with nothing else about the machine moving. `RUN FF00` runs the
@@ -59,7 +56,8 @@
 # they say so in three lines (docs/config.md).
 #
 # THIS IS THE MACHINE A DELTA STARTS FROM, so what is in it is now a decision that
-# other files depend on: a front panel, an 8080, a 2SIO, an 88-DCDD, 56K, and DBL.
+# other files depend on: a front panel, an 8080, a 2SIO, an 88-DCDD, 64K, and DBL on its
+# own board. A delta that puts a different boot PROM in replaces prom0, not mem0.
 #
 # The historical note, kept because it explains the shape of the file: before the
 # controller existed, DBL polled ports that no card decoded, and every IN read a floating
@@ -225,14 +223,21 @@ port    = B0
 hostdir = ""                  # the shell's working directory
 
 [[board]]
-type = "memory"
-id   = "mem0"
-fill = "random"               # real static RAM does not come up zeroed
+type           = "memory"
+id             = "mem0"
+fill           = "random"     # real static RAM does not come up zeroed
+honors_phantom = "read"       # prom0 answers reads at FF00-FFFF; writes still reach this RAM
 
   [[board.region]]
   type = "ram"
   at   = 0000
-  size = "56K"                # 0000-DFFF
+  size = "64K"                # 0000-FFFF
+
+# THE BOOT PROM BOARD. It asserts PHANTOM* over its ROM (the default `phantom = "all"`), and
+# mem0 above switches off for reads only.
+[[board]]
+type = "memory"
+id   = "prom0"
 
   [[board.region]]
   type  = "rom"

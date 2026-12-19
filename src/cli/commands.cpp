@@ -189,7 +189,7 @@ static const std::vector<CommandDef> kCommands = {
      "  MOUNT dsk0:drive1 new.dsk CREATE      ; a blank disk to FORMAT from the guest\n"
      "  MOUNT fd0:drive1 new.dsk CREATE media=8ds ; a blank 8\" two-sided disk\n"
      "  MOUNT dsk0:drive1 tnfs://fileserver/cpm/games.dsk ; an image on a TNFS server\n"
-     "  MOUNT mem0:rom0 roms/monitor.bin\n"
+     "  MOUNT prom0:rom0 roms/monitor.bin\n"
      "  MOUNT ACR tape.bin                    ; the one cassette, its one tape: acr0:tape\n"
      "  MOUNT ACR new.wav CREATE mode=record  ; a blank tape, in and recording\n"
      "  MOUNT sol0:tape1 TRK80.WAV extract    ; mount a WAV and split it into .TAP files\n"
@@ -354,7 +354,7 @@ static const std::vector<CommandDef> kCommands = {
      "built-in's startup: like `base =`, it gives you the HARDWARE, and the lines after it\n"
      "do the MOUNTing and RUNning. For a machine from a FILE, use CONFIG LOAD.\n"
      "\n"
-     "  MACHINE default  ; the 56K CP/M Altair, DBL PROM at FF00\n"
+     "  MACHINE default  ; the 64K CP/M Altair, DBL PROM at FF00\n"
      "  MACHINE none     ; an empty backplane: BOARDS ADD 8080 cpu0, ..., POWER, RUN 0"},
 
     // ---- everything else, ranked by how often you type it ----
