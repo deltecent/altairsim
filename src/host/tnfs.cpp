@@ -438,6 +438,7 @@ public:
     uint64_t size() const override { return bytes_.size(); }
     bool     readOnly() const override { return readOnly_; }
     bool     readOnlyForced() const override { return forced_; }
+    bool     sizeIsFileLength() const override { return true; }
 
     bool readAt(uint64_t off, uint8_t* buf, size_t n) override {
         if (off + n > bytes_.size()) return false;   // all-or-nothing (media.h)

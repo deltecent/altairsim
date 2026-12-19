@@ -15,10 +15,13 @@
 #include "core/bus.h"
 #include "core/clock.h"
 #include "core/value.h"
+#include "host/cardimg.h"
 #include "host/media.h"
 #include "test.h"
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -427,5 +430,38 @@ void test_dualsd() {
         CHECK(mediaHas(g_cards[0], 5, pat0), "track 0 / sector 5 lands at LBA 5");
 
         delete b;
+    }
+
+    // THE BOARD ASKS FOR THE GEOMETRY, whatever the file is called (#1007). Real files and the
+    // real resolver: the rule is about what openHostMedia hands the board.
+    SECTION("dualsd: an image with no .geo is refused, and the mounted card stays");
+    {
+        namespace fs = std::filesystem;
+        setMediaResolver(openHostMedia);
+        const fs::path dir = fs::temp_directory_path() / "altairsim_dualsd_geo_test";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        auto file = [&](const char* name, const std::string& text) {
+            std::ofstream(dir / name, std::ios::binary) << text;
+            return (dir / name).string();
+        };
+        const std::string card = file("card.img", std::string(1024, 'x'));
+        file("card.geo", "sectors 8\n");
+        const std::string img = file("bare.img", std::string(1024, 'x'));
+        const std::string dsk = file("bare.dsk", std::string(1024, 'x'));
+
+        {
+            DualSdBoard b;
+            b.id = "b0";
+            std::string err;
+            CHECK(b.mount("drive0", card, false, err), "an image with a .geo mounts");
+            for (const std::string& p : {img, dsk}) {
+                err.clear();
+                CHECK(!b.mount("drive0", p, false, err), "an image with no .geo is refused");
+                CHECK(err.find("'bare.geo'") != std::string::npos, "the message names the .geo");
+                CHECK(b.units()[0].state == card, "the mounted card stays in the socket");
+            }
+        }
+        fs::remove_all(dir);
     }
 }

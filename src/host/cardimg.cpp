@@ -173,15 +173,10 @@ std::unique_ptr<MediaFile> openHostMedia(const std::string& path, bool readOnly,
                                          std::string& err) {
     // A TNFS URL is a network medium, not a host path -- route it before any of the
     // filesystem reasoning below (which would take tnfs://... for a relative filename).
-    // Scope: slurp-sized single-file images; a lazy .img+.geo card is not served this
-    // way (a round trip per sector would stall the guest), so refuse that combination.
-    if (isTnfsUrl(path)) {
-        if (hasExt(fs::path(path), ".img")) {
-            err = "'" + path + "': card images (.img) are not supported over TNFS";
-            return nullptr;
-        }
-        return openTnfsMedia(path, readOnly, err);
-    }
+    // Scope: slurp-sized single-file images. A lazy image+.geo card is not served this way
+    // (a round trip per sector would stall the guest); the card boards refuse it
+    // (requireCardGeometry below).
+    if (isTnfsUrl(path)) return openTnfsMedia(path, readOnly, err);
 
     std::error_code ec;
     fs::path p(path);
@@ -200,16 +195,24 @@ std::unique_ptr<MediaFile> openHostMedia(const std::string& path, bool readOnly,
     if (fs::exists(geo, ec) && fs::is_regular_file(geo, ec))
         return openCardImage(path, readOnly, err);
 
-    // No sidecar. A `.img` is a card and REQUIRES its geometry -- refuse rather than mount a
-    // truncated image at its (wrong) file size.
-    if (hasExt(p, ".img")) {
-        err = "'" + path + "': a card image needs a sidecar geometry '" +
-              geo.filename().string() + "' (create one, or MOUNT ... CREATE)";
-        return nullptr;
-    }
-
-    // Anything else: a plain single-file image (floppy .dsk, tape, ...).
+    // No sidecar: a plain single-file image (floppy, tape, ...), WHATEVER ITS NAME. A floppy
+    // image is often called `.img` too, so the name cannot say that this is a card. Only the
+    // board knows that, and a card board refuses this medium itself (requireCardGeometry).
     return openHostFile(path, readOnly, err);
+}
+
+bool requireCardGeometry(const MediaFile& media, const std::string& path, std::string& err) {
+    if (!media.sizeIsFileLength()) return true;
+    if (isTnfsUrl(path)) {
+        err = "'" + path + "': a card image needs a .geo file, and card images are not "
+              "supported over TNFS";
+        return false;
+    }
+    err = "'" + path + "': a card image needs a geometry file '" +
+          sidecarFor(fs::path(path)).filename().string() +
+          "' beside it, with a line 'sectors <n>' (for a new blank card: "
+          "MOUNT ... CREATE format=dualsd)";
+    return false;
 }
 
 // ---------------------------------------------------------------------------

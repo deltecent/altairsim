@@ -4792,13 +4792,11 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         // open it (resolvePath -- identity for a typed path, config-relative inside a machine
         // file), so mount() then finds it. Never clobber a file that is already there.
         // A CARD is an image file plus a `.geo` sidecar, not a lone file: any card key
-        // (format=/sector_size=/sectors=), OR a `.img` target (which the resolver refuses
-        // without its geometry), means CREATE should author a card -- an empty `.img` and its
-        // `.geo` sidecar -- rather than a single empty file. The card keys only apply at CREATE.
-        auto endsWithImg = [](const std::string& s) {
-            return s.size() >= 4 && upper(s.substr(s.size() - 4)) == ".IMG";
-        };
-        bool cardImg = !cardOpts.empty() || endsWithImg(mountPath);
+        // (format=/sector_size=/sectors=) means CREATE should author a card -- an empty image
+        // and its `.geo` sidecar -- rather than a single empty file. The NAME does not mean it:
+        // a floppy can be `.img` too (#1007). A card board given a CREATE with no card key
+        // refuses the empty file and names `format=`. The card keys only apply at CREATE.
+        const bool cardImg = !cardOpts.empty();
         if (!cardOpts.empty() && !create) {
             out << b->id << ": format=/sector_size=/sectors= author a card and need CREATE: "
                 << "MOUNT " << a[1] << " " << a[2] << " CREATE format=...\n";
