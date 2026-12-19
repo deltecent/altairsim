@@ -10,7 +10,7 @@ things altairsim does not, and those are called out plainly. If your work depend
 them, this guide will tell you so rather than talk you out of it.
 
 Facts about the other two simulators here were checked against their own repositories and
-documentation as of September 2026 (Open SIMH `AltairZ80/`, `doc/altairz80_doc`; z80pack
+documentation as of December 2026 (Open SIMH `AltairZ80/`, `doc/altairz80_doc`; z80pack
 `master`, release 1.38). Where a detail could not be confirmed first-hand it is marked.
 
 ---
@@ -41,15 +41,15 @@ case *for* altairsim, stated plainly. The honest trade-offs are in §2 and §9; 
 - **The widest 8-bit CPU set.** 8080, Z80 and the Intel 8085.
 - **Install the same board as many times as you like.** Need three serial cards, or two disk
   controllers? Add `sio0`, `sio1`, `sio2` — each a distinct card at its own ports. SIMH models
-  each peripheral as a fixed device (its console is a single 2SIO), so you cannot freely add more
-  copies; altairsim's backplane takes as many of any board as the bus has room for.
+  each peripheral as a fixed device (it has two 2SIO devices, `M2SIO0` and `M2SIO1`), so you cannot
+  freely add more copies; altairsim's backplane takes as many of any board as the bus has room for.
 - **One binary, no dependencies.** C++20 and CMake, and that is all; SDL3 is detected and used
   when present but never required. Unzip it and run.
 - **It is documented and maintained.** A full user manual, a developer guide, and a command
   reference generated from the binary itself, so it cannot drift from the program.
 
-If none of that outweighs a missing 8086, a graphical front panel, or an IMSAI 8080 — the things
-altairsim does *not* do — then §9 is the honest place to find that out before you switch.
+If none of that outweighs a missing 8086 or 68000, a graphical front panel, or an IMSAI 8080 —
+the things altairsim does *not* do — then §9 is the honest place to find that out before you switch.
 
 ---
 
@@ -59,13 +59,13 @@ altairsim does *not* do — then §9 is the honest place to find that out before
 |---|---|---|---|
 | What it is at heart | A general S-100 / CP-M-era hardware simulator that boots as an Altair | Faithful **front-panel** recreations of specific classic machines, plus a headless CP/M host | A MITS Altair 8800 / S-100 simulator focused on bus- and board-level fidelity |
 | License | MIT-style | MIT | (see repository `LICENSE`) |
-| CPUs | 8080, Z80, **8086** | 8080, Z80 | 8080, Z80, **8085** |
-| Machines it presents | Altair + many alternate S-100 configs (IMSAI, North Star, Cromemco, CompuPro, Vector Graphic, ADC, SCP, N8VEM…) | Altair 8800, **IMSAI 8080**, **Cromemco Z-1**, a generic CP/M host (`cpmsim`), Intel MDS-800, Mostek SBC, Pico | Many built-in machines (Altair variants, Sol-20, SD Systems SBC, Tarbell, iCOM, Cromemco FDC, CompuPro SS1, S100Computers…) |
+| CPUs | 8080, Z80, **8086**, **68000 family** | 8080, Z80 | 8080, Z80, **8085** |
+| Machines it presents | Altair + many alternate S-100 configs (IMSAI, North Star, Cromemco, CompuPro, Vector Graphic, ADC, SCP, N8VEM…) | Altair 8800, **IMSAI 8080**, **Cromemco Z-1**, a generic CP/M host (`cpmsim`), Intel MDS-800, Mostek SBC, Pico | Many built-in machines (Altair variants, Sol-20, SD Systems SBC-200, Tarbell, iCOM, North Star floppy, Vector Graphic System B and Vector 3…). Other boards, such as the Cromemco and CompuPro controllers, go in a machine file |
 | Graphical front panel | No panel window (real Dazzler/VDM-1 **video** via SDL) | **Yes** — photoreal lights & switches (X11/OpenGL or SDL2; 2D/3D), plus a web panel on some systems | No panel window; the **monitor is the panel** (EXAMINE / DEPOSIT / RUN are the switches). Optional SDL3 for VDM-1 / Dazzler / video terminals |
 | How you describe a machine | `.ini` command script (`SET`/`ATTACH`) | Per-system `conf/system.conf` + `[MEMORY n]` map sections + `disks/` directory | One **TOML machine file** = a self-contained, copyable directory |
 | Debugger | SIMH `EXAMINE`/`DEPOSIT`/`BREAK`, `SAVE`/`RESTORE` | "ICE" monitor (off by default on the panel machines; needs a rebuild to enable) | Always-on monitor: `BREAK … IF`, `HISTORY`, `TRACE`, symbols, `STEP`/`NEXT`, `SNAPSHOT` |
 | Scripting / automation | `.ini` do-scripts, `EXPECT`/`SEND`, Remote Console | Shell-script wrappers, socket-attached SIO ports | **`DO` a file of commands** (or `-s` at startup) — a shell-testable exit status; and **`--mcp`** (drive a live guest over JSON-RPC) |
-| Networking | `NET` device (CP/NET, CPNOS) | — | TNFS disk mounts; serial over TCP sockets |
+| Networking | `NET` device (CP/NET, CPNOS) | CP/NET over TCP sockets (`cpmsim` with MP/M) | TNFS disk mounts; serial over TCP sockets, which can carry CP/NET |
 | Build | CMake (also legacy make / VS) | `make` (+ X11 or SDL2) | CMake, C++20, optional SDL3; a plain `make` convenience build |
 
 None of these rows is a verdict. Read §2.
@@ -82,12 +82,15 @@ genuinely stronger, stated first so the rest of the guide is in context.
 - **The Intel 8086.** AltairZ80 emulates a real 8086 (`SET CPU 8086`), so 8086-era S-100
   software — e.g. Seattle Computer Products boards — runs. **altairsim has no 8086 and no plans
   stated here for one.** If your target software is 8086, stay on SIMH.
-- **Breadth of vendors in one binary.** AltairZ80's device catalog spans CompuPro, Cromemco,
-  North Star, IMSAI (FIF), Vector Graphic, Advanced Digital, Micropolis, Seattle Computer
-  Products, N8VEM and more. altairsim's catalog is large but MITS-centred, with a curated set of
-  third-party boards; some machines SIMH models have **no** altairsim equivalent (see §9).
-- **Simulated networking.** The `NET` device runs CP/NET and CPNOS across simulated machines.
-  altairsim has nothing equivalent.
+- **The Motorola 68000 family.** AltairZ80 also has a 68000 processor (`SET CPU M68K`).
+  altairsim does not.
+- **Some vendors' boards.** Both simulators have disk controllers from MITS, CompuPro, Cromemco,
+  iCOM, Jade, North Star, Tarbell and Vector Graphic (Micropolis). Only AltairZ80 has the boards of
+  Advanced Digital, IBC, Morrow, N8VEM and Seattle Computer Products, and the IMSAI FIF disk
+  controller. §9 has the list.
+- **A built-in network device.** The `NET` device runs CP/NET and CPNOS across simulated machines.
+  altairsim has no network device. It can run CP/NET between two machines through a serial port
+  (see §9).
 - **The SIMH ecosystem.** The same command language (`EXAMINE`, `DEPOSIT`, `BREAK`, `SAVE`,
   `DO`, `EXPECT`, `SEND`, Remote Console) is shared with dozens of other SIMH simulators
   (PDP-11, VAX, PDP-10…). If you already live in SIMH, that transfer of skill is real and
@@ -240,8 +243,8 @@ path uses, and what most `cpmtools`-produced images are.
 
 **altairsim mounts it directly too — just on a soft-sector controller, not the hard-sector
 `dcdd`.** The 256,256-byte SSSD geometry is native to altairsim's `tarbell`/`tarbelldd`,
-`versafloppy`, `icom`, and `16fdc`/`64fdc` boards, and the geometry is probed from the byte count
-exactly as for the hard-sector format:
+`versafloppy`, `icom`, `16fdc`/`64fdc`, `jadedd` and `disk1`/`disk1a` boards, and the
+geometry is probed from the byte count exactly as for the hard-sector format:
 
 ```
 altairsim> MOUNT dsk0:drive0 cpm-sssd.dsk       # dsk0 here being a tarbell/versafloppy/etc.
@@ -249,10 +252,31 @@ altairsim> MOUNT dsk0:drive0 cpm-sssd.dsk       # dsk0 here being a tarbell/vers
 
 The **one trap** is mixing them up: a 256,256-byte SSSD image will not work on the hard-sector
 `dcdd` (which reads 337,568-byte 8-inch and 8,978,432-byte 8 MB images), and a 337,568-byte
-hard-sector image will not work on a soft-sector board. Match the image to the controller kind — `SHOW BOARDS` names
-each board's type — and altairsim does the rest. As always, whether a given disk then *boots*
+hard-sector image will not work on a soft-sector board. Match the image to the
+controller kind — `BOARDS` names each board's type — and altairsim does the rest. As always, whether a given disk then *boots*
 depends on its filesystem and BIOS matching the machine you mount it in, the same as it did on
 the simulator you came from.
+
+### 5¼-inch images
+
+altairsim also mounts these 5¼-inch images. The size of the file selects the format:
+
+| Image | File size in bytes | Board |
+|---|---|---|
+| MITS minidisk | 76,720 | `mds` |
+| North Star, single density | 89,600 | `mdsa`, `mdsad` |
+| North Star, double density | 179,200 | `mdsad` |
+| North Star, double density, two sides | 358,400 | `mdsad` |
+| Vector Graphic (Micropolis), one side | 338,800 | `vgmdc`, `vgdmdc` |
+| Vector Graphic (Micropolis), two sides | 677,600 | `vgmdc`, `vgdmdc` |
+
+SIMH's `MDSAD` device uses the same North Star sector sizes, 256 and 512 bytes. SIMH's `MFDC`
+device uses the same 275-byte Micropolis sector, the `.vgi` format.
+
+The built-in machines `northstar` and `northstardd` have the North Star controllers. The built-in
+machines `vg3sb` and `vg3vip` have Vector Graphic controllers. You supply the disk image.
+
+### Files only, and ImageDisk files
 
 If instead you only need the **files** off a disk (any format, including formats no altairsim
 board reads), boot a CP/M machine and pull them in with the **Host Bridge** (`R.COM`/`W.COM`,
@@ -286,7 +310,7 @@ you have; `SHOW MOUNTS` and `SHOW PATHS` will tell you what landed where.
 | `SET CPU 8080` / `Z80` | pick a machine with that CPU board, or `BOARDS ADD z80 cpu0` | CPU is a board, not a global mode |
 | `SET CPU 8086` | — | not supported (see §2) |
 | `SET CPU 64K` | a `memory` board region in the machine file | memory is a board |
-| `SET CPU BANKED` | a `bankmem` board (`vector`/`cromemco64kz`/`northstar`/`expandoram2`) | banking is its own board |
+| `SET CPU BANKED` | a `bankmem` board (`vector`/`cromemco64kz`/`northstar`/`expandoram2`/`expandoram3`) | banking is its own board |
 | `ATTACH DSK cpm.dsk` | `MOUNT dsk0:drive0 cpm.dsk` | 337,568-byte images port directly (§4) |
 | `ATTACH HDSK0 hd.dsk` | `MOUNT hd0:drive0 hd.dsk` | geometry differs; see §4 |
 | `SET DSK0 WRTLCK` | `MOUNT … WP` (or `readonly = true` in the file) | `SHOW MOUNTS` marks it |
@@ -503,16 +527,25 @@ experience does carry over on a build with SDL3.
 
 ## 9. What you give up (be honest with yourself before you switch)
 
-- **The Intel 8086.** Only SIMH has it. 8086 S-100 software cannot run on altairsim.
+- **The Intel 8086 and the Motorola 68000.** Only SIMH has them. 8086 and 68000 software cannot run
+  on altairsim.
 - **A graphical front panel.** Only z80pack has one. altairsim's panel is the text monitor.
 - **The IMSAI 8080 and Cromemco Z-1 as complete machines.** z80pack ships them; altairsim does
   not (it has Cromemco *disk controllers* and a Sol-20, but no IMSAI and no Z-1 panel).
-- **Simulated networking (CP/NET).** Only SIMH. altairsim's networking is TNFS disk mounts and
-  serial-over-socket, not a simulated CP/M LAN.
-- **Specific boards/machines modelled elsewhere but not here.** North Star Horizon disk,
-  Micropolis, IMSAI FIF, Intel MDS-800, Mostek SBC and others are in SIMH and/or z80pack with no
-  altairsim counterpart. Conversely, altairsim models boards *they* do not — check the
-  **Boards** chapter (`SHOW BOARDS` lists every type) before assuming a gap in either direction.
+- **A ready-made CP/M network.** SIMH has the `NET` device, and z80pack's `cpmsim` has CP/NET over
+  TCP sockets. altairsim has no network device. CP/NET does run on altairsim between two machines,
+  with MP/M II as the server. Each machine uses one port of its `2sio` board, and a `socket:`
+  endpoint joins the two ports. The package has no CP/NET or MP/M disk. You supply the
+  disks, with CP/NET and MP/M drivers for the MITS boards.
+- **Boards and machines that are in the other simulators and not here.**
+  - In SIMH: the disk controllers of Advanced Digital, IBC, Morrow and Seattle Computer Products,
+    the CompuPro Disk 2 and Disk 3, and the N8VEM processor board.
+  - In z80pack: the Intel MDS-800 and the Mostek systems.
+  - In both: the IMSAI FIF disk controller.
+
+  altairsim has the North Star and Vector Graphic (Micropolis) disk controllers. It has no North
+  Star Horizon machine. altairsim also has boards that the other two do not have. `SHOW BOARDS`
+  lists every type, and the **Boards** chapter of the *User Manual* describes them.
 - **The wider SIMH skill set.** If you drive PDP-11s and VAXen with the same commands, that
   shared muscle memory does not come with altairsim.
 
@@ -523,12 +556,13 @@ bus-accurate board model, an always-on debugger, and `--mcp`.
 
 ## 10. A migration checklist
 
-1. **Confirm the CPU.** 8080/Z80/8085 → fine. **8086 → stop, stay on SIMH.**
+1. **Confirm the CPU.** 8080/Z80/8085 → fine. **8086 or 68000 → stop, stay on SIMH.**
 2. **Confirm the machine exists.** `altairsim --list`. Need an IMSAI 8080 or a graphical panel →
    z80pack is the better home.
 3. **Sort your disks by size, then match the controller kind.** 337,568 bytes → a hard-sector
    board (`dcdd`). 256,256 bytes → a soft-sector board (`tarbell`, `versafloppy`, `icom`,
-   `16fdc`/`64fdc`). Both mount directly; the only mistake is crossing them (§4).
+   `16fdc`/`64fdc`, `jadedd`, `disk1`/`disk1a`). Both mount directly; the only mistake is crossing
+   them (§4). For a 5¼-inch image, see the table in §4.
 4. **Start from a built-in.** `altairsim -x 'CONFIG SAVE mine.toml' <closest-machine>`, then edit
    — do not write the file from scratch.
 5. **Relearn `D`/`E`.** `D` dumps, `DE` deposits, `EX` examines (§5).
