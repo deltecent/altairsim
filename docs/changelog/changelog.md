@@ -10,81 +10,44 @@ register, the bit or the command that was wrong.
 
 ---
 
-## Unreleased
+## 1.4.1
 
-**Changes.**
+**1.4.1 gives the `default` machine 64K of RAM, mounts a floppy image whose name ends in `.img`,
+and makes the monitor refuse a value that does not fit.**
 
-- The `default` machine has 64K of RAM (issue #1004). Before, it had 56K at `0000`-`DFFF`, and
-  nothing decoded `E000`-`FEFF`, so a read there got `FF`. Now the RAM is at `0000`-`FFFF`, and the
-  DBL boot PROM is on its own board, `prom0`. A read at `FF00`-`FFFF` gets DBL. A write there goes
-  into the RAM under the PROM. `BOARDS` lists `mem0` and `prom0`.
-- A machine file with `base = "default"` that puts a different boot PROM at `FF00` must now replace
-  `prom0`, not `mem0`. A file that replaces `mem0` keeps DBL, because DBL is not on `mem0`. The
-  `minidisk` machine replaces `prom0` in this way. The `northstar` and `northstardd` machines keep
-  56K, because their disk controller decodes `E800`-`EBFF`.
+**Changed: the `default` machine has 64K of RAM (issue #1004).** Before, it had 56K, and a read at
+`E000`-`FEFF` got `FF`. The DBL boot PROM is now on its own board, `prom0`. A read at
+`FF00`-`FFFF` gets DBL, and a write there goes into the RAM under it. This can change a machine
+file that has `base = "default"`:
 
-- The guide *Migrating to altairsim* is up to date. It said that altairsim had no North Star or
-  Micropolis disk controller, and nothing equivalent to the CP/NET support of SIMH. It now lists the North Star, Vector
-  Graphic, Jade and CompuPro controllers, and the sizes of the 5¼-inch images that they mount. It
-  also corrects what it said about the processors, 2SIO ports and CP/NET of the other simulators.
+- To put a different boot PROM at `FF00`, replace `prom0`, not `mem0`.
+- If the file replaces `mem0` and puts DBL on it, remove the DBL region. If you do not, two boards
+  answer at `FF00`.
 
 **Fixes.**
 
 - A floppy image whose name ends in `.img` mounts with no `.geo` file (issue #1007). Every `.img`
-  was taken for a CompactFlash or SD card. `MOUNT d0:drive0 disk.img` on a `tarbell` gave the error
-  `a card image needs a sidecar geometry 'disk.geo'`, and the same file mounted as `disk.dsk`. A
-  `tnfs://` name that ends in `.img` was refused too, and `MOUNT ... CREATE` asked a floppy for a
-  sector count. Now only the `dualsd` and `dualide` boards need the `.geo`.
-- The `dualsd` and `dualide` boards refuse each image that has no `.geo` (issue #1007). Before, they
-  mounted an image with a name such as `card.dsk`, and the card had the size of the file. An image
-  can be shorter than its card, so the guest could get a card that was too small.
-- The CompuPro SS-1, `ss1`, answers an interrupt acknowledge when the request went away after
-  the processor saw it (issue #992). With the processor flat out, a timer `OUT` line can fall
-  between pin 73 and the acknowledge. The board did not answer the acknowledge. The bus read
-  `FF`, the processor executed `RST 7`, and pin 73 stayed on, so the processor took the
-  interrupt again. Now the board answers as a real 8259A does, with a CALL to the slave's IR7
-  address. That answer sets no in-service bit, and pin 73 goes off.
-- An 8253 timer in mode 2 on the `ss1` interrupts each period when the 8259A is in edge-triggered
-  mode (issue #992). In mode 2, `OUT` is low for one tick of the 2 MHz clock in each period. The
-  board found a rising edge only when one look at `OUT` saw it low and the next saw it high.
-  Because a look almost never falls on the low tick, the timer interrupted once. Now the board
-  gets each rising edge from the counter's schedule.
-- `COMPARE` gives the correct total when more than 32 bytes are different. It stopped at the
-  33rd difference and gave 33 as the total, so `COMPARE 0-FF 100` on two different pages said
-  `33 difference(s)`, not 256. Now it shows the first 32 differences and counts all of them.
-- The monitor gives an error for a value that does not fit, and changes nothing (issues #996
-  and #998). Before, it cut the value to fit and gave no message:
-  - A range that runs past `FFFF`. The range continued at `0000`, so `FILL FFF8/10 AA` also
-    wrote `0000`-`0007`, and `SAVE a.bin 0-1FFFF` wrote a 128 KB file. `MOVE` and `COMPARE`
-    did the same at the second address, and `LOAD AT` did the same for a flat binary.
-  - A byte that is more than `FF` in `FILL`, `OUT` and `SEARCH`. `FILL 0-F 1FF` filled with
-    `FF`. `DEPOSIT` already gave this error.
-  - An address that is more than `FFFF` in `DISASM`, `BREAK`, `BREAK MEM` and `WHO`, and a port
-    that is more than `FF` in `BREAK IO` and `WHO IO`. `DISASM 10000` started at `0000`, and
-    `BREAK` added a breakpoint that could never stop the machine.
-  - A number that is more than 32 bits. The monitor used only the low 32 bits, so
-    `EX 100000000` examined `0000`, and `IN 100000010` read port `10`.
-- The monitor gives an error for a command word or a list that it does not know (issues #996
-  and #998). Before, it ignored the mistake:
-  - `SEARCH` with an empty string found a match at every address in the range, and one more.
-  - `RESET CPUX` reset every board on the bus.
-  - `HISTORY 0` said that the history was empty.
-  - `TRACE ON MASK=` with no type in the list traced every cycle.
-  - `SYMBOLS LOAD` with a word after the file that is not `REPLACE` merged the symbols.
-- Some HELP text, a `LOAD` message and two documents said something that is not true, or left
-  out a fact (issues #995 and #996):
-  - The debugger guide and `DRIVING-WITH-AI.md` said that `COMPARE` can compare memory with a
-    file. `COMPARE` takes a range and an address. To check a load against a file, `LOAD` the
-    file at a free address, then `COMPARE` the two ranges.
-  - `HELP SAVE` said that an OCTAL file uses the console base. An OCTAL file is always in
-    octal. Only a PRN listing uses the console base.
-  - `LOAD` of a HEX or S-record file with a start address printed `(no CPU yet)`, also on a
-    machine with a processor. `LOAD` does not set the PC, and the message now says
-    `(the PC is not set)`.
-  - `HELP FILL` and `HELP SEARCH` gave only examples. They now say what each command does, and
-    the usage line of `FILL` shows `ROM`, which `FILL` already accepted.
-  - `HELP DO` now says that a line that fails does not stop a DO file, and that `-x` and `-s`
-    stop at the first line that fails.
+  was taken for a CompactFlash or SD card, so `MOUNT d0:drive0 disk.img` on a `tarbell` gave the
+  error `a card image needs a sidecar geometry`. Now only the `dualsd` and `dualide` boards need
+  the `.geo`. They now refuse every image that has none, whatever its name is.
+- The monitor gives an error for a value that does not fit, and changes nothing (issues #996 and
+  #998). Before, it cut the value. `FILL FFF8/10 AA` also wrote `0000`-`0007`, `FILL 0-F 1FF`
+  filled with `FF`, and `BREAK` took an address that could never stop the machine.
+- The monitor gives an error for a word that it does not know (issues #996 and #998). Before,
+  `RESET CPUX` reset every board, and an empty string in `SEARCH` matched every address.
+- `COMPARE` gives the correct total when more than 32 bytes are different. It stopped at the 33rd
+  difference and gave 33 as the total.
+- The CompuPro SS-1, `ss1`, answers an interrupt acknowledge when the request went away after the
+  processor saw it (issue #992). The bus read `FF`, the processor executed `RST 7`, and the
+  interrupt came again. Now the board answers with a CALL to the IR7 address of the slave, as a
+  real 8259A does.
+- An 8253 timer in mode 2 on the `ss1` interrupts each period when the 8259A is edge-triggered
+  (issue #992). Before, it interrupted once.
+
+**Documents.** The HELP text of `SAVE`, `FILL`, `SEARCH` and `DO`, the debugger guide and
+*Migrating to altairsim* are corrected (issues #995 and #996). `COMPARE` compares two ranges of
+memory, not memory with a file. The migration guide now lists the North Star, Vector Graphic, Jade
+and CompuPro controllers.
 
 ## 1.4.0
 

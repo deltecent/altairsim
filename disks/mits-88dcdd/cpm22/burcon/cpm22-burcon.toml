@@ -45,17 +45,14 @@ id = "dsk0"
 #     [[board]]
 #     type = "memory"      # `type` on an id the BASE brought REPLACES the board outright,
 #     id   = "mem0"        # which is what you want: regions are a LIST, and adding a
-#     fill = "random"      # second one would OVERLAP the base's 56K, not replace it.
+#     fill = "random"      # second one would OVERLAP the base's 64K, not replace it.
 #
 #       [[board.region]]
 #       type = "ram"
 #       at   = 0000
 #       size = "48K"
 #
-#       [[board.region]]
-#       type  = "rom"      # ...and re-state the PROM, because you replaced the whole board.
-#       at    = FF00       # Leave it out and there is nothing at FF00 to RUN.
-#       mount = "builtin:dbl"
+# The DBL PROM is on its own board, prom0, so replacing mem0 leaves it at FF00.
 #
 # Or run MOVCPM from inside CP/M and SYSGEN it back, which is what the ReadMe tells you to
 # do and what a 1977 owner would have done.

@@ -100,13 +100,13 @@ id = "dsk0"
   # next CONSOLE INPUT. So never pull the image out right after a file operation: get back
   # to the `A0>` prompt first, and the directory update will have landed.
 
-# NOTHING ABOUT THE MEMORY IS SAID HERE, and it is worth saying why not. The base is 56K,
-# and 56K is exactly what this image was built for -- it is arithmetic out of BOOT.ASM:
+# NOTHING ABOUT THE MEMORY IS SAID HERE, and it is worth saying why not. The base is 64K,
+# and this image was built for 56K -- it is arithmetic out of BOOT.ASM:
 #
 #     MEMSIZE  equ 56              BIOSLEN equ 1C00h
 #     CCPBASE  = 56*1024 - 1C00 - 0E00 - 0800 = AE00
 #     BIOSBAS  = AE00 + 0800 + 0E00           = C400   ...and C400 + 1C00 = E000
 #
-# The BIOS ends at exactly E000, which is where the default machine's RAM stops. They
-# agree, so there is nothing to change. Give this machine less RAM and CP/M loads into
-# nothing.
+# The BIOS ends at exactly E000. The base's RAM goes on to FFFF, and CP/M does not use the
+# RAM above E000, so there is nothing to change. Give this machine less than 56K and CP/M
+# loads into nothing.
