@@ -39,7 +39,7 @@ to every standard Altair terminal until you STOP/RESET:
 
 ## Use it
 
-This machine file is the `default` machine with this PROM in the socket instead of
+This machine file is the `default` machine with this PROM on its PROM board, `prom0`, instead of
 [`dbl`](../DBL). `MOUNT` reads a relative path from the folder of the machine file. Save
 the machine file as `cdbl.toml` in the top folder of the repository, next to `examples/`:
 
@@ -50,13 +50,7 @@ base = "default"
 
 [[board]]
 type = "memory"
-id   = "mem0"
-fill = "random"
-
-  [[board.region]]
-  type = "ram"
-  at   = 0000
-  size = "56K"
+id   = "prom0"
 
   [[board.region]]
   type  = "rom"

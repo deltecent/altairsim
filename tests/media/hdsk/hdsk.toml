@@ -9,7 +9,7 @@
 # what lets the folder be copied somewhere else and still boot.
 #
 # THIS FILE IS A DELTA. `base = "default"` brings the machine -- front panel, 8080,
-# 88-2SIO console at 0x10, 88-DCDD at 0x08, 56K of RAM, DBL boot PROM at FF00. On top of
+# 88-2SIO console at 0x10, 88-DCDD at 0x08, 64K of RAM, DBL boot PROM at FF00. On top of
 # that this file adds the 88-HDSK controller, the hard-disk boot PROM at FC00, and the
 # platter to boot from. See machines/default.toml for what the base contains.
 #
@@ -47,11 +47,11 @@ port = A0
   unit  = 0
   mount = "HDCPM22v16-48K.DSK"
 
-# THE HDBL PROM. The base's memory board already carries RAM 0000-DFFF and DBL at FF00;
-# naming its `id` with no `type` ADDS a region rather than replacing the board, so this
-# drops the hard-disk loader in at FC00 alongside DBL.
+# THE HDBL PROM. The base's PROM board already carries DBL at FF00; naming its `id` with
+# no `type` ADDS a region rather than replacing the board, so this drops the hard-disk
+# loader in at FC00 alongside DBL. Both shadow the base's 64K of RAM for reads only.
 [[board]]
-id = "mem0"
+id = "prom0"
 
   [[board.region]]
   type  = "rom"

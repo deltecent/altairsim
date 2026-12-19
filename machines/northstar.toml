@@ -17,11 +17,14 @@
 # `drive0` IS THE DRIVE THAT NORTH STAR CALLS DRIVE 1. The units count from zero, as on
 # every other controller here.
 #
-# THE REST IS THE DEFAULT MACHINE: an 8080, a 2SIO console at port 10, 56K of RAM. The
-# period disk images for this controller on an Altair are built for exactly that console.
-# The 88-DCDD comes out -- this machine has one disk controller, and it is not that one.
-# The RAM stops at DFFF, which leaves E800-EBFF for the controller: the board is a block
-# of MEMORY, not a set of ports.
+# THE REST IS THE DEFAULT MACHINE: an 8080 and a 2SIO console at port 10. The period disk
+# images for this controller on an Altair are built for exactly that console. The 88-DCDD
+# comes out -- this machine has one disk controller, and it is not that one.
+#
+# THE RAM IS 56K, NOT THE BASE'S 64K. The controller is a block of MEMORY at E800-EBFF, not
+# a set of ports, so no RAM board may decode those addresses. The memory board is replaced
+# with one that stops at DFFF. (The DBL PROM is on its own board in the base and stays at
+# FF00; nothing here uses it.)
 
 [machine]
 name = "northstar"
@@ -30,6 +33,17 @@ base = "default"
 [[board]]
 id     = "dsk0"
 remove = true
+
+# 56K, 0000-DFFF: clear of the controller at E800.
+[[board]]
+type = "memory"
+id   = "mem0"
+fill = "random"               # real static RAM does not come up zeroed
+
+  [[board.region]]
+  type = "ram"
+  at   = 0000
+  size = "56K"                # 0000-DFFF
 
 # Up to three drives: the MDS-A has three drive-select lines.
 [[board]]

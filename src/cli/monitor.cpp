@@ -6440,7 +6440,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         // Load a BUILT-IN machine by name, replacing whatever is in the backplane -- the
         // runtime twin of naming one on the command line (`altairsim <name>`), and what a
         // DO script opens with so it does not depend on how it was launched. `MACHINE
-        // default` is the 56K CP/M Altair; `MACHINE none` is the empty backplane you build
+        // default` is the 64K CP/M Altair; `MACHINE none` is the empty backplane you build
         // up by hand. It is the command form of a machine file's `base = "<name>"`.
         if (!need(2, "MACHINE <name> | MACHINE none  (SHOW MACHINES lists them)")) return true;
         std::string want = a[1];

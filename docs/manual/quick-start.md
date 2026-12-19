@@ -1,6 +1,6 @@
 # Quick start: CP/M in one command
 
-This chapter boots CP/M 2.2 on a 56K Altair with an 8″ floppy disk. It also shows you the three
+This chapter boots CP/M 2.2 on a 64K Altair with an 8″ floppy disk. It also shows you the three
 commands that you use every time: `Ctrl-E`, `RUN` and `QUIT`.
 
 Type the commands in the folder where you unzipped the package.
@@ -143,7 +143,7 @@ The disks chapter tells you more.
 
 ## What happened when it booted
 
-The machine file describes a **56K Altair with an 8″ floppy disk controller and a boot PROM at
+The machine file describes a **64K Altair with an 8″ floppy disk controller and a boot PROM at
 `FF00`**. It puts the disk image in drive 0, and it types `RUN FF00` for you. The `startup>`
 line shows this command.
 

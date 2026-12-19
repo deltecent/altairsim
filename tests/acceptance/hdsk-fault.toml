@@ -26,9 +26,9 @@ port = A0
   readonly = true
   faults   = "0/0/0 data count=2"
 
-# The HDBL PROM, beside DBL on the base's memory board.
+# The HDBL PROM, beside DBL on the base's PROM board.
 [[board]]
-id = "mem0"
+id = "prom0"
 
   [[board.region]]
   type  = "rom"

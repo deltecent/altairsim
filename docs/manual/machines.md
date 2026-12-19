@@ -326,7 +326,7 @@ altairsim> SHOW MOUNTS
   dsk0:drive1  disk  (empty)
   dsk0:drive2  disk  (empty)
   dsk0:drive3  disk  (empty)
-  mem0:rom0    rom   builtin:dbl  (read-only)
+  prom0:rom0   rom   builtin:dbl  (read-only)
 
   Paths are AS WRITTEN.  SHOW PATHS says what they are relative to.
 ```

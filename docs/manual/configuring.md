@@ -61,7 +61,7 @@ id = "dsk0"
 ```
 
 The `default` machine already has everything that a 56K CP/M machine needs. It has a front
-panel, an 8080, a 2SIO console, a floppy disk controller, 56K of RAM and the boot PROM at
+panel, an 8080, a 2SIO console, a floppy disk controller, 64K of RAM and the boot PROM at
 `FF00`. This file adds three things: the disk in drive 0, the `RUN FF00` command, and the
 Backspace setting that CP/M expects.
 

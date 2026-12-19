@@ -490,18 +490,23 @@ What `SHOW BUS MAP` prints is the range, the board, what it is, and the unmapped
 remainder — no `state` column and no `notes` column:
 
 ```
+$ altairsim northstar
 altairsim> SHOW BUS MAP
 MEMORY
   0000-DFFF  mem0     ram
-  FF00-FFFF  mem0     rom  builtin:dbl  phantom:all
-  unmapped: E000-FEFF  (floats to FF)
+  E800-E8FF  fd0      rom  MDS-A boot PROM (the same 256 bytes as the next page)
+  E900-E9FF  fd0      rom  MDS-A boot PROM -- RUN here
+  EA00-EAFF  fd0      read MDS-A write data: the low address byte goes to the disk
+  EB00-EBFF  fd0      read MDS-A command: MO RD BST CC(3) M1 M0 -- reads status or disk data
+  FF00-FFFF  prom0    rom  builtin:dbl  phantom:all
+  unmapped: E000-E7FF,EC00-FEFF  (floats to FF)
 ```
 
 The last line is the one that earns its keep: a hole in memory that reads `FF` forever is the
 single most confusing thing a backplane can do to you, and it is invisible unless something says
 so.
 
-Note that one board occupies **two disjoint ranges**, because a real card carries several populated regions and empty sockets between them (`docs/boards/s100-memory.md`). The map is per-*range*, not per-board.
+The map is per *range*, not per board. `fd0` has four rows, one for each thing it decodes. A memory board with empty sockets between its regions has one row for each region (`docs/boards/s100-memory.md`).
 
 > **Open — needs a manual, per §0.1.** *Which* boards disable themselves, at *which* port, with *what* bit? That is board-specific and I will not guess it. The mechanism above is general and costs nothing; the specific straps get filled in per board as the manuals arrive. **Patrick: which board do you want first?**
 
@@ -1475,7 +1480,7 @@ The first two built-ins were honest about having **no CPU card**, because there 
 
 | | |
 |---|---|
-| `default` | 56K RAM at `0000-DFFF`, **and the real DBL 4.1 boot PROM at `FF00`**. What you get with no arguments. |
+| `default` | 64K RAM at `0000-FFFF`, **and the real DBL 4.1 boot PROM at `FF00` on its own board, `prom0`**. The PROM answers reads at `FF00-FFFF`. Writes there go to the RAM under it. What you get with no arguments. |
 | `original` | 256 bytes of RAM and no ROM at all — the Altair as it actually left Albuquerque. |
 
 **`default` carries the boot PROM, and `original` carries the period accuracy.** A bare Altair 8800 had no ROM at all — you toggled the bootstrap in from the front panel, and the DBL PROM only existed if you had bought the disk system. Having `original` frees `default` to be a different thing: *the machine you actually want when you type `altairsim` and nothing else.* On a real disk Altair the PROM was there, and a default with an empty `FF00` is a machine you must repair before it is any use — which is the opposite of what a default is for. So `altairsim` followed by `D FF00` shows you the boot loader, as it should.
@@ -1557,7 +1562,7 @@ A CP/M machine is *the default Altair with a floppy in drive 0*. Before `base`, 
 ```toml
 [machine]
 name = "cpm22-8mb"
-base = "default"          # fp0, cpu0, sio0, dsk0 (88-DCDD), mem0 (56K + DBL PROM)
+base = "default"          # fp0, cpu0, sio0, dsk0 (88-DCDD), mem0 (64K), prom0 (DBL)
 
 startup = ["RUN FF00"]
 
@@ -1573,12 +1578,12 @@ id = "dsk0"
 
 The four `[[board]]` forms — **add** (`type` + a new id), **replace** (`type` + an id from the base), **modify in place** (no `type`), and **remove** (`remove = true`) — are documented in `docs/config.md`. Two of them are load-bearing:
 
-- **Replace exists because a list cannot be amended into a smaller one.** Regions are a *list*, so adding a 24K region to a base's 56K memory board would **overlap** it — two boards driving `0000–5FFF`, which is contention — not shrink it. Naming a card's `type` means *"this is the whole card now."*
+- **Replace exists because a list cannot be amended into a smaller one.** Regions are a *list*, so adding a 24K region to a base's 64K memory board would **overlap** it — two boards driving `0000–5FFF`, which is contention — not shrink it. Naming a card's `type` means *"this is the whole card now."*
 - **A duplicate id within one file is still an error**, and replace is scoped around that check on purpose. A second `[[board]]` with a copy-pasted id is a **typo**; the same thing against a base is **intent**. Conflating them would discard the one diagnostic that catches the commonest mistake in a hand-written machine file.
 
 **`CONFIG SAVE` never saves a `base`.** It writes the backplane it can see — every card, inherited or not — so a saved machine stands on its own. That is the only honest thing it can do, because a base may be a *file*, and a file can change under you.
 
-**This is what makes `default` a contract.** The machine `base = "default"` starts from is a front panel, an 8080, an 88-2SIO console, an **88-DCDD**, 56K, and the DBL PROM. Adding a card to it is no longer free — other files now depend on what is in it.
+**This is what makes `default` a contract.** The machine `base = "default"` starts from is a front panel, an 8080, an 88-2SIO console, an **88-DCDD**, 64K on `mem0`, and the DBL PROM on its own board, `prom0`. A file that puts a different boot PROM in replaces `prom0`, not `mem0`. Adding a card to it is no longer free — other files now depend on what is in it.
 
 > **Caution, and it must be in the docs:** `CONFIG LOAD` on a machine file now *executes commands*. Loading a `.toml` from an untrusted source runs whatever is in its `startup` list. Keep `startup` to monitor commands only, and say so out loud.
 

@@ -35,13 +35,16 @@ id = "dsk0"
   mount = "LIFEBOAT-CPM22-48K.DSK"
 
 # 48K, AND IT IS NOT A PREFERENCE -- the image is a 48K build and will not boot in the
-# base's 56K. BOOT.ASM, beside this file, puts the BIOS at `MSIZE*1024 - BIOSLEN`, so the
+# base's 64K. BOOT.ASM, beside this file, puts the BIOS at `MSIZE*1024 - BIOSLEN`, so the
 # RAM and the size CP/M was linked for have to agree or CP/M loads into nothing.
 #
 # `type` ON AN ID THE BASE BROUGHT REPLACES THE BOARD OUTRIGHT, and that is exactly what is
-# wanted here: regions are a LIST, so ADDING a 48K region to the base's 56K board would
-# OVERLAP it -- two boards driving 0000-BFFF, which is bus contention -- rather than shrink
-# it. Naming the type says "this is the whole board now".
+# wanted here: regions are a LIST, so ADDING a 48K region to the base's 64K board would
+# OVERLAP it -- two regions claiming 0000-BFFF -- rather than shrink it. Naming the type
+# says "this is the whole board now".
+#
+# THE PROM IS NOT RE-STATED. It is on its own board in the base, prom0, so replacing mem0
+# leaves DBL at FF00. There is no RAM under it in this machine, so nothing is shadowed.
 [[board]]
 type = "memory"
 id   = "mem0"
@@ -51,11 +54,3 @@ fill = "random"               # real static RAM does not come up zeroed
   type = "ram"
   at   = 0000
   size = "48K"                # 0000-BFFF
-
-  # AND THE PROM HAS TO BE RE-STATED, because the board it was on has just been replaced.
-  # Leave this out and there is nothing at FF00 for `RUN FF00` to run -- the machine would
-  # load fine and then execute a floating bus.
-  [[board.region]]
-  type  = "rom"
-  at    = FF00
-  mount = "builtin:dbl"

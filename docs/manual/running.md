@@ -52,7 +52,7 @@ case. This manual writes commands in capitals because they are easier to read.
 
 ## Which machine you get
 
-When you run `altairsim` with no arguments, you get the machine called `default`. It is a 56K
+When you run `altairsim` with no arguments, you get the machine called `default`. It is a 64K
 Altair with a console, a floppy disk controller and a boot PROM. If the folder that you are in
 has a file called `altairsim.toml`, you get that machine instead.
 

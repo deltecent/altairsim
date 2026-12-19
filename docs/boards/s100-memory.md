@@ -166,6 +166,7 @@ What happens *next* is emergent, decided by what else is in the machine — **th
 | Nothing | any | **Nothing latches it. The byte is gone.** The write half of the floating bus. |
 | Another card's RAM | `read` | **Lands in that RAM.** Reads still come back from ROM — shadow-RAM. This is how the **Tarbell** boot PROM loads a sector into the RAM it is sitting on top of. |
 | Another card's RAM | `all` *(default)* | That card honors PHANTOM\* and switches itself off for writes too. **The write vanishes.** |
+| Another card's RAM, strapped `honors_phantom = "read"` | `all` *(default)* | That card switches off for reads only. **The write lands in that RAM**, as in the `read` row. The `default` machine's `mem0` and `prom0` work this way. |
 
 The `read` row is a genuine footgun and it is *supposed* to be: write `42` to a shadowed address, read it back, and you get the ROM byte. That is correct hardware and it will still confuse you at 1am, so `DUMP` annotates bytes that came from a phantom overlay (§10.2).
 
@@ -241,26 +242,26 @@ There are **no board-specific commands**, and the monitor learns nothing about m
 card decodes is decided by the regions you declare, in the machine file — there is no runtime
 verb that punches a hole in a populated card.
 
-`SHOW mem0` prints the regions, the sockets, and the properties:
+`SHOW` prints the regions, the sockets, and the properties. On the `default` machine, the DBL
+boot PROM is on its own board, `prom0`:
 
 ```
-altairsim> SHOW mem0
-mem0  (memory)
+altairsim> SHOW prom0
+prom0  (memory)
   regions:
-    0  ram  0000-DFFF  56K
-    1  rom  FF00-FFFF  builtin:dbl
+    0  rom  FF00-FFFF  builtin:dbl
 
   unit    kind    holds
   ------- ------- ------------------------
   rom0    rom     builtin:dbl  (read-only)
 
-  property         value               legal
-  ---------------- ------------------- -------------
-  honors_phantom   all                 none|read|all
-  phantom          all                 none|read|all
-  fill             random              zero|random
-  seed             1                   
-  pages            0000-DFFF,FF00-FFFF (show-only)
+  property         value            legal
+  ---------------- ---------------- -------------
+  honors_phantom   all              none|read|all
+  phantom          all              none|read|all
+  fill             random           zero|random
+  seed             1                
+  pages            FF00-FFFF        (show-only)
 
   [[board.region]] keys: SHOW BOARD memory UNITS
 ```
@@ -269,11 +270,30 @@ The last line names the command that lists the keys of a region. `SHOW BOARD mem
 prints each key with its help. `HELP REGION` lists the same keys, because `REGION ADD` takes
 them too.
 
-**`pages` is the hole, stated as a range list.** This card answers for `0000-DFFF` and
-`FF00-FFFF` and nothing else, so `E000-FEFF` is unpopulated and reads there float to `FF`. That
-is the difference between a user understanding their machine and filing a bug — a hole in memory
-is invisible otherwise. And a `rom` region does not decode writes at all, which is the single
-most confusing thing this board can do to you: the write does not fail, it simply never happened.
+**`pages` is every address the card answers for, as a range list.** An address that no card
+answers for is a hole, and a read there floats to `FF`. `SHOW BUS MAP` lists the holes of the
+whole machine on its `unmapped:` line. A hole in memory is invisible otherwise. A `rom` region
+does not decode writes at all. The write does not fail. It never happened.
+
+The RAM board under the PROM, `mem0`, is strapped `honors_phantom = "read"`. It switches off for reads only.
+A read at `FF00` gets DBL, and a write there goes into the RAM:
+
+```
+altairsim> SHOW mem0
+mem0  (memory)
+  regions:
+    0  ram  0000-FFFF  64K
+
+  property         value            legal
+  ---------------- ---------------- -------------
+  honors_phantom   read             none|read|all
+  phantom          all              none|read|all
+  fill             random           zero|random
+  seed             1                
+  pages            0000-FFFF        (show-only)
+
+  [[board.region]] keys: SHOW BOARD memory UNITS
+```
 
 ## Multiple cards
 

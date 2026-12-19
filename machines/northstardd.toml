@@ -18,9 +18,10 @@
 # `drive0` IS THE DRIVE THAT NORTH STAR CALLS DRIVE 1. The units count from zero, as on
 # every other controller here.
 #
-# THE REST IS THE DEFAULT MACHINE: an 8080, a 2SIO console at port 10, 56K of RAM. The
-# 88-DCDD comes out. The RAM stops at DFFF, which leaves E800-EBFF for the controller: the
-# board is a block of MEMORY, not a set of ports.
+# THE REST IS THE DEFAULT MACHINE: an 8080 and a 2SIO console at port 10. The 88-DCDD
+# comes out. The RAM is 56K, not the base's 64K: it stops at DFFF, which leaves E800-EBFF
+# for the controller. The board is a block of MEMORY, not a set of ports, so no RAM board
+# may decode those addresses.
 
 [machine]
 name = "northstardd"
@@ -46,6 +47,15 @@ drives = 4
 #
 # So this machine starts with its RAM at zero and boots the first time. Set `fill` back to
 # "random" to see the other machine. CP/M does not care: its BIOS keeps its own table.
+#
+# The board is REPLACED, not edited, because the base's RAM covers E800: naming the `type`
+# says "this is the whole board now", 56K at 0000-DFFF.
 [[board]]
+type = "memory"
 id   = "mem0"
 fill = "zero"
+
+  [[board.region]]
+  type = "ram"
+  at   = 0000
+  size = "56K"                # 0000-DFFF

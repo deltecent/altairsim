@@ -63,11 +63,12 @@ id = "mds0"
   #
   # motor = "real"
 
-# NOTHING ABOUT THE MEMORY IS SAID HERE, and it is worth saying why not. The base is 56K, and
-# 56K is what CPM56K-1.DSK was built for -- the BIOS is linked to the top of the memory the
-# image was built for, so the machine must be AT LEAST as big. It may be bigger: CPM24K-1.DSK
-# boots in this same 56K machine and says `24K CP/M 2.2b v2.3`, with the RAM above it unused.
-# Only the other direction fails. Replace the board to get the authentic 24K machine:
+# NOTHING ABOUT THE MEMORY IS SAID HERE, and it is worth saying why not. The base is 64K, and
+# CPM56K-1.DSK was built for 56K -- the BIOS is linked to the top of the memory the image
+# was built for, so the machine must be AT LEAST as big. It may be bigger: CP/M runs in the
+# low 56K, with the RAM above it unused. CPM24K-1.DSK boots the same way and says
+# `24K CP/M 2.2b v2.3`. Only the other direction fails. Replace the RAM board to get the
+# authentic 24K machine. The boot PROM is on its own board, prom0, so it stays:
 #
 #     [[board]]
 #     type = "memory"
@@ -77,7 +78,3 @@ id = "mds0"
 #       type = "ram"
 #       at   = 0000
 #       size = "24K"
-#       [[board.region]]
-#       type  = "rom"          # must be re-stated -- you replaced the whole board
-#       at    = FF00
-#       mount = "builtin:mdbl"

@@ -404,7 +404,7 @@ typed it. It is the near-literal translation of the `.ini` above, command for co
 
 ```
 ; cpm.ini
-MACHINE default              ; an 8080 with 56K + the DBL boot PROM  (SIMH "set cpu 8080" / "64k")
+MACHINE default              ; an 8080 with 64K + the DBL boot PROM  (SIMH "set cpu 8080" / "64k")
 MOUNT dsk0:drive0 "cpm2.dsk" ; attach dsk
 MOUNT dsk0:drive1 "apps.dsk" ; attach dsk1
 RUN FF00                     ; boot dsk
