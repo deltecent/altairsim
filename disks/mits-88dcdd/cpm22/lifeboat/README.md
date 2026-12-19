@@ -54,9 +54,9 @@ id   = "mem0"
 ```
 
 That is deliberate, and it is the clearest example of the rule in `docs/config.md`: **regions are a
-list**, so *adding* a 48K region to the base's 56K board would **overlap** it — two boards driving
-`0000–BFFF`, which is bus contention — rather than shrink it. Replacing the card also means
-re-stating the DBL PROM, because it was on the card you just replaced.
+list**, so *adding* a 48K region to the base's 64K board would **overlap** it — two regions claiming
+`0000–BFFF` — rather than shrink it. The DBL PROM is on its own board in the base, `prom0`, so
+replacing `mem0` leaves it at `FF00`.
 
 To re-size the system from inside CP/M instead, run `MOVCPM` and `SYSGEN`.
 

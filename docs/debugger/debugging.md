@@ -604,14 +604,15 @@ port 20 OUT: nobody (an OUT here goes nowhere)
 ```
 
 `WHO` also shows contention and `PHANTOM*`. Use it to find two boards that decode the same
-address, or a board that disables another board. On the default machine, the DBL boot ROM is
-part of `mem0` at `FF00`. It asserts `PHANTOM*` to disable the RAM below it. For this reason, a
-read at `FF00` comes from the ROM, and no board takes a write. `WHO` shows both:
+address, or a board that disables another board. On the default machine, the DBL boot ROM is at
+`FF00` on its own board, `prom0`. The RAM board, `mem0`, also decodes `FF00`. `prom0` asserts
+`PHANTOM*`, and `mem0` obeys `PHANTOM*` for reads only. For this reason, a read at `FF00` comes
+from the ROM, and a write goes into the RAM. `WHO` shows both:
 
 ```
 altairsim> WHO FF00
-FF00 read  mem0   [PHANTOM* asserted]
-FF00 write nobody -- floats to FF (a write here is simply gone)  [PHANTOM* asserted]
+FF00 read  prom0   [PHANTOM* asserted]
+FF00 write mem0   [PHANTOM* asserted]
 ```
 
 `WHO <addr>` asks about a memory address. `WHO IO <port>` asks about a port.

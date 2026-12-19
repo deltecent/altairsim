@@ -214,8 +214,11 @@ name = "myproject"
 base = "default"          # start from a machine, and say what is DIFFERENT
 
 [[board]]
-id    = "dsk0"            # the default's floppy controller...
-mount = "disks/cpm.dsk"   # ...with this project's disk in it
+id = "dsk0"                 # the default's floppy controller...
+
+  [[board.drive]]
+  unit  = 0
+  mount = "disks/cpm.dsk"   # ...with this project's disk in it
 ```
 
 `./altairsim.toml` is the one file the simulator *finds* rather than is *given*, and it is found **only when the command line names nothing**. `altairsim basic4k` means `basic4k` in every directory on earth. See [`docs/config.md`](docs/config.md).

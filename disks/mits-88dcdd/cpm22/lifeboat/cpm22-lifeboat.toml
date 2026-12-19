@@ -9,7 +9,7 @@
 #
 # A DELTA, AND THE ONE THAT SHOWS BOTH HALVES OF THE GRAMMAR: it MODIFIES the base's disk
 # controller (to put a floppy in it) and REPLACES the base's memory board (because this CP/M
-# is a 48K build and the default machine is 56K). See docs/config.md for the four forms.
+# is a 48K build and the default machine is 64K). See docs/config.md for the four forms.
 #
 # THE DISK IMAGE IS NOT IN GIT. See README.md beside this file for where to get it. CP/M
 # writes to A: for anything you create, and drive 0 is mounted read/write -- so there is no
