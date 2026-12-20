@@ -10,7 +10,7 @@ mode 2 and the application figures.
 §7 comes from the second source, the 8255A-5 data sheet of September 1993 (order number 231308-004,
 24 pp.). Its page numbers have the prefix "1993".
 
-**Emulated** as `Intel8255` (`src/chips/intel8255.h`), modes 0 and 1, on the `vgzcb` board. A mode 2 word
+**Emulated** as `Intel8255` (`src/chips/intel8255.h`), modes 0 and 1, on the `vgzcb` and `polysd` boards. A mode 2 word
 is stored and sets the directions of the ports, with no handshake.
 
 ---

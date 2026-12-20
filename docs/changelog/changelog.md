@@ -29,6 +29,10 @@ and memory and runs one instruction at a time. `CONNECT cpu0:cassette in:FILE` c
 the monitor loads it in the byte standard or the PolyPhase format. The machine has no disk controller. The
 *User Manual* shows how to load PolyMorphic's BASIC.
 
+**New board: the PolyMorphic Systems single-density disk controller, `polysd`.** It has three 5¼-inch drives
+with 35 tracks of 10 hard sectors, at ports `20` to `2F`. A disk image holds the 89,600 bytes of data,
+and the board makes the sector headers and the checksums. `FAULT` works on its disks.
+
 **New built-in ROM: `polex311`, Polex 3.11 for the POLY 88.** It is a monitor extension by Martin Eberhard and
 Mike Douglas, for the second ROM socket of the `polycpu` board. It has a `>` prompt, with commands to show,
 fill and run memory and to load Intel hex from the serial port. It turns the onboard memory off, so a program

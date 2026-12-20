@@ -53,6 +53,7 @@ and within a group the boards are in **alphabetical order**.
 | [`mds`](#mds) | MITS 88-MDS: 5.25" minidisk controller |
 | [`mdsa`](#mdsa) | North Star MDS-A: single-density 5.25" floppy controller |
 | [`mdsad`](#mdsad) | North Star MDS-A-D: double-density 5.25" floppy controller |
+| [`polysd`](#polysd) | PolyMorphic single-density disk: 5.25" controller, 3 drives |
 | [`tarbell`](#tarbell) | Tarbell #1011: single-density floppy controller |
 | [`tarbelldd`](#tarbelldd) | Tarbell #2022: double-density floppy controller |
 | [`versafloppy`](#versafloppy) | SD Systems VersaFloppy I/II: WD177x floppy controller |
@@ -726,6 +727,27 @@ North Star MDS-A-D: double-density 5.25" hard-sector floppy (single, double and 
 | `interrupt` | enum | `none` | `none` \| `int` \| `vi0` \| `vi1` \| `vi2` \| `vi3` \| `vi4` \| `vi5` \| `vi6` \| `vi7` | Where the sector-pulse interrupt is jumpered (lower left of the board) *(interrupt strap)* |
 | `motor` | enum | `free` | `free` \| `real` | free: the motors run until they are stopped (default). real: they stop by themselves after the board's count of revolutions |
 | `timing` | enum | `full` | `full` \| `real` | Disk timing. full: a read-data or write-data access completes at once. real: it holds READY until the byte is under the head, so a sector transfer takes emulated time, as on the board |
+
+
+### `polysd`
+
+PolyMorphic Systems single-density disk controller (POLY 88, System 88): three 5.25" drives of 35 tracks, 10 hard sectors and 256 bytes, one side. A 6852 at ports 20-27 and an 8255 at ports 28-2F, with no jumpers. The guest moves each byte. Each sector pulls VI5. The image holds the data alone (89,600 bytes), and the board makes the sector header and the checksum
+
+**Units:** `drive0` (disk, MOUNT), `drive1` (disk, MOUNT), `drive2` (disk, MOUNT)
+
+#### `[[board.drive]]` — a list you may add
+
+| Key | Kind | Legal | Meaning |
+|---|---|---|---|
+| `unit` | int | `0` .. `2` | Which drive, 0 to 2. PolyMorphic software calls them 1 to 3 |
+| `mount` | string | text | The disk image to put in it. Relative to THIS FILE. |
+| `readonly` | bool | `true` \| `false` | Write-protect the disk. The guest reads it at port 29 bit 5, and the disk keeps its bytes *(also `writeprotect`)* |
+| `create` | bool | `true` \| `false` | Make the disk file (empty) if it is not there, then mount it |
+| `faults` | string | text | Bad sectors on the disk: <track>/<head>/<sector> <kind> [count=N], with a ';' between two faults. The kind is data, id, missing or write. With no count, the sector fails each time. The image does not change |
+
+#### Board properties
+
+*No settable properties.*
 
 
 ### `tarbell`
