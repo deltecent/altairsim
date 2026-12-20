@@ -129,4 +129,5 @@ The last section runs PolyMorphic's own *Video Typewriter Routine* (Theory pp. 1
 
 - `reference/PolyMorphic Systems Video Terminal Interface.md`, the distilled emulation reference.
 - `reference/PolyMorphic Systems POLY 88.md` and `reference/PolyMorphic Systems 8080 CPU.md`, the machine around it.
+- `machines/poly88.toml`, the machine. It has this board and no processor yet.
 - `docs/boards/vector-fwii.md` and `docs/boards/proctech-vdm1.md`, the nearest boards.

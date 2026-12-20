@@ -9,7 +9,9 @@ power supply, the processor board and the video board. This file keeps the facts
 and the facts about the **first** processor board. It omits the assembly steps, the parts lists, the
 video fault-finding section and the chip pinouts.
 
-**Not emulated.** Each board has its own file, and those files have the registers and the ports:
+**Partly emulated.** The `poly88` machine (`machines/poly88.toml`) has the VTI, as the `polyvti` board.
+The processor board is not emulated. Each board has its own file, and those files have the registers
+and the ports:
 
 - [PolyMorphic Systems 8080 CPU](PolyMorphic%20Systems%208080%20CPU.md), from 1977 documents
 - [PolyMorphic Systems Video Terminal Interface](PolyMorphic%20Systems%20Video%20Terminal%20Interface.md)

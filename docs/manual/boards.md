@@ -3061,6 +3061,9 @@ the top left corner. To go back to the monitor, close the window.
 Without SDL3 the machine runs the same and shows no window. The command `DUMP F800-FBFF` shows the
 screen as bytes.
 
+The built-in `poly88` machine also has this board. That machine is not complete. It has no
+processor, so `RUN` does not work, but monitor commands such as `FILL` change the screen.
+
 ### `sol`: Processor Technology Sol-PC
 
 The **onboard I/O of the Sol-20, as one board**, because it was one board on a real Sol-20. The

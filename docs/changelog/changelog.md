@@ -18,6 +18,9 @@ keyboard port of the POLY 88 and the System 88, and it also works in an Altair. 
 screen, and the keyboard ports move with it. `BOARDS ADD polyvti vti0` adds it to a machine that has 1K
 of memory free. The *User Manual* has a machine file to try.
 
+**New machine: `poly88`, not complete.** It is the start of a PolyMorphic POLY 88. It has the `polyvti`
+board and no processor, so it cannot run a program. Monitor commands such as `FILL` change the screen.
+
 ## 1.4.1
 
 **1.4.1 gives the `default` machine 64K of RAM, mounts a floppy image whose name ends in `.img`,
