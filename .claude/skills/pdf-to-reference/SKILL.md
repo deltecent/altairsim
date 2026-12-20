@@ -1,6 +1,6 @@
 ---
 name: pdf-to-reference
-description: Turn a scanned period manual or data sheet (a PDF) into a distilled reference/*.md — triage the text layer, read the register and bit tables as page images, write the distillation, and add the two mandatory catalog rows in reference/README.md and docs/sources.md. Use when asked to read a PDF and add it to reference/, convert or distill a manual or data sheet, or document a board from its scan.
+description: Turn a scanned period manual or data sheet (a PDF) into a distilled reference/*.md — extract the text locally with pdftotext and tesseract, view only the tables and figures that the text cannot settle, write the distillation, and add the two mandatory catalog rows in reference/README.md and docs/sources.md. Use when asked to read a PDF and add it to reference/, convert or distill a manual or data sheet, or document a board from its scan.
 ---
 
 # Distill a PDF into `reference/<name>.md`
@@ -14,46 +14,75 @@ scan for.
 under `reference/`. Never `git add` the PDF. Work on a branch off `master`; `work-task` and
 `ship-change` still own the gates.
 
-## 1. Triage the text layer
+## 1. Extract the text on this machine
+
+**A page that the Read tool opens is sent to the API as a whole image, and it stays in the
+conversation.** Text extraction and OCR run here and send nothing. Do this first, for every PDF:
 
 ```sh
-pdfinfo "X.pdf" | grep -iE 'pages|creator|producer'
-pdftotext "X.pdf" - | wc -c
+.claude/skills/pdf-to-reference/pdf-text.sh "X.pdf" "$SCRATCH/x"
 ```
 
-- **Near zero characters** (tens, not thousands) ⇒ a pure page-image scan. Skip `pdftotext`
-  entirely and read pages as images.
-- **Lots of characters but dirty** (0/O and 1/l/I flipped, "Crolllellleo" = Cromemco) ⇒
-  hybrid. Use the text to *navigate* and to draft prose; verify **every number** against the
-  page image.
-- **Clean text layer** ⇒ still read bit tables as images (step 3).
+`$SCRATCH` is the session's scratchpad directory. The script needs poppler and tesseract, both
+from Homebrew. It writes one file for each PDF page:
 
-Hybrid navigation:
+| File | What it is |
+|---|---|
+| `layer/pNNN.txt` | The PDF's own text layer. Empty for a plain scan. |
+| `ocr/pNNN.txt` | tesseract's reading of the page. |
+| `diff/pNNN.txt` | The numbers that are in one reading only (`<` layer, `>` OCR). Empty when there is no text layer. |
+| `summary.tsv` | One line for each page: word counts, words in doubt, numbers that differ. |
 
-```sh
-pdftotext -layout "X.pdf" "$SCRATCH/x.txt"
-grep -niE 'port|command|register|bit|status|track|sector|interrupt' "$SCRATCH/x.txt"
-```
-
-## 2. The tools that exist on this box
-
-- **poppler** — `pdfinfo`, `pdftotext`, `pdftoppm` at `/opt/homebrew/bin`. Present.
-- **The Read tool** — renders PDF pages **visually** (`pages: "12-20"`, max 20 per call).
-  This is the workhorse. No OCR involved: you read the page image and transcribe.
-- **NOT available**, whatever an old note claims: `tesseract`, and python `fitz`/PyMuPDF,
-  `pypdf`, `pdfplumber` are not importable in the system `python3`. Do not reach for them.
+It prints the pages with few words (a figure or a blank page), the pages with poor OCR, and the
+pages where 10 or more numbers differ. No text layer is not a reason to read pages as images. Work
+from the OCR text.
 
 Work out the **page offset** early (PDF page N ↔ printed page N−k, from the footer) and cite
 *printed* page numbers in the `.md`.
 
-## 3. Read every table as a page image
+## 2. Decide what to read
 
-Always. OCR flips exactly the characters a register map depends on. Transcribe command
-letters, port addresses, bit positions and switch settings from what you *see*.
+Read the contents page in the text, then list the sections in the plan. **Mark what to skip:**
+
+- a ROM listing or a program that `roms/` or `reference/` already has
+- a chip that has its own `reference/*.md`
+- programming tutorials, parts lists and assembly steps, except for a fact about the hardware
+
+Search a skipped section for such facts. Do not read it through.
+
+**The plan also names the pages to view as images, and their count.** If the work needs more,
+stop and say so.
+
+Keep the output of every command short, because it also stays in the conversation:
+
+- Search the text files, then print the lines you need.
+- Cut a catalog row: `grep -n 'name' docs/sources.md | cut -c1-200`.
+- Never print a whole `.PRN` listing or a whole board document.
+
+## 3. Read a table: text first, then a crop
+
+**Every register address, bit position, command code and switch setting in the `.md` is either
+the same in two independent readings, or was seen on the page image.** OCR flips the characters
+that a register map depends on (0/O, 1/l/I, 8/B).
+
+1. Read the table in `layer/` and in `ocr/`.
+2. View a **crop** of the table when the two readings differ, when the columns are lost, or when
+   there is only one reading. x, y, w and h are percentages of the page:
+
+   ```sh
+   .claude/skills/pdf-to-reference/pdf-text.sh --crop "X.pdf" 83 0 10 100 50 "$SCRATCH/t.png"
+   ```
+
+3. View a whole page only for a figure, a schematic, or a page that OCR cannot read. A crop of
+   the full page (`0 0 100 100`) does this.
+
+Never open a range of pages with the Read tool. Two readings that agree can still both be wrong,
+so a value that looks impossible gets a crop too.
 
 Watch for a scan that is **incomplete without saying so** (the 88-SIO "Rev 0 & 1" scan has no
 Rev 1 section), and for **handwritten marginalia** — a previous owner's corrections are
-evidence, not noise. Mark them as marginalia, and say whether they won.
+evidence, not noise. Mark them as marginalia, and say whether they won. OCR drops or garbles
+handwriting, so look at a page where the text breaks off or has stray characters.
 
 ## 4. When the manual contradicts itself
 
@@ -65,6 +94,9 @@ tiebreaker order:
 2. A period artifact we already have — a monitor ROM, a tape, a disk image, disassembled.
 3. Arithmetic that closes (a bit rate that divides to the quoted byte time).
 4. Another manual in `reference/`, when the same chip is documented twice.
+
+Settle a conflict from the manual and the files in the repository. Run the simulator only when
+they leave it open, and only for that conflict.
 
 Never average two readings, and never quietly pick one. Mark every unresolved conflict ⚠.
 
@@ -101,9 +133,10 @@ A distillation that is not indexed is invisible. Both rows, in the same commit:
   paragraph: what the thing is, the numbers that matter, the ⚠ traps, and whether it is
   emulated.
 - **`docs/sources.md`** — a manifest row in `## The manifest`:
-  `| \`file.pdf\` | what it is (title, ©/date, page count, **text-layer status**, provenance
-  URL + fetch date, notable scan defects) | authoritative for (the `.md` path, the source
-  files or board docs it backs, the key facts, the ⚠ traps) |`.
+  `| \`file.pdf\` | what it is (title, ©/date, page count, **how it was read**, such as "OCR text,
+  tables checked on the page image", provenance URL + fetch date, notable scan defects) |
+  authoritative for (the `.md` path, the source files or board docs it backs, the key facts,
+  the ⚠ traps) |`.
 - If the conversion cost you a **"paid for once" lesson**, add it to `## Traps, paid for
   once` in `docs/sources.md` too.
 
@@ -114,8 +147,9 @@ vendor data sheets; **righto.com** only for silicon die reverse-engineering. Per
 and first-hand artifacts only — **never read another emulator's source** (SIMH/AltairZ80
 included) to learn how hardware works.
 
-If the PDF arrived in Patrick's `~/Downloads` with no stated origin, **ask him for the URL**
-before filling the manifest. Do not guess a path, and do not write "origin unknown" when a
+If the PDF arrived in `~/Downloads` with no stated origin, read its download record first:
+`mdls -name kMDItemWhereFroms "X.pdf"`. If that is empty, **ask Patrick for the URL** before
+filling the manifest. Do not guess a path, and do not write "origin unknown" when a
 question would settle it.
 
 ## 8. Finish
@@ -124,4 +158,5 @@ question would settle it.
 - `reference/` is not compiled and no test covers it — there is nothing to build or run.
   Verification is the spot-check: every number in the `.md` traceable to the page it came
   from.
+- Report how many crops and whole pages were viewed, against the count in the plan.
 - Stop for the maintainer's review (`work-task`), then `ship-change`.
