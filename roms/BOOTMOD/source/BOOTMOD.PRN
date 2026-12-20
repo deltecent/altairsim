@@ -1,0 +1,1079 @@
+
+
+                ;==============================================================
+                ; BOOTMOD - BOOT MODULE FOR THE POLEX MONITOR,
+                ;     POLYMORPHIC SYSTEMS POLY-88
+                ;
+                ; INSTALLS IN THE 3RD ROM SOCKET ON THE CPU BOARD TO PROVIDE A
+                ; DISK BOOT COMMAND (BO) THAT WILL BOOT FROM A MICROPOLIS,
+                ; ALTAIR, TARBELL, OR SINGLE OR DOUBLE DENSITY NORTH STAR DISK
+                ; CONTROLLER.
+                ;
+                ; IN THE POLY-88, THE ALTAIR DISK CONTROLLER IS AT 80H-82H
+                ; INSTEAD OF 08H-0AH TO AVOID CONFLICT WITH THE POLY-88
+                ; REAL-TIME-CLOCK AT 08H. THE TARBELL DISK CONTROLLER IS AT
+                ; E8H INSTEAD OF THE MORE COMMON F8H TO AVOID CONFLICT WITH THE
+                ; POLY-88 KEYBOARD PORT. THE MICROPOLIS CONTROLLER IS AT FC00
+                ; INSTEAD OF F800 TO AVOID CONFLICT WITH VIDEO RAM. THE BOOT PROM
+                ; OF THE SINGLE DENSITY NORTH STAR CONTROLLER IS EXPECTED AT
+                ; E900 AND THE DOUBLE DENSITY BOOT PROM IS EXPECTED AT E800.
+                ;
+                ; FOR THE ALTAIR BOOT LOADER, INSTEAD OF LOADING BOOT SECTORS
+                ; INTO RAM AT ZERO LIKE THE ORIGINAL ALTAIR BOOT PROM, THE BOOT
+                ; SECTORS ARE LOADED INTO RAM AT 100H TO PRESERVE THE PAGE ZERO
+                ; INTERRUPT VECTORS USED BY POLEX. ALSO UNLIKE THE ORIGINAL BOOT
+                ; PROM, JUST TWO BOOT SECTORS ARE READ (SECTORS 0 AND 2) 
+                ; INDEPENDENT OF THE "LAST ADDRESS WORD" IN THE SECTOR HEADER.
+                ;
+                ; FOR THE TARBELL BOOT LOADER, INSTEAD OF LOADING THE BOOT SECTOR
+                ; INTO RAM AT ZERO LIKE THE ORIGINAL TARBELL BOOT PROM, THE BOOT
+                ; SECTOR IS LOADED INTO RAM AT 100H TO PRESERVE THE PAGE ZERO
+                ; INTERRUPT VECTORS USED BY POLEX.
+                ;
+                ; BOOT MODULE COMMANDS:
+                ;
+                ;   BO [A|M|NS|ND|P|T]	BOOT FROM DISK. OPTIONAL PARAMETER FORCES
+                ;			A PARTICULAR CONTROLLER:
+                ;			    A = ALTAIR
+                ;			    M = MICROPOLIS
+                ;			    NS = NORTH STAR SINGLE DENSITY FDC
+                ;			    ND = NORTH STAR DOUBLE DENSITY FDC
+                ;			    P = POLYMORPHIC SINGLE DENSITY FDC
+                ;			    T = TARBELL SINGLE DENSITY FDC
+                ;
+                ; WITH NO PARAMETERS, THE BOOT COMMAND ATTEMPTS TO AUTOMATICALLY
+                ; DETERMINE THE TYPE OF DISK CONTROLLER AS FOLLOWS:
+                ;
+                ; 	IF MICROPOLIS PROM DETECTED
+                ;	   JUMP TO FC00
+                ;	ELSE IF DD NORTH STAR PROM DETECTED
+                ;	   DISABLE INTERRUPTS THEN JUMP TO E800
+                ;	ELSE IF SD NORTH STAR PROM DETECTED
+                ;	   DISABLE INTERRUPTS THEN JUMP TO E900
+                ;	ELSE IF TARBELL FDC PORT DETECTED (port E8h)
+                ;	   EXECUTE TARBELL BOOT CODE IN THIS PROM
+                ;       ELSE IF SD POLYMORPHIC FDC DETECTED (port 20h)
+                ;	   EXECUTE POLY SDC BOOT CODE IN THIS PROM
+                ;	ELSE
+                ;	   EXECUTE ALTAIR BOOT CODE IN THIS PROM
+                ;
+                ; FORMATTED TO ASSEMBLE WITH DIGITAL RESEARCH'S ASM.
+                ;==============================================================
+                ; REVISION HISTORY
+                ; VERS. 1.0 BY M. DOUGLAS  24 JUL 2016
+                ;   CREATED FROM MICMOD WRITTEN BY M. EBERHARD
+                ; VERS. 1.1 BY M. DOUGLAS  15 NOV 2017
+                ;   ADD TARBELL SINGLE DENSITY CONTROLLER
+                ; VERS. 1.2 BY M. DOUGLAS  16 FEB 2018
+                ;   ADD POLYMORPHIC SINGLE DENSITY FDC
+                ;==============================================================
+                
+                ;*******
+                ; ASCII
+                ;*******
+ 000D =         CR	EQU	0DH
+ 00FF =         CURSOR	EQU	0FFH		;CURSOR IN VIDEO RAM
+                
+                ;*********************************************
+                ; MEMORY LOCATION BEFORE & AFTER CODE IS MOVED
+                ;*********************************************
+ 0800 =         ROMLOC	EQU	0800H		;BOOTMOD ROM ADDRESS
+ F000 =         RAMLOC	EQU	0F000H		;LOCATION AFTER MOVED
+ F400 =         PBASE	EQU	0F400H		;POLEX RAM BASE
+ E800 =         ROF	EQU	RAMLOC-ROMLOC	;RAM OFFSET
+                
+                ;***********************************
+                ; POLEX ENTRY POINTS
+                ;***********************************
+ F400 =         PXINIT	EQU	PBASE		;RESTART POLEX
+ F403 =         PXCSTA	EQU	PBASE+03H	;CONSOLE STATUS
+ F406 =         PXCIN	EQU	PBASE+06H	;CONSOLE INTO A
+ F409 =         PXCOUT	EQU	PBASE+09H	;CONSOLE OUT C. A=C ON RET
+ F40C =         PXSSTA	EQU	PBASE+0CH	;SERIAL PORT STATUS
+ F40F =         PXSIN	EQU	PBASE+0FH	;SERIAL PORT IN
+ F412 =         PXSOUT	EQU	PBASE+12H	;SERIAL PORT OUT
+ F415 =         PXSOST	EQU	PBASE+15H	;SERIAL PORT OUTPUT STATUS
+ F418 =         PXBAUD	EQU	PBASE+18H	;SET SERIAL PORT BAUD RATE
+ F41B =         PXIHEX	EQU	PBASE+1BH	;SCAN PAST BLANKS, GET HEX VAL
+                				;HL=VALUE
+                				;DE ADVANCED PAST CHR
+                				;Z SET, CARRY CLEAR IF VALUE
+                				;CARRY SET IF NO VALUE FOUND
+ F41E =         PXOHEX	EQU	PBASE+1EH	;PRINT A AS HEX ON THE CONSOLE
+ F421 =         PXWARM	EQU	PBASE+21H	;WARM-START RE-ENTRY
+ F424 =         PXCIN2	EQU	PBASE+24H	;TEST KBD STATUS, RZ IF NO CHR
+                				;IF CHR, ABORT IF CABKEY
+                				;ELSE RET WITH CHR IN A, NZ
+ F427 =         PXGLIN	EQU	PBASE+27H	;GET A LINE OF USER INPUT
+ F7FD =         PTIMER  EQU	0F7FDh		;LSB of 60hz real time counter
+                
+                ;***********************************
+                ; CONTROLLER EQUATES
+                ;***********************************
+ FC00 =         MICRP	EQU	0FC00H		;BOOT PROM ON MICROPOLIS
+ E900 =         NSSDP	EQU	0E900H		;NORTH STAR SINGLE DENSITY PROM
+ E800 =         NSDDP	EQU	0E800H		;NORTH STAR DOUBLE DENSITY PROM	
+                
+                ;*********************************************
+                ; ALTAIR EQUATES
+                ;*********************************************
+ 0100 =         DMAADR	EQU	0100H		;LOAD ADDRESS
+ 0200 =         BUFFER	EQU	0200H		;SECTOR BUFFER
+ 0010 =         RETRIES	EQU	10H		;MAX NUMBER OF RETRIES
+                
+                ; DISK CONTROLLER INPUT EQUATES
+                
+ 0080 =         DSTAT	EQU	80H		;DISK STATUS REGISTER
+ 0002 =         MOVEOK	EQU		02H	;HEAD MOVEMENT ALLOWED
+ 0008 =         ENABLD	EQU		08H	;0 MEANS CONTROLLER IS ENABLED
+ 0040 =         TRACK0	EQU		40H	;TRACK 0 DETECT
+                
+ 0081 =         DSECTR	EQU	81H		;DISK SECTOR NUMBER
+ 0001 =         SECTRU	EQU		01H	;SECTOR VALUE IS TRUE
+                
+ 0082 =         DDATA	EQU	82H		;READ DATA HERE
+                
+                ;DISK CONTROLLER OUTPUT EQUATES
+                
+ 0080 =         DSLCT	EQU	80H		;SELECT DISK NO.
+ 0080 =         DISABL	EQU		80H	;DSLCT VALUE TO DISABLE ALL
+                
+ 0081 =         DCTRL	EQU	81H		;DISK CONTROL REG
+ 0001 =         STEPIN	EQU		01H	;STEP IN
+ 0002 =         STEPOT	EQU		02H	;STEP OUT
+ 0004 =         HDLOAD	EQU		04H	;HEAD LOAD
+ 0008 =         HDUNLD	EQU		08H	;HEAD UNLOAD
+ 0010 =         INTEN	EQU		10H	;INTERRUPT ENABLE
+ 0020 =         INTDE	EQU		20H	;INTERRUPT DISABLE
+ 0040 =         HCS	EQU		40H	;HEAD CURRENT SWITCH
+ 0080 =         WRITEN	EQU		80H	;WRITE ENABLE
+                
+                ;*********************************************
+                ; TARBELL EQUATES
+                ;*********************************************
+ 0100 =         TBLOAD	EQU	0100H		;LOAD ADDRESS
+                
+ 00E8 =         TBBASE	EQU	0E8H		;BASE ADDRESS OF CONTROLLER
+ 00E8 =         TBCOM	EQU	TBBASE+0	;DISK COMMAND PORT
+ 00E8 =         TBSTAT	EQU	TBBASE+0	;DISK STATUS PORT
+ 00E9 =         TBTRK	EQU	TBBASE+1	;DISK TRACK PORT
+ 00EA =         TBSEC	EQU	TBBASE+2	;DISK SECTOR PORT
+ 00EB =         TBDATA	EQU	TBBASE+3	;DISK DATA PORT
+ 00EC =         TBSEL	EQU	TBBASE+4	;DISK SELECT PORT
+ 00EC =         TBWAIT	EQU	TBBASE+4	;WAIT FOR DISK PORT
+                
+ 00D0 =         TBRESET	EQU	0D0H		;RESET 1771 TO IDLE
+ 0002 =         TBRSTOR	EQU	002H		;RESTORE TO TRACK ZERO, 10MS STEP
+ 008C =         TBREAD	EQU	08CH		;LOAD HEAD, DELAY, READ
+ 0004 =         TBTRK0	EQU	004H		;TRACK ZERO BIT IN STATUS
+                
+                ;*********************************************
+                ; POLY SDC EQUATES
+                ;*********************************************
+ 0100 =         PLOAD	equ	0100h	;load address
+ 00C4 =         MTOSTRT	equ	-60 AND 0FFh	;1 sec motor start count up @ 60hz
+ 00E6 =         SYNC	equ	0E6h	;disk sync character
+                
+ 0020 =         DCBASE	equ	20h	;disk controller base I/O address
+                
+ 0020 =         DSKSCTL	equ	DCBASE+00h	;6852 Status/Control Register 1
+                			;6852 status bits:
+ 0001 =         RDA	equ	01h	;RX data available
+ 0002 =         TDRA	equ	02h	;TX data register available
+ 0004 =         DCDN	equ	04h	;active-low DCD
+ 0008 =         CTSN	equ	08h	;active-low CTS
+ 0010 =         TUF	equ	10h	;transmit underflow
+ 0020 =         RXOVRN	equ	20h	;receiver overrun
+ 0040 =         PE	equ	40h	;parity error
+ 0080 =         IRQ	equ	80h	;interrupt request
+                
+                			;Control Register 1 Commands
+ 000B =         CR2SEL	equ	0Bh	;select Control Reg 2, reset things
+ 0040 =         CR3SEL	equ	40h	;select Control Reg 3
+ 0080 =         SYNSEL	equ	80h	;select sync-code register
+ 00C0 =         IDLE68	equ	0C0h	;no command, select data register
+ 00CB =         RSET68	equ	0CBh	;reset things, select data register
+                
+                			;Control Register 2 Commands
+ 0018 =         CR2RES	equ	18h	;8 bits, no parity (see data sheet)
+                
+                			;Control Register 2 Commands
+ 000C =         CR3RES	equ	0Ch	;clear status, internal sync,
+                			;..2-sync chr mode
+                
+ 0021 =         DSKSDAT	equ	DCBASE+01h	;6852 Data/Control
+                
+ 0028 =         DSKSEL	equ	DCBASE+08h	;8255 Port A (output), drive select
+                			;<1:0> = Unit number
+                			;0 means no unit selected
+                
+ 0029 =         DSKSEC	equ	DCBASE+09h	;8255 Port B (input), sector register
+ 000F =         SECMASK	equ	0Fh	;bits 3:0 are the current sector
+ 0010 =         PTRACK0	equ	10h	;bit 4 is track 0 detect
+ 0020 =         WPROT	equ	20h	;bit 5 is write protect
+                
+ 002A =         DSKCTL	equ	DCBASE+0Ah	;8255 Port C write label
+ 002A =         DSKSTAT	equ	DCBASE+0Ah	;8255 Port C read label
+                			;<0> = Sector pulse interrupt
+                			;      (Mode 1 interrupt output)
+                			;<1> = Sector pulse
+                			;      (Mode 1 input buffer full)
+                			;<2> = Sector int enable (internal write)
+                			;      (Mode 1 data strobe input)
+                			;<3> = Motor On
+                			;<4> = Enable Write
+                			;<5> = Enable Read
+                			;<6> = Direction Select
+                			;<7> = Step
+                
+ 0001 =         SIMASK	equ	01h	;sector interrupt mask
+ 0002 =         SPMASK	equ	02h	;sector pulse mask
+ 0008 =         MOTMASK	equ	08h	;motor on/off mask
+                
+ 002B =         DSKCMD	equ	DCBASE+0Bh	;8255 Control 
+                			;Disk control commands:
+ 0004 =         SINTOFF	equ	04h	;Port C:2 (sector interrupt) off
+ 0005 =         SINTON	equ	05h	;Port C:2 (sector interrupt) on
+ 0006 =         MOTOFF	equ	06h	;Port C:3 (spindle motor) off
+ 0007 =         MOTON	equ	07h	;Port C:3 (spindle motor) on
+ 0008 =         WRDIS	equ	08h	;Port C:4 (enable write) off
+ 0009 =         WREN	equ	09h	;Port C:4 (enable write) on
+ 000A =         RDDIS	equ	0Ah	;Port C:5 (enable read) off
+ 000B =         RDEN	equ	0Bh	;Port C:5 (enable read) on
+ 000C =         STPOUT	equ	0Ch	;Port C:6 low  (step out)
+ 000D =         STPIN	equ	0Dh	;Port C:6 high (step in)
+ 000E =         UNSTEP	equ	0Eh	;Port C:7 low (cancel step pulse)
+ 000F =         STEP	equ	0Fh	;Port C:7 high (step)
+ 0086 =         INIT82	equ	86h	;initialize 8255:
+                			;  Group A: Mode 0, output
+                			;  Group B: Mode 1, input
+                			;  Port C set up for output on all bits
+                			;    but some bits forced to input for
+                			;    mode 1 handshake signals
+                
+                ;==============================================================
+                ; START OF ROM CODE
+                ; GETS CALLED BY POLEX DURING INITIALIZATION.
+                ; COPIES THIS CODE FROM PROM INTO RAM AT F000.
+                ; ON EXIT:
+                ;   HL=ADDRESS OF COMMAND PROCESSOR IN RAM
+                ;==============================================================
+ F000           	ORG	RAMLOC		;NOTE ORG NOT AT PROM ADDRESS
+                	
+ F000 C3D40B    	JMP	INIT-ROF	;MOVE PROM CODE TO RAM AND EXIT
+                
+                ;**********************************************
+                ; CMDPROC - BOOTMOD COMMAND PROCESSOR
+                ;
+                ; SCAN FOR MODULE COMMANDS, AND EXECUTE THEM
+                ;
+                ; ON ENTRY:
+                ;   DE POINTS TO POTENTIAL COMMAND
+                ; ON EXIT:
+                ;   Z CLEAR MEANS SUCCESSFUL COMMAND EXECUTION
+                ;   Z SET MEANS NO COMMAND FOUND
+                ;   SOME ERRORS EXIT DIRECTLY TO PXWARM
+                ;**********************************************
+ F003 1A        CMDPROC: LDAX	D		;1ST CHR
+ F004 47        	MOV	B,A		;1ST CHR INTO B
+ F005 13        	INX	D
+ F006 1A        	LDAX	D		;2ND CHR
+ F007 4F        	MOV	C,A		;2ND CHR INTO C
+ F008 1B        	DCX	D		;FIX DE IN CASE NO MATCH
+                
+ F009 21CFF3    	LXI	H,COMTAB-1	;POINT TO COMMAND TABLE
+                
+                ;SEARCH THROUGH TABLE AT HL FOR A 2-CHR MATCH OF BC
+                
+ F00C 23        NCOM:	INX	H		;GO TO NEXT ENTRY
+ F00D 7E        	MOV	A,M		;1ST TABLE CHR
+ F00E B7        	ORA	A		;END OF TABLE?
+ F00F C8        	RZ			;Y: NOT A MODULE CMD
+                
+ F010 23        	INX	H
+ F011 B8        	CMP	B		;MATCH?
+ F012 7E        	MOV	A,M		;2ND TABLE CHR
+ F013 23        	INX	H
+ F014 C20CF0    	JNZ	NCOM		;N: KEEP LOOKING
+ F017 91        	SUB	C		;MATCH?
+ F018 C20CF0    	JNZ	NCOM		;N: KEEP LOOKING
+                
+                ;GOT A MATCH. COMPUTE ROUTINE ADDRESS AND PUT IT ON STACK
+                ;A=0
+                ;(HL)= COMMAND ADDRESS OFFSET
+                ;DE=ADDRESS OF START OF 2-LETTER COMMAND
+                
+ F01B 6E        	MOV	L,M		;GET ADDRESS OFFSET
+ F01C 67        	MOV	H,A		;H=A=0
+                
+ F01D 013DF0    	LXI	B,CMDBAS	;BASE OF COMMAND ROUTINES
+ F020 09        	DAD	B		;HL=ADDRESS OF ROUTINE
+                
+ F021 E5        	PUSH	H		;GO ADDRESS ON STACK
+                
+ F022 13        	INX	D		;SKIP PAST 2-LETTER COMMAND
+ F023 13        	INX	D
+                
+ F024 C9        	RET			;GO TO COMMAND ROUTINE:
+                				;DE POINTS TO 1ST CHR
+                				;..AFTER COMMAND
+                
+                ;**************************************************
+                ;INIT BANNER ROUTINE - MUST BE IN RAM TO USE CLPRNT
+                ;**************************************************
+ F025 CDBBF3    BANNER:	CALL	CILPRT
+ F028 4469736B20	DB	'Disk Boot Module 1.','2'+80H
+ F03C C9        	RET
+                
+                ;==========================
+                ; BASE ADDRESS FOR COMMANDS
+                ;==========================
+ F03D =         CMDBAS	EQU	$
+                
+                ;***COMMAND ROUTINE*********************
+                ; BO (BOOT FROM DISK DRIVE)
+                ;***************************************
+                
+ F03D CDA6F3    BOOTCMD: CALL	SKIPB		;SKIP BLANKS BEFORE PARAMETER
+ F040 CA85F0    	JZ	AUTOBT		;NO PARAMETER, DO AUTO DETECT
+                
+                ;USE COMMAND LINE PARAMETER TO DETERMINE WHICH CONTROLLER 
+                ;   TO BOOT FROM
+                
+ F043 E65F      	ANI	5FH		;LOWER CASE TO UPPER CASE, STRIP MSB
+                
+ F045 FE41      	CPI	'A'		;ALTAIR REQUESTED?
+ F047 CAACF0    	JZ	BALT		;YES, BOOT ALTAIR
+                
+ F04A FE4D      	CPI	'M'		;MICROPOLIS REQUESTED?
+ F04C CA6EF1    	JZ	BMICR		;YES, BOOT MICROPOLIS
+                	
+ F04F FE50      	CPI	'P'		;POLYMORPHIC REQUESTED?
+ F051 CA62F2    	JZ	BTPOLY		;YES, BOOT POLY FDC
+                
+ F054 FE54      	CPI	'T'		;TARBELL REQUESTED?
+ F056 CAB9F1    	JZ	BTBELL		;YES, BOOT TARBELL
+                
+ F059 FE4E      	CPI	'N'		;A NORTH STAR CONTROLLER REQUESTED?
+ F05B C26CF0    	JNZ	BADPRM		;NO, INVALID PARAMETER SPECIFIED
+                
+                ;NORTH STAR CONTROLLER SPECIFIED. GET 2ND CHARACTER TO DETERMINE
+                ;  WHETHER SINGLE OR DOUBLE DENSITY CONTROLLER.
+                
+ F05E 13        	INX	D		;DE->2ND CHAR OF PARAMETER
+ F05F 1A        	LDAX	D		;A=2ND CHARACTER OF PARAMETER
+ F060 E65F      	ANI	5FH		;LOWER CASE TO UPPER CASE, STRIP MSB
+                
+ F062 FE44      	CPI	'D'		;DOUBLE DENSITY CONTROLLER?
+ F064 CA9FF1    	JZ	BNSDD		;YES
+                
+ F067 FE53      	CPI	'S'		;SINGLE DENSITY CONTROLLER?
+ F069 CA85F1    	JZ	BNSSD		;YES
+                
+                ;BADPRM - DISPLAY INVALID BOOT DEVICE ERROR AND RETURN TO POLEX
+                
+ F06C CDBBF3    BADPRM:	CALL	CILPRT		;CR FIRST
+ F06F 496E76616C	DB	'Invalid boot devic','e'+80H
+                
+ F082 C321F4    	JMP	PXWARM		;BACK TO MAIN
+                
+                ;---------------------------------------------------------------
+                ; AUTOBT - AUTOMATICALLY DETERMINE THE TYPE OF CONTROLLER
+                ;    TO BOOT FROM
+                ;---------------------------------------------------------------
+ F085 2100FC    AUTOBT:	LXI	H,MICRP		;HL->MICROPOLIS PROM
+ F088 CD9FF3    	CALL	CHKPROM
+ F08B C26EF1    	JNZ	BMICR		;BOOT MICROPOLIS DISK	
+                
+ F08E 2100E8    	LXI	H,NSDDP		;HL->NORTH STAR DOUBLE DENSITY PROM
+ F091 CD9FF3    	CALL	CHKPROM
+ F094 C29FF1    	JNZ	BNSDD		;BOOT NORTH STAR DOUBLE DENSITY
+                
+ F097 2100E9    	LXI	H,NSSDP		;HL->NORTH STAR SINGLE DENSITY PROM
+ F09A CD9FF3    	CALL	CHKPROM
+ F09D C285F1    	JNZ	BNSSD		;BOOT NORTH STAR SINGLE DENSITY
+                	
+ F0A0 DB20      	IN	DSKSCTL		;READ POLY SERIAL CONTROL REGISTER
+ F0A2 3C        	INR	A		;TEST FOR FF (NOT THERE)
+ F0A3 C262F2    	JNZ	BTPOLY		;CONTROLLER PRESENT, GO BOOT POLY
+                	
+ F0A6 DBE8      	IN	TBSTAT		;READ TARBELL STATUS REGISTER
+ F0A8 3C        	INR	A		;TEST FOR FF (NOT THERE)
+ F0A9 C2B9F1    	JNZ	BTBELL		;CONTROLLER PRESENT, GO BOOT TARBELL
+                				;OTHERWISE, FALL THROUGH TO BOOT ALTAIR
+                ;---------------------------------------------------------------
+                ; BOOT ALTAIR DISK
+                ;---------------------------------------------------------------
+ F0AC CDAFF3    BALT:	CALL	DSPBT		;DISPLAY 'BOOTING'
+ F0AF CDBFF3    	CALL	ILPRNT
+ F0B2 416C746169	DB	'Altair..','.'+80H
+                
+                ;WAIT FOR CONTROLLER TO BE ENABLED (INCLUDING DOOR SHUT)
+                
+ F0BB AF        WAITEN:	XRA	A		;SELECT DRIVE 0
+ F0BC D380      	OUT	DSLCT
+                
+ F0BE DB80      	IN	DSTAT
+ F0C0 E608      	ANI	ENABLD		;THIS BIT 0 WHEN ENABLED
+ F0C2 C2BBF0    	JNZ	WAITEN		;KEEP WAITING
+                
+                ;LOAD THE HEAD
+                
+ F0C5 F3        	DI
+ F0C6 3E04      	MVI	A,HDLOAD
+ F0C8 D381      	OUT	DCTRL
+ F0CA C3D8F0    	JMP	CHK00		;ALREADY AT TRACK 00?
+                
+                ; STEP OUT ONE TRACK AT A TIME TO SEEK TRACK 00
+                
+ F0CD DB80      SEEK00:	IN	DSTAT		;WAIT FOR HEAD MOVEMENT ALLOWED
+ F0CF E602      	ANI	MOVEOK
+ F0D1 C2CDF0    	JNZ	SEEK00		;KEEP WAITING
+                
+ F0D4 3E02      	MVI	A,STEPOT	;STEP OUT A TRACK
+ F0D6 D381      	OUT	DCTRL
+                
+ F0D8 DB80      CHK00:	IN	DSTAT		;ARE WE AT TRACK 0 ALREADY?
+ F0DA E640      	ANI	TRACK0
+ F0DC C2CDF0    	JNZ	SEEK00		;NO: KEEP STEPPING
+                
+ F0DF 110001    	LXI	D,DMAADR	;PUT DISK DATA STARTING HERE
+                
+                ; READ 256 BYTE BOOT LOADER FROM SECTOR 0 AND 2. STORE AT (DE)
+                
+ F0E2 0600      NXTRAC:	MVI	B,0		;INITIAL SECTOR NUMBER
+                
+ F0E4 3E10      NXTSEC:	MVI	A,RETRIES	;INITIALIZE RETRY COUNTER
+                
+                ;READ ONE SECTOR INTO THE BUFFER
+                ; ON ENTRY:
+                ;    A = RETRIES
+                ;    B = SECTOR NUMBER
+                ;   DE = MEMORY ADDRESS FOR SECTOR DATA
+                
+ F0E6 F5        RDSECT:	PUSH	PSW		;SAVE RETRY COUNTER
+ F0E7 D5        	PUSH	D		;SAVE DEST ADDRESS FOR RETRY
+ F0E8 C5        	PUSH	B		;SAVE B=SECTOR NUMBER
+ F0E9 D5        	PUSH	D		;SAVE DEST ADDRESS FOR MOVE
+ F0EA 118680    	LXI	D,8086H		;E=BYTES PER SECTOR, D=JUNK
+ F0ED 210002    	LXI	H,BUFFER	;HL POINTS TO DISK BUFFER
+                
+                ; WAIT UNTIL THE RIGHT SECTOR
+                
+ F0F0 DB81      WSECT:	IN	DSECTR		;READ SECTOR STATUS
+ F0F2 1F        	RAR			;TEST BIT 0 = SECTRU
+ F0F3 DAF0F0    	JC	WSECT		;SPIN UNTIL SECTOR IS READY
+                
+ F0F6 E61F      	ANI	1FH		;GET THE SECTOR NUMBER
+ F0F8 B8        	CMP	B		;IS IT THE ONE WE WANT?
+ F0F9 C2F0F0    	JNZ	WSECT		;NO: WAIT FOR OUR SECTOR
+                
+                ; READ SECTOR FROM THE DISK AND PUT INTO THE RAM BUFFER. THIS
+                ; READING IS DONE 2 BYTES AT A TIME FOR SPEED
+                
+ F0FC DB80      DWAIT:	IN	DSTAT		;DATA READY?
+ F0FE B7        	ORA	A		;MSB CLEARED WHEN READY
+ F0FF FAFCF0    	JM	DWAIT
+                
+ F102 DB82      	IN	DDATA		;GET A BYTE OF DISK DATA
+ F104 77        	MOV	M,A		;PUT IT IN MEMORY
+ F105 23        	INX	H		;BUMP MEMORY POINTER
+ F106 1D        	DCR	E		;BUMP & TEST BYTE COUNT		.
+ F107 CA13F1    	JZ	SECDON		;QUIT IF BYTE COUNT = 0
+                
+ F10A 00        	NOP			;TIMING
+ F10B 1D        	DCR	E		;DECREMENT COUNT FOR NEXT BYTE
+                
+ F10C DB82      	IN	DDATA		;GET ANOTHER BYTE OF DATA
+ F10E 77        	MOV	M,A		;PUT IT IN MEMORY
+ F10F 23        	INX	H		;BUMP MEMORY POINTER
+ F110 C2FCF0    	JNZ	DWAIT		;AGAIN, UNLESS BYTE COUNT = 0
+                
+                ; MOVE THE DATA TO ITS FINAL LOCATION, AND CHECK THE CHECKSUM AS
+                ; WE MOVE THE DATA. ALSO VERIFY THE MEMORY WRITE.
+                
+ F113 E1        SECDON:	POP	H		;RECOVER DEST ADDRESS
+ F114 110302    	LXI	D,BUFFER+3	;START OF DATA PAYLOAD
+ F117 018000    	LXI	B,0080H		;B=INITIAL CHECKSUM,
+                				;C=DATA BYTES/SECTOR
+                
+ F11A 1A        MOVLUP:	LDAX	D		;GET A BYTE FROM THE BUFFER		.
+ F11B 77        	MOV	M,A		;WRITE IT TO RAM
+ F11C BE        	CMP	M		;SUCCESSFUL WRITE TO RAM?
+ F11D C25DF1    	JNZ	MEMERR		;NO: GIVE UP
+                
+ F120 80        	ADD	B		;COMPUTE CHECKSUM		.
+ F121 47        	MOV	B,A
+                
+ F122 13        	INX	D		;BUMP SOURCE POINTER
+ F123 23        	INX	H		;BUMP DESTINATION POINTER
+ F124 0D        	DCR	C		;NEXT BYTE
+ F125 C21AF1    	JNZ	MOVLUP		;KEEP GOING THROUGH 128 BYTES
+                
+                
+ F128 1A        	LDAX	D		;THE NEXT BYTE MUST BE FF
+ F129 FEFF      	CPI	0FFH
+ F12B C231F1    	JNZ	RDDONE		;OTHERWISE IT'S A BAD READ
+                
+ F12E 13        	INX	D		;THE NEXT BYTE IS THE CHECKSUM
+ F12F 1A        	LDAX	D
+ F130 B8        	CMP	B		;MATCH THE COMPUTED CHECKSUM?
+                
+ F131 C1        RDDONE:	POP	B		;RESTORE SECTOR NUMBER
+ F132 EB        	XCHG			;PUT MEMORY ADDRESS INTO DE
+                				;AND BUFFER POINTER INTO HL
+ F133 C247F1    	JNZ	BADSEC		;CHECKSUM ERROR OR MISSING FF?
+                
+ F136 F1        	POP	PSW		;CHUCK OLD SECTOR NUMBER
+ F137 F1        	POP	PSW		;CHUCK OLD RAM ADDRESS
+                
+                ; SET UP FOR NEXT SECTOR
+                ; THE DISK HAS A 2:1 SECTOR INTERLEAVE - 
+                ; FIRST READ ALL THE EVEN SECTORS, THEN READ ALL THE ODD SECTORS
+                
+ F138 04        	INR	B		;BUMP SECTOR NUMBER BY 2
+ F139 04        	INR	B
+ F13A 78        	MOV	A,B		;SECTOR 0 AND 2 READ ALREADY?
+ F13B FE04      	CPI	4
+ F13D DAE4F0    	JC	NXTSEC		;NO: KEEP READING
+                	
+ F140 3E80      	MVI	A,DISABL	;DISABLE DISKS
+ F142 D380      	OUT	DSLCT
+ F144 C30001    	JMP	DMAADR		;GO EXECUTE WHAT WE LOADED
+                
+                ; SECTOR ERROR:
+                ; RESTORE TO BEGINNING OF SECTOR AND SEE IF WE CAN RETRY
+                
+ F147 D1        BADSEC:	POP	D		;RESTORE MEMORY ADDRESS
+ F148 F1        	POP	PSW		;GET RETRY COUNTER
+ F149 3D        	DCR	A		;BUMP RETRY COUNTER
+ F14A C2E6F0    	JNZ	RDSECT		;NOT ZERO: TRY AGAIN
+                
+                ; FALL INTO SECERR
+                
+                ;***ERROR EXIT**********
+                ; SECTOR ERROR AND MEMORY ERROR EXIT
+                ; PRINT ERROR MESSAGE EXIT VIA POLEX WARM START
+                ;***********************
+ F14D CDBBF3    SECERR:	CALL	CILPRT		;CR FIRST
+ F150 43686B7375	DB	'Chksum Er','r'+80H
+ F15A C367F1    	JMP	ERREX
+                
+ F15D CDBBF3    MEMERR:	CALL	CILPRT		;CR FIRST
+ F160 4D656D2045	DB	'Mem Er','r'+80H
+                				;FALL INTO ERREX
+                
+ F167 3E80      ERREX:	MVI	A,DISABL	;DESELECT ALL DISKS (ALTAIR)
+ F169 D380      	OUT	DSLCT
+                
+ F16B C321F4    	JMP	PXWARM		;RETURN TO POLEX
+                
+                ;---------------------------------------------------------------
+                ; BOOT FROM MICROPOLIS CONTROLLER
+                ;---------------------------------------------------------------
+ F16E CDAFF3    BMICR:	CALL	DSPBT		;DISPLAY 'BOOTING'
+ F171 CDBFF3    	CALL	ILPRNT
+ F174 4D6963726F	DB	'Micropolis..','.'+80H
+ F181 F3        	DI
+ F182 C300FC    	JMP	MICRP		;JUMP TO MICROPOLIS BOOT ROM
+                
+                ;---------------------------------------------------------------
+                ; BOOT FROM NORTH STAR SINGLE DENSITY CONTROLLER
+                ;---------------------------------------------------------------
+ F185 CDAFF3    BNSSD:	CALL	DSPBT		;DISPLAY 'BOOTING'
+ F188 CDBFF3    	CALL	ILPRNT
+ F18B 4E6F727468	DB	'North Star SD..','.'+80H
+ F19B F3        	DI			;REQUIRED, NOT DONE BY PROM
+ F19C C300E9    	JMP	NSSDP		;JUMP TO NORTH STAR BOOT ROM
+                
+                ;---------------------------------------------------------------
+                ; BOOT FROM NORTH STAR DOUBLE DENSITY CONTROLLER
+                ;---------------------------------------------------------------
+ F19F CDAFF3    BNSDD:	CALL	DSPBT		;DISPLAY 'BOOTING'
+ F1A2 CDBFF3    	CALL	ILPRNT
+ F1A5 4E6F727468	DB	'North Star DD..','.'+80H
+ F1B5 F3        	DI			;REQUIRED, NOT DONE BY PROM
+ F1B6 C300E8    	JMP	NSDDP		;JUMP TO NORTH STAR BOOT ROM
+                
+                ;---------------------------------------------------------------
+                ; BOOT FROM TARBELL SINGLE DENSITY CONTROLLER
+                ;---------------------------------------------------------------
+ F1B9 CDAFF3    BTBELL:	CALL	DSPBT		;DISPLAY 'BOOTING'
+ F1BC CDBFF3    	CALL	ILPRNT
+ F1BF 5461726265	DB	'Tarbell..','.'+80H
+                
+ F1C9 3EF2      	MVI	A,0F2H		;SELECT DRIVE ZERO (DRV NUM INVERTED)
+ F1CB D3EC      	OUT	TBSEL
+                
+ F1CD 3ED0      	MVI	A,TBRESET	;CLEAR ANY PENDING COMMAND	
+ F1CF D3E8      	OUT	TBCOM
+ F1D1 2AD4F1    	LHLD	HOME		;16 CYCLE "NOP" FOR TIMING
+                
+ F1D4 DBE8      HOME:	IN	TBSTAT		;GET STATUS
+ F1D6 0F        	RRC
+ F1D7 DAD4F1    	JC	HOME		;WAIT FOR NOT BUSY COMPLETION
+                
+ F1DA 3E02      	MVI	A,TBRSTOR	;ISSUE RESTORE CMD 
+ F1DC D3E8      	OUT	TBCOM
+ F1DE 2AD4F1    	LHLD	HOME		;16 CYCLE "NOP" FOR TIMING
+                
+ F1E1 DBEC      	IN	TBWAIT		;WAIT FOR COMPLETION
+ F1E3 B7        	ORA	A		;SET FLAGS
+ F1E4 FA20F2    	JM	DRQER		;DRIVE NOT READY
+                
+ F1E7 DBE8      	IN	TBSTAT		;GET DISK STATUS
+ F1E9 E604      	ANI	TBTRK0		;TEST FOR TRACK 0
+ F1EB CA2FF2    	JZ	TK0ER		;RESTORE FAILED
+                
+ F1EE 3E01      	MVI	A,1		;SPECIFY SECTOR 1
+ F1F0 D3EA      	OUT	TBSEC
+                
+ F1F2 3E8C      	MVI	A,TBREAD	;ISSUE READ COMMAND
+ F1F4 D3E8      	OUT	TBCOM
+ F1F6 2AD4F1    	LHLD	HOME		;16 CYCLE "NOP" FOR TIMING
+                	
+ F1F9 F3        	DI			;DISABLE INTERRUPTS
+ F1FA 210001    	LXI	H,TBLOAD	;HL->START OF CP/M BOOT LOADER
+                
+                ; SECTOR READ LOOP
+                
+ F1FD DBEC      RLOOP:	IN	TBWAIT		;WAIT FOR DISK CONTROLLER
+ F1FF B7        	ORA	A		;SET FLAGS
+ F200 F20AF2    	JP	RDONE		;MSB SET WHEN READ IS FINISHED
+                
+ F203 DBEB      	IN	TBDATA		;GET DATA FORM DISK
+ F205 77        	MOV	M,A		;MOVE IT INTO MEMORY
+ F206 23        	INX	H		;INCREMENT MEMORY POINTER
+ F207 C3FDF1    	JMP	RLOOP		;GO GET NEXT BYTE
+                
+ F20A DBE8      RDONE:	IN	TBSTAT		;GET STATUS OF THE READ
+ F20C B7        	ORA	A		;CHECK FOR ERRORS
+ F20D CA0001    	JZ	TBLOAD		;IF NO ERROR, EXECUTE CODE JUST READ
+                
+                ; ERROR PROCESSING 
+                
+ F210 47        	MOV	B,A		;SAVE ERROR IN B
+ F211 CDBBF3    	CALL	CILPRT		;PRINT ERROR MESSAGE
+ F214 4C4F414420	DB	'LOAD ERR','='+80H
+ F21D C33CF2    	JMP	TBERR		;EXIT WITH ERROR
+                
+ F220 47        DRQER:	MOV	B,A		;SAVE ERROR IN B
+ F221 CDBBF3    	CALL	CILPRT
+ F224 434D442045	DB	'CMD ERR','='+80H
+ F22C C33CF2    	JMP	TBERR		;EXIT WITH ERROR
+                
+ F22F 47        TK0ER:	MOV	B,A		;SAVE ERROR IN B
+ F230 CDBBF3    	CALL	CILPRT
+ F233 5345454B20	DB	'SEEK ERR','='+80H
+                				;FALL INTO TBERR
+ F23C CD42F2    TBERR:	CALL	BYTEO		;DISPLAY ERROR FROM B
+ F23F C321F4    	JMP	PXWARM		;BACK TO POLEX COMMAND PROMPT
+                
+                ; CONVERT BYTE IN B TO HEX AND DISPLAY
+                
+ F242 78        BYTEO:	MOV	A,B		;A=BYTE TO CONVERT
+ F243 CD4FF2    	CALL	BYTO1		;DISPLAY MSN
+                
+ F246 78        	MOV	A,B		;A=BYTE TO CONVERT
+ F247 CD53F2    	CALL	BYTO2		;DISPLAY LSN
+                
+ F24A 0E0D      	MVI	C,CR		;TRAILING CR
+ F24C C309F4    	JMP	PXCOUT		;DISPLAY AND EXIT
+                
+ F24F 0F        BYTO1:	RRC
+ F250 0F        	RRC
+ F251 0F        	RRC
+ F252 0F        	RRC
+                
+ F253 E60F      BYTO2:	ANI	0FH
+ F255 FE0A      	CPI	0AH
+ F257 FA5CF2    	JM	BYTO3
+ F25A C607      	ADI	7
+                
+ F25C C630      BYTO3:	ADI	30H
+ F25E 4F        	MOV	C,A		;C=CHARACTER TO DISPLAY
+ F25F C309F4    	JMP	PXCOUT		;DISPLAY AND EXIT
+                	
+                ;---------------------------------------------------------------
+                ; BOOT FROM POLYMORPHIC SINGLE DENSITY CONTROLLER
+                ;---------------------------------------------------------------
+ F262 CDAFF3    BTPOLY:	call	DSPBT		;display 'Booting'
+ F265 CDBFF3    	call	ILPRNT
+ F268 506F6C7920	db	'Poly SD..','.'+80H
+                	
+                ; Initialize the 6852 serial adapter and 8852 on the controller
+                
+ F272 3E0B      	mvi	a,CR2SEL	;Clear sync, Tx, Rx, select Control Reg 2
+ F274 D320      	out	DSKSCTL		;6852 Control Reg 1
+                
+ F276 3E18      	mvi	a,CR2RES	;8 bits, no parity
+ F278 D321      	out	DSKSDAT		;To 68B52 Control register 2
+                
+ F27A 3E40      	mvi	a,CR3SEL	;Select Control Register 3
+ F27C D320      	out	DSKSCTL		;6852 Control Reg 1
+                
+ F27E 3E0C      	mvi	a,CR3RES	;Clear status, internal sync,
+                				;..2-sync chr mode
+ F280 D321      	out	DSKSDAT		;To 6852 Control Register 3
+                
+ F282 3E80      	mvi	a,SYNSEL	;Select sync-code register
+ F284 D320      	out	DSKSCTL		;6852 Control Reg 1
+                
+ F286 3EE6      	mvi	a,SYNC		;Sync code
+ F288 D321      	out	DSKSDAT		;To 6852 sync code
+                
+ F28A 3EC0      	mvi	a,IDLE68	;Select Transmit Data Fifo
+ F28C D320      	out	DSKSCTL		;6852 Control Reg 1
+                
+                ; Select drive 1, start motor, wait for startup delay
+                
+ F28E 3E01      	mvi	a,1		;select drive 1
+ F290 D328      	out	DSKSEL
+                
+ F292 3E07      	mvi	a,MOTON		;turn on motor
+ F294 D32B      	out	DSKCMD
+                	
+ F296 3EC4      	mvi	a,MTOSTRT	;1 sec count up timer at 60hz
+ F298 32FDF7    	sta	PTIMER		;starting count-up value in 60hz RTC
+ F29B 0600      	mvi	b,0		;B=sector pulse counter
+                	
+ F29D DB29      PSLOOP:	in	DSKSEC		;clear sector interrupt
+                
+ F29F 3AFDF7    PWSEC1:	lda	PTIMER		;timeout expire?
+ F2A2 B7        	ora	a		
+ F2A3 CAB1F2    	jz	PMTO		;yes, motor timeout done
+                	
+ F2A6 DB2A      	in	DSKSTAT		;look for sector pulse
+ F2A8 E602      	ani	SPMASK		;sector pulse set?
+ F2AA CA9FF2    	jz	PWSEC1		;no, keep waiting
+                
+ F2AD 04        	inr	b		;count the sector pulse
+ F2AE C39DF2    	jmp	PSLOOP
+                	
+ F2B1 3E08      PMTO:	mvi	a,8		;more than 8 sectors seen?
+ F2B3 B8        	cmp	b		;compare 8 - sector count
+ F2B4 DAC4F2    	jc	PSEEK0		;drive ready, do restore to track 0
+                	
+ F2B7 CDBBF3    	call	CILPRT		;print error message
+ F2BA 4E6F204469	db	'No Dis','k'+80H
+ F2C1 C381F3    	jmp	PERR		;exit
+                
+                ; Restore to track zero. First, step in 3 tracks.
+                
+ F2C4 3E0D      PSEEK0:	mvi	a,STPIN		;step direction is inward
+ F2C6 D32B      	out	DSKCMD
+                	
+ F2C8 0E03      	mvi	c,3		;C=step in 3 tracks
+                
+ F2CA CD8BF3    PSTPI:	call	DOSTEP		;issue step and then delay
+ F2CD 0D        	dcr	c		;decrement step count
+ F2CE C2CAF2    	jnz	PSTPI
+                
+                ; Now step out looking for track zero
+                
+ F2D1 3E0C      	mvi	a,STPOUT	;step direction is outward
+ F2D3 D32B      	out	DSKCMD
+                	
+ F2D5 0E2E      	mvi	c,46		;try up to 45 steps (35 tracks)
+ F2D7 C3DDF2    	jmp	PCHK0		;jump to test at end of loop
+                
+ F2DA CD8BF3    PSTPO:	call	DOSTEP		;issue step and then delay
+                	
+ F2DD DB29      PCHK0:	in	DSKSEC		;reach track zero?
+ F2DF E610      	ani	PTRACK0
+ F2E1 C2F6F2    	jnz	PTRK0		;yes
+                	
+ F2E4 0D        	dcr	c		;else, decrement step count
+ F2E5 C2DAF2    	jnz	PSTPO		;and keep stepping
+                	
+ F2E8 CDBBF3    	call	CILPRT		;print error message
+ F2EB 5365656B20	DB	'Seek Er','r'+80H
+ F2F3 C381F3    	jmp	PERR		;exit
+                
+                ; On track 0, now wait for and read sector zero
+                
+ F2F6 3E05      PTRK0:	mvi	a,5		;A=read retry counter
+                
+ F2F8 F5        PRETRY:	push	psw		;save retry counter on stack
+                
+ F2F9 DB2A      PWSEC2:	in	DSKSTAT		;look for sector pulse
+ F2FB E602      	ani	SPMASK		;sector pulse set?
+ F2FD CAF9F2    	jz	PWSEC2		;no, keep waiting
+                
+ F300 DB29      	in	DSKSEC		;look for sector nine, one
+ F302 E60F      	ani	SECMASK		;   sector before sector 0
+ F304 FE09      	cpi	9
+ F306 C2F9F2    	jnz	PWSEC2		;keep waiting for sector 9
+                	
+ F309 3ECB      	mvi	a,RSET68	;reset sync, Tx, Rx
+ F30B D320      	out	DSKSCTL		;6852 Control Register 1
+ F30D 3EC0      	mvi	a,IDLE68	;..and release them
+ F30F D320      	out	DSKSCTL		;6852 Control Register 1 
+                
+ F311 3E0B      	mvi	a,RDEN		;enable read on controller
+ F313 D32B      	out	DSKCMD		;8255 Port C BSR mode control	
+                
+ F315 110001    	lxi	d,PLOAD		;DE->address to put boot sector	
+ F318 210000    	lxi	h,0		;HL=initial checksum
+                	
+                ; Wait for next sector pulse which will be sector 0
+                
+ F31B F3        	di			;disable interrupts
+                
+ F31C DB2A      PWSEC3:	in	DSKSTAT		;look for sector pulse
+ F31E E602      	ani	SPMASK		;sector pulse set?
+ F320 CA1CF3    	jz	PWSEC3		;no, keep waiting
+                
+                ; Wait up to 1.75ms for start of data
+                
+ F323 0E53      	mvi	c,83		;C=timeout counter (83*39 cycles)
+                
+ F325 0D        PWDATA:	dcr	c		;(5) timeout?
+ F326 CA6CF3    	jz	PRDERR		;(10) yes, preamble error
+                
+ F329 DB20      	in	DSKSCTL		;(10) A=6852 status
+ F32B 0F        	rrc			;(4) data byte present?
+ F32C D225F3    	jnc	PWDATA		;(10) wait for data
+                
+                ; Read and verify sector and track from disk
+                
+ F32F DB21      	in	DSKSDAT		;read disk data 1st byte (sector)
+ F331 FE80      	cpi	80h		;sector zero?
+ F333 C26CF3    	jnz	PRDERR		;no, have error
+                		
+ F336 DB21      	in	DSKSDAT		;read disk data 2nd byte (track)
+ F338 B7        	ora	a		;track zero?
+ F339 C26CF3    	jnz	PRDERR		;no, have error	
+                	
+ F33C 3E80      	mvi	a,128		;128 pairs of bytes/sector
+                
+                ; PRLOOP - Read sector data into memory at (DE)
+                
+ F33E F5        PRLOOP:	push	psw		;save loop counter on stack
+                
+ F33F DB20      PRDWT1	in	DSKSCTL		;A=6852 status
+ F341 0F        	rrc			;data available?
+ F342 D23FF3    	jnc	PRDWT1		;no, keep waiting
+                	
+ F345 DB21      	in	DSKSDAT		;read disk data even byte
+ F347 4F        	mov	c,a		;C=even byte
+ F348 12        	stax	d		;write to buffer
+ F349 13        	inx	d
+                	
+ F34A DB21      	in	DSKSDAT		;read disk data odd byte
+ F34C 47        	mov	b,a		;B=odd byte
+ F34D 12        	stax	d		;write to buffer
+ F34E 13        	inx	d
+                
+ F34F 09        	dad	b		;update 16-bit checksum
+                
+ F350 F1        	pop	psw		;A=byte pair count
+ F351 3D        	dcr	a		;decrement loop count
+ F352 C23EF3    	jnz	PRLOOP		;loop through sector data
+                
+                ; Read and verify 1's complement 16-bit checksum from disk
+                
+ F355 DB20      PRDWT2	in	DSKSCTL		;A=6852 status
+ F357 0F        	rrc			;data available?
+ F358 D255F3    	jnc	PRDWT2		;no, keep waiting
+                
+ F35B DB21      	in	DSKSDAT		;read low byte of checksum
+ F35D 4F        	mov	c,a		;C=checksum low byte
+ F35E DB21      	in	DSKSDAT		;read high byte of checksum
+ F360 47        	mov	b,a		;BC=1's complement checksum from disk
+                
+ F361 3E0A      	mvi	a,RDDIS		;disable the read
+ F363 D32B      	out	DSKCMD
+                		
+ F365 09        	dad	b		;add BC to positive computed checksum
+ F366 23        	inx	h		;plus 1 should give zero
+                
+ F367 7C        	mov	a,h		;test for HL=0
+ F368 B5        	ora	l
+ F369 CA0001    	jz	PLOAD		;sector is good, jump to loaded sector
+                	
+                ; PRDERR - Error while reading a sector. Decrement the retry counter
+                ;     and try the read again.
+                	
+ F36C 3E0A      PRDERR:	mvi	a,RDDIS		;disable the read
+ F36E D32B      	out	DSKCMD
+                	
+ F370 FB        	ei			;re-enable interrupts
+ F371 F1        	pop	psw		;decrement retry counter
+ F372 3D        	dcr	a	
+ F373 C2F8F2    	jnz	PRETRY		;try the read again
+                	
+ F376 CDBBF3    	call	CILPRT		;print error message
+ F379 5265616420	DB	'Read Er','r'+80H
+                
+                ; PERR - Poly boot error. Shut down the drive and exit to Polex.
+                
+ F381 AF        PERR:	xra	a		;deselect drive
+ F382 D328      	out	DSKSEL
+                
+ F384 3E06      	mvi	a,MOTOFF	;turn off motor
+ F386 D32B      	out	DSKCMD
+                	
+ F388 C321F4    	jmp	PXWARM		;return to Polex
+                	
+                ;*****SUBROUTINE****************************************
+                ; DOSTEP - Issue step to Poly SDC and then wait 40ms 
+                ;    step time. Interrupts can occur during this
+                ;    loop so the actual delay may be slightly longer.
+                ; ON ENTRY
+                ;    Step direction should already be set
+                ; ON EXIT
+                ;    A=0
+                ;    Zero true
+                ;    Clobbers A,D
+                ;*******************************************************
+ F38B 3E0F      DOSTEP:	mvi	a,STEP		;set step bit
+ F38D D32B      	out	DSKCMD
+ F38F 3D        	dcr	a		;clear step bit
+ F390 D32B      	out	DSKCMD
+                
+ F392 3E28      	mvi	a,40		;delay step time of 40ms 
+                
+ F394 167B      DLYMS:	mvi	d,(1843/15)+1	;15 cycles in the loop below
+                
+ F396 15        DLYLP:	dcr	d		;decrement inner loop counter
+ F397 C296F3    	jnz	DLYLP
+                
+ F39A 3D        	dcr	a		;decrement ms counter
+ F39B C294F3    	jnz	DLYMS
+                
+ F39E C9        	ret
+                	
+                ;*****SUBROUTINE****************************************
+                ; CHKPROM - SEE IF BOOT PROM IS PRESENT
+                ; ON ENTRY:
+                ;    HL->ADDRESS TO CHECK FOR BOOT PROM
+                ; ON EXIT:
+                ;    Z SET IF BOOT PROM NOT PRESENT
+                ;    Z CLEAR IF BOOT PROM PRESENT
+                ;    CLOBBERS THE POSSIBLE RAM BYTE AT (HL)
+                ;*******************************************************
+ F39F 7E        CHKPROM: MOV	A,M		;SEE IF CONTROLLER PRESENT
+ F3A0 3C        	INR	A		;TEST FOR FF
+ F3A1 C8        	RZ			;CONTROLLER NOT THERE
+                
+ F3A2 77        	MOV	M,A		;SEE IF PROM OR RAM
+ F3A3 BE        	CMP	M		;READ AND COMPARE
+                
+ F3A4 C9        	RET			;ZERO STATUS IF RAM, NON-ZERO IF PROM
+                
+                ;***SUBROUTINE************************
+                ; SCAN PAST BLANK POSITIONS LOOKING
+                ; FOR THE FIRST NON-BLANK CHARACTER
+                ; ON EXIT:
+                ;   Z SET IF NONE FOUND
+                ;   Z CLEAR IF CHR FOUND
+                ;   A=CHARACTER VALUE IF FOUND
+                ;--> ENTRY IS AT SKIPB <--
+                ;*************************************
+ F3A5 13        SBLOOP:	INX	D		;NEXT SCAN ADDRESS
+                
+ F3A6 1A        SKIPB:	LDAX	D		;GET NEXT CHARACTER
+                
+ F3A7 FEA0      	CPI	' '+80H		;VIDEO RAM HAS MSB SET
+ F3A9 CAA5F3    	JZ	SBLOOP		;KEEP SKIPPING SPACES
+                
+ F3AC FEFF      	CPI	CURSOR		;END OF INPUT? (CURSOR=FF)
+ F3AE C9        	RET			;Z SET IF NO PARAMETER 
+                
+                ;*****SUBROUTINE******************************
+                ; DISPLAY 'BOOTING '
+                ; A TRASHED, ALL OTHER REGISTERS PRESERVED
+                ;*********************************************
+ F3AF CDBBF3    DSPBT:	CALL	CILPRT
+ F3B2 426F6F7469	DB	'Booting',' '+80h
+ F3BA C9        	RET
+                	
+                ;*****SUBROUTINE******************************
+                ; PRINT CR THEN INLINE MESSAGE
+                ; CALLS TO CILPRT ARE FOLLOWED BY THE STRING
+                ; THE LAST STRING BYTE HAS ITS MSB SET
+                ; A TRASHED, ALL OTHER REGISTERS PRESERVED
+                ;*********************************************
+ F3BB CDBFF3    CILPRT:	CALL	ILPRNT
+ F3BE 8D        	DB	CR+80H
+                
+                ; FALL INTO ILPRNT
+                
+                ;*****SUBROUTINE******************************
+                ; PRINT INLINE MESSAGE
+                ; CALLS TO ILPRNT ARE FOLLOWED BY THE STRING
+                ; THE LAST STRING BYTE HAS ITS MSB SET
+                ; Z CLEARED ON EXIT
+                ; A TRASHED, ALL OTHER REGISTERS PRESERVED
+                ;*********************************************
+ F3BF E3        ILPRNT:	XTHL			;SAVE HL, GET MSG ADDR
+ F3C0 C5        	PUSH	B
+                
+ F3C1 7E        IPLOOP:	MOV	A,M		;LOOP THROUGH MESSAGE
+ F3C2 E67F      	ANI	7FH		;STRIP END-MARKER
+ F3C4 4F        	MOV	C,A		;PXCOUT WANTS CHR IN C
+ F3C5 CD09F4    	CALL	PXCOUT
+ F3C8 BE        	CMP	M		;END?
+ F3C9 23        	INX	H
+ F3CA CAC1F3    	JZ	IPLOOP
+                
+ F3CD C1        	POP	B
+ F3CE E3        	XTHL			;RESTORE HL
+                				;..GET RET ADDRESS
+ F3CF C9        	RET
+                
+                ;********************************
+                ; COMMAND TABLE
+                ; NOTE THAT ASCII CHRS STORED IN
+                ; VIDEO MEMORY HAVE THEIR MSB SET
+                ;********************************
+ F3D0 C2CF      COMTAB:	DB	'B'+80H,'O'+80H	;BOOT FROM A DISK
+ F3D2 00        	DB	BOOTCMD-CMDBAS
+ F3D3 00        	DB	0		;END OF TABLE MARK
+                
+                ;*** END OF PROGRAM ***
+                
+                RAMEND:				;END OF COPIED CODE
+                
+                
+                ;==============================================================
+                ; INIT - MOVE MODULE CODE FROM PROM INTO RAM AT F000
+                ; GETS CALLED BY POLEX DURING INITIALIZATION.
+                ; ON EXIT:
+                ;   HL=ADDRESS OF COMMAND PROCESSOR IN RAM
+                ;==============================================================
+                
+                ; INITIALIZE A POSSIBLE POLYMORPHIC SDC TO STOP THE MOTOR.
+                
+ F3D4 3E86      INIT:	MVI	A,INIT82	;Group A: Mode 0, output
+                				;Group B: Mode 1, input
+                				;Port C set up for output
+ F3D6 D32B      	OUT	DSKCMD		;init the 8255
+                
+ F3D8 AF        	XRA	A		;clear all outputs
+ F3D9 D328      	OUT	DSKSEL		;8255 Port A (drive select register)
+ F3DB D32A      	OUT	DSKCTL		;8255 Port C (drive control/command)	
+                 
+                ;MOVE CODE INTO RAM, BACKWARDS, SO HL IS RIGHT AT THE END
+                	
+ F3DD 01D103    MOVRAM:	LXI	B,RAMEND-CMDPROC	;B=COUNT OF BYTES TO MOVE
+ F3E0 11D40B    	LXI	D,RAMEND-ROF		;DE->END OF SOURCE IN PROM
+ F3E3 21D4F3    	LXI	H,RAMEND		;HL->END OF DEST IN RAM
+                
+ F3E6 1B        MOVER:	DCX	D
+ F3E7 2B        	DCX	H
+                
+ F3E8 1A        	LDAX	D
+ F3E9 77        	MOV	M,A
+                
+ F3EA 0B        	DCX	B			;BUMP COUNT
+ F3EB 78        	MOV	A,B
+ F3EC B1        	ORA	C			;DONE?
+ F3ED C2E60B    	JNZ	MOVER-ROF	
+                
+                ;PRINT BANNER AND RETURN TO POLEX
+                
+ F3F0 C325F0    	JMP	BANNER			;MUST BE IN RAM CODE
+                
+ F3F3           	END

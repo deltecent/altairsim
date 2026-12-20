@@ -17,7 +17,8 @@ the third socket adds disk commands. This file keeps the addresses, the entry po
 that the code needs. It omits the listings.
 
 **Polex is in altairsim** as `builtin:polex311` ([`roms/POLEX311/`](../roms/POLEX311/README.md)), for the
-`polycpu` board. Micmod and Bootmod are not. The hardware is in these files:
+`polycpu` board. **Bootmod is also in altairsim**, as `builtin:bootmod`
+([`roms/BOOTMOD/`](../roms/BOOTMOD/README.md)). Micmod is not. The hardware is in these files:
 
 - [PolyMorphic Systems 8080 CPU](PolyMorphic%20Systems%208080%20CPU.md), the processor board
 - [PolyMorphic Systems Video Terminal Interface](PolyMorphic%20Systems%20Video%20Terminal%20Interface.md)
