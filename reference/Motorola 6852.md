@@ -7,7 +7,8 @@ Motorola data sheet DS9494-R3, © 1980, 14 numbered pages, then package drawings
 the MC68A52 at 1.5 MHz and the MC68B52 at 2.0 MHz. This file holds the programmer's model. It leaves
 out the electrical tables and the packages. The errata sheet corrects only the power dissipation table.
 
-**Not emulated.** The chip is on the
+**Emulated** as `Mc6852` (`src/chips/mc6852.h`), with sync on whole characters. No board has it yet. The
+real chip is on the
 [PolyMorphic single density disk controller](PolyMorphic%20Systems%20Single%20Density%20Disk%20Controller.md).
 
 ---

@@ -460,7 +460,7 @@ add_library(altair_core STATIC
   # The Intel 8251 USART -- the console chip of the SD Systems SBC-100/200, and the
   # next 8251 card to turn up gets it for free (src/chips/intel8251.h).
   src/chips/intel8251.cpp
-  # The Intel 8255A PPI, mode 0. The Vector Graphic ZCB carries one (src/chips/intel8255.h).
+  # The Intel 8255A PPI, modes 0 and 1. The Vector Graphic ZCB carries one (src/chips/intel8255.h).
   src/chips/intel8255.cpp
   # The Motorola MC6852 synchronous serial adapter, for a disk controller that uses one as
   # its data path (src/chips/mc6852.h). No board has it yet.

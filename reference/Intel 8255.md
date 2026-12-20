@@ -10,7 +10,8 @@ mode 2 and the application figures.
 §7 comes from the second source, the 8255A-5 data sheet of September 1993 (order number 231308-004,
 24 pp.). Its page numbers have the prefix "1993".
 
-**Emulated** as `Intel8255` (`src/chips/intel8255.h`), mode 0 only, on the `vgzcb` board.
+**Emulated** as `Intel8255` (`src/chips/intel8255.h`), modes 0 and 1, on the `vgzcb` board. A mode 2 word
+is stored and sets the directions of the ports, with no handshake.
 
 ---
 
@@ -176,4 +177,9 @@ also takes a write to port C (1993 p. 16).
   and it does not say the same of the reset pin. `Intel8255` clears them on both, because the ports are
   inputs after a reset and a program must then write a mode word.
 - **⚠ Q5. A write to port C and INTE.** Both sheets give bit set and reset as the control of INTE. Neither
-  says that a write to port C can change it.
+  says that a write to port C can change it. In `Intel8255` only a bit set or reset changes INTE.
+- **⚠ Q6. A strobe and a read at the same time.** The sheet does not say what IBF does when RD* ends while
+  STB* is still low. `Intel8255` keeps IBF high, because a low STB* sets it. A low ACK* keeps OBF* high in
+  the same way.
+- **⚠ Q7. A bit set or reset of IBF, OBF* or INTR.** The sheet does not say what it does. `Intel8255` does
+  not change the signal.
