@@ -114,6 +114,8 @@ void test_roms() {
         {"polymon40", 0x0000, 0x03FF, 1024, 0x0BAA1A4Cu, true},
         // Polex 3.11, for the second socket. The last two bytes of the 1K are not programmed.
         {"polex311", 0x0400, 0x07FD, 1022, 0x85E5F9C5u, true},
+        // The Helper Monitor 1.2, for the same socket. The last six bytes are not programmed.
+        {"helprmon", 0x0400, 0x07F9, 1018, 0x6F6DE9F7u, true},
         // Vector Graphic Monitor 4.3, a binary image with no listing. A .BIN has no address of
         // its own, so the range starts at 0000; the machine file mounts it at E000.
         {"vgmon43", 0x0000, 0x0FFF, 4096, 0x29A0FCEEu, true},
