@@ -100,7 +100,7 @@ The mode word of the 8251 selects the factor. Synchronous mode uses the ×1 colu
 - **The encoder feeds the 8080 directly.** The board gives its core the level on the INT pin (`Cpu8080::setIntPin()`), and bus pin 73 does not reach the core. `viRst()` gives `SHOW BUS IRQ` the reversed vectors.
 - **The encoder has no latch.** The board reads the eight lines at the acknowledge. If no line is low by then, the vector is RST 7.
 - **Single step.** A write to port `0C` turns the encoder off and counts the opcode fetches that follow. The second fetch raises the INT pin, and the vector is RST 7. The end of the acknowledge turns the encoder on again.
-- **Line clock.** A `HostTicker` at `line_hz`. With a crystal set, a tick is due after a number of T-states, so a run is repeatable. With `clock_hz = 0`, ticks follow the host's clock.
+- **Line clock.** A `HostTicker` at `line_hz`. With a crystal set, a tick is due after a number of T-states, so a run is repeatable. With `clock_hz = 0`, the ticker follows emulated time (`followEmulatedWhenFree()`). A tick comes every `hz / line_hz` T-states, which is 2 MHz / 60 by default, and host time fires none. The disk ROM counts these ticks while the `polysd` disk turns in T-states, so the two must use the same time (issue #1025).
 - **Serial.** One `Intel8251`. `LineSelect` is a `ByteStream` that joins the two units to the chip. The selected unit gets the bytes and the modem lines, and the other unit sees its lines drop. Rate code 0 stops the clock of the chip.
 - **The 8251 interrupt** is RxRDY, TxRDY or SYNDET. TxEMPTY is not in the gate on Rev C.
 - **DMA:** none.

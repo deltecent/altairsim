@@ -203,6 +203,9 @@ void PolyCpuBoard::armLineClock() {
     }
     // Through bus_ at each call: a machine file is built on a scratch bus that goes away.
     ticker_.setHostNs([this] { return bus_ ? bus_->busClock().hostNs() : 0; });
+    // The disk ROM times the motor and the sectors against this tick, and the disk
+    // turns in T-states. Flat out, the tick must too (issue #1025).
+    ticker_.followEmulatedWhenFree(true);
     ticker_.start(clock_, lineHz_, 1, [this] {
         tick_ = true;
         intChanged();

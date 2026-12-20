@@ -36,6 +36,10 @@ and the board makes the sector headers and the checksums. `FAULT` works on its d
 **New machine: `poly8813`, a PolyMorphic 8813 with three disk drives.** It boots PolyMorphic's System 88 Exec from a
 disk image that you supply, such as `EXEC961.PM`. It has 56K of RAM, the screen at `1800`, and the new
 built-in disk ROMs `polydisk75-2` and `polydisk75-1`, version 7.5. The *User Manual* has the steps.
+It runs at 1.8432 MHz, and with `clock_hz = 0` it boots as fast as the host can run it. Flat out, the
+line clock ticks in the same T-states as the disk. If the line clock followed the host's clock, the disk
+ROM would get too many sector pulses during its 60-tick wait for the motor. The ROM would then print
+`(Error 0306)`.
 
 **New built-in ROM: `polex311`, Polex 3.11 for the POLY 88.** It is a monitor extension by Martin Eberhard and
 Mike Douglas, for the second ROM socket of the `polycpu` board. It has a `>` prompt, with commands to show,

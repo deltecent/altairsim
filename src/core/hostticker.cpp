@@ -85,6 +85,11 @@ void HostTicker::onDeadline(Clock* clock) {
         fire_();
         ++ticks_;
         setDue();
+    } else if (emulated_) {
+        // Flat out on emulated time: the deadline is the tick. The host schedule is
+        // moved to host-now, so a switch to paced finds it where real time is.
+        fire_();
+        passed(hostNow());
     } else {
         uint64_t now = hostNow();
         if (now >= hostDueNs_) {
@@ -102,7 +107,8 @@ void HostTicker::onDeadline(Clock* clock) {
 // time says the next tick is.
 void HostTicker::pump(Clock* clock) {
     if (wake_ == Clock::kNone || !clock) return;
-    const bool     paced = !clock->free();
+    const bool paced = !clock->free();
+    if (!paced && emulated_) return;  // the deadline delivers every tick
     const uint64_t now   = hostNow();
     const uint64_t slack = paced ? std::max<uint64_t>(num() / den(), kPacedSlackNs) : 0;
     if (now < hostDueNs_ + slack) return;

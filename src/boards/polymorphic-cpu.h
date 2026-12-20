@@ -24,7 +24,9 @@
 //     turns the encoder on again.
 //
 //   - THE LINE CLOCK is a latch that each cycle of the AC line sets. Only a write to port 8
-//     clears it. It keeps real time (core/hostticker.h).
+//     clears it. Paced, it keeps real time (core/hostticker.h). Flat out, it ticks every
+//     hz / line_hz T-states, the same time the disk turns in, so the disk ROM's waits
+//     agree with the disk (issue #1025).
 //
 //   - ONE 8251, TWO DEVICES. Latch bit D4 selects the cassette or the printer, and the other
 //     device gets none of the lines. LineSelect is that gating.

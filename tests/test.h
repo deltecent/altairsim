@@ -18,6 +18,7 @@ extern int g_run;
 
 void test_clock();
 void test_busclock();
+void test_hostticker();
 void test_statefile();
 void test_snapshot();
 void test_bus();

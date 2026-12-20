@@ -84,6 +84,7 @@ The ports are fixed.
 
 - **Decodes** an `IN` or an `OUT` at `20` to `2F`. Bit 3 of the port selects the chip. It decodes no memory.
 - **The sector pulse is the one clock event.** It latches port B, makes the interrupt and opens the gates. It comes 50 times a second, and only while a selected drive turns a disk. With the motor off, the board queues nothing, so the machine can stand down.
+- **The v7.5 disk ROMs boot at 1.8432 MHz or flat out, and at no faster crystal.** The read at `0B50` gives the sync 64 passes of a 42 T-state loop. That is 1.46 ms at 1.8432 MHz. Paced at 4 MHz the loop ends first, and the ROM prints `(Error 0302)`. Flat out, the disk and the processor use the same T-states, and the ROM boots. A faster real processor fails in the same way, so the board keeps this behavior.
 - **Characters.** One passes the head each 64 µs. The board works them out at each port access, from the time since the pulse, and gives them to the 6852. There is no event for each byte.
 - **Gates.** The read gate opens at a pulse and closes at once when RCMD goes to 0. The write gate opens and closes only at a pulse.
 - **Media.** Hard-sectored. A `DiskImage` with 256-byte sectors, `startSector` 0, 10 sectors on a track, 35 tracks, one side. The file has 89,600 bytes. An empty file is a blank disk, and it grows as the guest writes. A shorter file of whole 256-byte sectors also mounts, because a guest that wrote part of a blank disk leaves such a file. Its missing sectors have no sync. Any other size is refused.
