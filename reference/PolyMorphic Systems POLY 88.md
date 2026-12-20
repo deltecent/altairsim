@@ -24,7 +24,8 @@ Page numbers are the printed ones. A page with no number is given as a PDF page.
 
 - ⚠ Printed pp. 45–52 are missing. They held the video theory and the processor block diagram.
 - ⚠ Erratum 8 is missing. Page E-2 ends at 7 and page E-3 starts at 9.
-- System software is in Volume II, which is a different document.
+- The software is in Volume II: see
+  [PolyMorphic Systems POLY 88 Volume II](PolyMorphic%20Systems%20POLY%2088%20Volume%20II.md).
 
 ---
 
