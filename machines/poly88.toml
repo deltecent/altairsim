@@ -1,0 +1,32 @@
+# A PolyMorphic Systems POLY 88, not complete: the video and keyboard board, and no processor yet.
+#
+#     altairsim poly88
+#     FILL F800-FBFF 3F          <- clears the screen: 3F is a blank cell
+#     EDIT F800                  <- C8 C9 puts HI in the top left corner
+#
+# THIS MACHINE GROWS ONE BOARD AT A TIME. It has the boards of a POLY 88 that exist here, and
+# no substitute for the ones that do not. Still to come:
+#
+#   - the processor board: an 8080 at 1.8432 MHz, the monitor ROM at 0000, 512 bytes of RAM
+#     at 0C00, the interrupt vectors, the line clock and the 8251 serial port
+#   - the disk controllers
+#
+# WITH NO PROCESSOR, THE MONITOR IS THE BUS MASTER. FILL, DUMP, EDIT, IN and SHOW all work.
+# RUN answers that there is no CPU. A plain `8080` board is not here in its place, because the
+# POLY 88 board has its own ROM, RAM, ports and vectors.
+#
+# See reference/PolyMorphic Systems POLY 88.md and docs/boards/polymorphic-vti.md.
+
+[machine]
+name = "poly88"
+
+# THE VIDEO TERMINAL INTERFACE, set as the POLY 88 was supplied: 1K of screen RAM at F800, so
+# the keyboard is at F8 and its status at F9, and JMP2 on VI2.
+[[board]]
+type      = "polyvti"
+id        = "vti0"
+base      = F800
+interrupt = "vi2"
+
+  [board.unit.keyboard]
+  connect = "console"

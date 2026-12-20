@@ -208,6 +208,7 @@ Type the part before the bracket.
 | `cadzilla` | CADzilla: HD63484 ACRTC graphics board with a Bt453 RAMDAC |
 | `dazzler` | Cromemco Dazzler: color graphics |
 | `dazzler2` | Cromemco Dazzler II: color graphics, on-board RAM |
+| `polyvti` | PolyMorphic VTI: 64x16 video with block graphics, keyboard port |
 | `vdb8024` | SD Systems VDB-8024: 80x24 video terminal board |
 | `vdm1` | Processor Technology VDM-1: 16x64 memory-mapped video |
 | `vgfwii` | Vector Graphic Flashwriter II: 80x24 video and keyboard port |
@@ -252,6 +253,7 @@ Type the part before the bracket.
 | `northstar` | North Star MDS-A single-density floppy: the controller at E800 and its boot PROM. You supply the disk. |
 | `northstardd` | North Star MDS-A-D double-density floppy: the controller at E800 and its boot PROM. You supply the disk. |
 | `original` | The Altair as it actually left Albuquerque. |
+| `poly88` | A PolyMorphic Systems POLY 88, not complete: the video and keyboard board, and no processor yet. |
 | `ps2` | The machine MITS Programming System II ran on: basic8k's cards, but not basic8k's bootstrap. |
 | `ps2int` | MITS Programming System II, WITH INTERRUPTS. `ps2` with A9 down and an 88-VI/RTC in it. |
 | `rombasic` | MITS Extended ROM BASIC 16K -- Extended BASIC that runs directly out of ROM. |

@@ -182,6 +182,24 @@ void test_machines() {
     (void)m4.bus.memRead(0x0100);
     CHECK(m4.bus.lastUnclaimed(), "and 0100 is empty backplane -- there is no card there");
 
+    // ---- poly88: grows a board at a time, so this names the boards it has and no others ----
+    const BuiltinMachine* poly = findMachine("poly88");
+    CHECK(poly != nullptr, "the POLY 88 is a built-in machine");
+    if (!poly) return;
+
+    Machine mp;
+    CHECK(loadMachine(*poly, mp, err), "poly88 loads");
+    Board* vti = mp.find("vti0");
+    CHECK(vti != nullptr && vti->type() == "polyvti", "its screen is the PolyMorphic VTI");
+    if (vti) {
+        mp.bus.memWrite(0xF800, 0xC8);
+        CHECK(mp.bus.memRead(0xF800) == 0xC8 && !mp.bus.lastUnclaimed(),
+              "with the screen RAM at F800, as the POLY 88 was supplied");
+        UnitDef u;
+        CHECK(vti->findUnit("keyboard", u) && u.state == "console",
+              "and the keyboard on the console");
+    }
+
     // Case, and the absence of a machine, both answer honestly.
     CHECK(findMachine("DEFAULT") != nullptr, "a machine name is not case-sensitive");
     CHECK(findMachine("sol20") != nullptr, "the Sol-20 is a built-in machine");

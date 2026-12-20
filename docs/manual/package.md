@@ -105,6 +105,9 @@ machine to a file that you can edit.
 other machines have at most a boot PROM, and they start with empty drives. They need media,
 which the next section is about. The machines chapter gives the full detail.
 
+**The `poly88` machine is not complete.** It has the video and keyboard board of the PolyMorphic
+POLY 88 and no processor, so it cannot run a program.
+
 ## The examples, media included
 
 `examples/` contains complete machines. **Each example is a folder with its media in it.** Every
