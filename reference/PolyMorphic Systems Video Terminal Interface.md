@@ -15,6 +15,8 @@ the full program listings.
 
 **Not emulated.** The processor board is in
 [PolyMorphic Systems 8080 CPU](PolyMorphic%20Systems%208080%20CPU.md).
+The chassis and the power supply are in
+[PolyMorphic Systems POLY 88](PolyMorphic%20Systems%20POLY%2088.md).
 
 A case where the sources disagree is marked ⚠. Page numbers are the printed ones.
 
@@ -270,8 +272,10 @@ blanking.
 The processor board takes its real-time clock from pin 55, and the falling edge sets its latch.
 With a board F, the clock interrupt therefore comes once in each frame, at the end of blanking.
 
-⚠ The processor board manual says that the power supply drives pin 55. The sources do not say which
-of the two a real POLY 88 or System 88 used.
+⚠ The POLY 88 power supply also drives pin 55, on drawing 90021 of 1976
+([PolyMorphic Systems POLY 88](PolyMorphic%20Systems%20POLY%2088.md) §3). With a 1976
+or 1.2 board, the power supply is the only source. The sources do not say which of the two a POLY 88
+with board F used, or what a System 88 used.
 
 ---
 

@@ -17,6 +17,8 @@ tables and the soldering steps. The contents of the ROMs are not in these source
 
 **Not emulated.** The video and keyboard board is in
 [PolyMorphic Systems Video Terminal Interface](PolyMorphic%20Systems%20Video%20Terminal%20Interface.md).
+The chassis, the power supply and the first (1976) version of this board are in
+[PolyMorphic Systems POLY 88](PolyMorphic%20Systems%20POLY%2088.md).
 
 Where the sources disagree, the Schematic decides. Each such case is marked ⚠. Page numbers are
 the printed ones. In the Theory PDF, PDF page = printed page + 3.
@@ -74,7 +76,8 @@ and VI*n* gives RST *n*.
 
 ⚠ The Theory names these pads three ways. P. 40 gives R = 8000h and S = E000h, and the Schematic
 agrees. The table on pp. 32–33 gives T = 8000h and S = E000h. Figure 14 on p. 41 gives S = 8000h
-and R = E000h, which is wrong.
+and R = E000h, which is wrong. The 1976 schematic has T = 8000h and S = E000h, so `T` is the older
+name ([PolyMorphic Systems POLY 88](PolyMorphic%20Systems%20POLY%2088.md) §6).
 
 ---
 
@@ -173,6 +176,7 @@ Code 6 is 300 baud at ×16 and is even.
 
 **Interrupt:** TxRDY, RxRDY and SYNDET are ORed, and drive VI3 through jumper K. The PolyMorphic
 monitor ROM needs jumper K (Theory p. 35). TxEMPTY is not in the OR.
+On the 1976 schematic it is.
 
 ⚠ Two misprints in the 8251 text. P. 28 says that command bit 2 sets DTR. Figure 10 gives **D1**,
 which agrees with the Intel data sheet. P. 31 gives "D1 D0 = 00" for asynchronous mode. The value
@@ -183,6 +187,7 @@ which agrees with the Intel data sheet. P. 31 gives "D1 D0 = 00" for asynchronou
 ## 6. Line-frequency clock (Theory pp. 36–37, 41)
 
 - Bus pin 55 (`RTC`) carries a half-wave rectified or TTL 50/60 Hz signal from the power supply.
+  The POLY 88 circuit is in [PolyMorphic Systems POLY 88](PolyMorphic%20Systems%20POLY%2088.md) §3.
 - Each cycle sets a latch, and the latch pulls its interrupt line low. The latch stays set until a
   program writes any value to port 8.
 - The output goes to **VI1 (address 30h)** through a factory jumper from pad A. PolyMorphic
