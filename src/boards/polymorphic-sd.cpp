@@ -307,7 +307,7 @@ void PolySdBoard::storeSector(Drive& d) {
     size_t       sync = 0;
     while (sync + 1 < sent && !(written_[sync] == kSyncCode && written_[sync + 1] == kSyncCode))
         ++sync;
-    const size_t id = sync + 2, body = id + 2, sum = body + kData;
+    const size_t header = sync + 2, body = header + 2, sum = body + kData;
     if (sum > sent) {
         if (!d.lostSaid) {
             d.lostSaid = true;
@@ -318,8 +318,8 @@ void PolySdBoard::storeSector(Drive& d) {
     }
 
     const auto want = checksum(&written_[body]);
-    const bool same = sum + 2 <= sent && written_[id] == (uint8_t)(0x80 | sector_) &&
-                      written_[id + 1] == (uint8_t)passTrack_ && written_[sum] == want[0] &&
+    const bool same = sum + 2 <= sent && written_[header] == (uint8_t)(0x80 | sector_) &&
+                      written_[header + 1] == (uint8_t)passTrack_ && written_[sum] == want[0] &&
                       written_[sum + 1] == want[1];
     if (!same && !d.oddSaid) {
         d.oddSaid = true;
