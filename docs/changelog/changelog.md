@@ -34,6 +34,11 @@ Mike Douglas, for the second ROM socket of the `polycpu` board. It has a `>` pro
 fill and run memory and to load Intel hex from the serial port. It turns the onboard memory off, so a program
 can use the RAM from `0040`. The *User Manual* has a machine file for it.
 
+**New built-in ROM: `helprmon`, the Helper Monitor 1.2 for the POLY 88.** It is a command monitor by Mike
+Douglas, for the same socket as Polex. It has a `*` prompt, with commands to show, fill, move, compare,
+search and test memory. It also loads an Intel hex file or a tape file through the `printer` unit of the
+`polycpu` board. The *User Manual* has a machine file for it.
+
 **New: synchronous mode in the 8251 serial chip.** The mode word can now select synchronous mode, with one
 or two SYNC characters and hunt mode. Before, the chip had only asynchronous mode. It took a SYNC
 character as a command, and `E6` reset the chip. The `polycpu`, `sbc`, `vgzcb`, `vgbs` and `vgbsii` boards

@@ -900,6 +900,71 @@ These are the commands of Polex. The numbers are hexadecimal:
 
 Polex starts with the `printer` unit at 9600 baud. Connect that unit to a line for `HL` and `TE`.
 
+**The Helper Monitor is a ROM with more memory commands, and it loads files through the serial port.**
+It is `builtin:helprmon`, version 1.2, by Mike Douglas. It needs monitor 4.0, and it works with the
+default settings of the processor board. Its banner is `POLYMON 1.2`. `builtin:polymon40` is a different
+ROM: PolyMorphic's monitor 4.0. The Helper Monitor and Polex use the same socket, so a machine can have
+one of the two. This machine file adds the Helper Monitor to `poly88`, and connects the tape file
+`BASIC.CAS` to the `printer` unit. Save it as `helper.toml`, in the folder that has the tape file:
+
+```toml
+[machine]
+name = "helper"
+base = "poly88"
+
+[[board]]
+id = "cpu0"
+
+  [[board.socket]]
+  at    = 0400
+  mount = "builtin:helprmon"
+
+  [board.unit.printer]
+  connect = "in:BASIC.CAS"
+```
+
+Press one letter for a command, and the monitor prints its name. Type the numbers with no spaces. The
+command runs after the last digit, without Return.
+
+1. Type `altairsim helper.toml`. The screen shows `POLYMON 1.2` and the prompt `*`.
+2. In the video window, type `K2000200FA5`. This command fills 16 bytes of memory.
+3. Type `D2000200F`. The screen shows the bytes:
+
+```
+POLYMON 1.2
+*FILL 2000 200F A5
+*DUMP 2000 200F
+2000 A5A5 A5A5 A5A5 A5A5 A5A5 A5A5 A5A5 A5A5 ................
+*
+```
+
+4. Press `L` to load the tape. The screen clears.
+5. Press `P`, type `BASIC` and press Return. The tape loads at 2400 baud, and BASIC starts.
+
+These are the commands of the Helper Monitor. The numbers are hexadecimal. `ESC` stops a command:
+
+| Command | What it does |
+|---|---|
+| `B` | Goes to monitor 4.0. Only a reset returns to the Helper Monitor |
+| `C <start> <end> <addr>` | Compares two blocks of memory |
+| `D <start> <end>` | Shows memory |
+| `E <start> <end> <addr>` | Exchanges two blocks |
+| `F <start> <end> <byte> <byte>` | Finds two bytes |
+| `G <addr>` or `J <addr>` | Runs the program at an address |
+| `H` | Loads Intel hex from the `printer` unit, at 9600 baud |
+| `I <port>` | Reads a port |
+| `K <start> <end> <byte>` | Fills memory |
+| `L` | Loads a tape file from the `printer` unit, at 2400 baud |
+| `M <start> <end> <addr>` | Moves a block |
+| `N` or `R` | Finds the end of RAM |
+| `O <port> <byte>` | Writes a port |
+| `P <addr>` | Changes memory. Press Space to keep a byte, and `ESC` to stop |
+| `Q <start> <end>` | Shows the checksum of a block |
+| `S <start> <end> <byte>` | Finds one byte |
+| `T <start> <end>` | Tests memory until you press `ESC`. It changes the memory |
+
+For `H`, connect an Intel hex file to the `printer` unit in the place of the tape.
+
 The 4K of memory and the 16 ports move together. These are the addresses for the default `base` of
 `0000`:
 

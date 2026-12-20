@@ -113,6 +113,9 @@ struct Rig {
 
 // The POLY 88: this board with monitor 4.0, and the VTI. With `polex`, it also has Polex in the
 // second socket, the two board changes that Polex needs, and 62K of RAM that starts as zeros.
+// The ROM in the second socket, with the settings and the RAM that it needs.
+enum class Second { None, Polex, Helper };
+
 struct Poly {
     Machine         m;
     NullDisplay     disp;
@@ -120,7 +123,7 @@ struct Poly {
     VtiBoard*       vti = nullptr;
     ScriptedStream* kbd = nullptr;
 
-    explicit Poly(bool polex = false) {
+    explicit Poly(Second second = Second::None) {
         std::string err;
         VtiBoard::setDisplay(&disp);
         p = dynamic_cast<PolyCpuBoard*>(m.add("polycpu", "cpu0", err));
@@ -130,7 +133,11 @@ struct Poly {
         setProperty(*vti, "interrupt", "vi2", err);
         vti->connect("keyboard", "scripted", err);
         kbd = dynamic_cast<ScriptedStream*>(vti->unitStream("keyboard"));
-        if (polex) {
+        if (second == Second::Helper) {
+            p->loadSubUnit("socket", {{"at", "0400"}, {"mount", "builtin:helprmon"}}, err);
+            addRam(m, 0x0000, 0xE000);
+        }
+        if (second == Second::Polex) {
             p->loadSubUnit("socket", {{"at", "0400"}, {"mount", "builtin:polex311"}}, err);
             setProperty(*p, "memory_disable", "true", err);
             setProperty(*p, "phantom", "true", err);
@@ -794,7 +801,7 @@ void test_polycpu() {
 
     SECTION("polycpu: Polex starts from the second socket, with the onboard memory off");
     {
-        Poly g(true);
+        Poly g(Second::Polex);
         CHECK(g.until([&] { return g.row(1)[0] == '>'; }, 2000000), "Polex prints its prompt");
         CHECK(g.row(0).substr(0, 10) == "Polex 3.11", "under its banner");
         CHECK((g.p->latch() & 0x20) != 0, "it turns the onboard memory off");
@@ -815,7 +822,7 @@ void test_polycpu() {
 
     SECTION("polycpu: Polex uses the printer unit, and goes back to the monitor");
     {
-        Poly        g(true);
+        Poly        g(Second::Polex);
         auto        s    = std::make_unique<ScriptedStream>();
         auto*       line = s.get();
         std::string err;
@@ -845,5 +852,67 @@ void test_polycpu() {
         CHECK((g.p->latch() & 0x20) == 0, "PO turns the onboard memory on");
         g.panel();
         CHECK(g.row(0).find("PC") != std::string::npos, "and the monitor's front panel works");
+    }
+
+    SECTION("polycpu: the Helper Monitor starts from the second socket");
+    {
+        Poly g(Second::Helper);
+        CHECK(g.until([&] { return g.row(3)[0] == '*'; }, 2000000), "it prints its prompt");
+        CHECK(g.row(2).substr(0, 11) == "POLYMON 1.2", "under its banner");
+
+        // A command runs at its last digit, with no Return.
+        g.type("K2000200FA5");
+        g.run(60000);
+        CHECK(g.peek(0x2000) == 0xA5 && g.peek(0x200F) == 0xA5, "K fills memory");
+        g.type("D2000200F");
+        g.run(200000);
+        CHECK(g.has("2000 A5A5 A5A5 A5A5 A5A5 A5A5 A5A5 A5A5 A5A5 ................"),
+              "and D shows it");
+        g.type("N");
+        CHECK(g.until([&] { return g.has("E000 FF 00"); }, 20000000), "N finds the end of RAM");
+
+        g.type("B");
+        g.run(60000);
+        g.panel();
+        CHECK(g.row(0).find("PC") != std::string::npos, "B goes back to the monitor");
+    }
+
+    SECTION("polycpu: the Helper Monitor loads Intel hex from the printer unit");
+    {
+        Poly        g(Second::Helper);
+        auto        s    = std::make_unique<ScriptedStream>();
+        auto*       line = s.get();
+        std::string err;
+        g.p->connectStream("printer", std::move(s), err);
+        CHECK(g.until([&] { return g.row(3)[0] == '*'; }, 2000000), "it prints its prompt");
+
+        // MVI A,5A; STA 2100; RET
+        g.type("H");
+        line->feed(":062000003E5A320021C926\r\n:00000001FF\r\n");
+        CHECK(g.until([&] { return line->drained() && g.peek(0x2005) == 0xC9; }, 4000000),
+              "H loads it, through its own routine for VI3");
+        g.run(200000);
+        CHECK(!g.has("ERR"), "with no checksum error");
+        g.type("G2000");
+        CHECK(g.peek(0x2100) == 0x5A, "and G runs it");
+    }
+
+    SECTION("polycpu: the Helper Monitor loads a tape image from the printer unit");
+    {
+        Poly        g(Second::Helper);
+        auto        s    = std::make_unique<ScriptedStream>();
+        auto*       line = s.get();
+        std::string err;
+        g.p->connectStream("printer", std::move(s), err);
+        CHECK(g.until([&] { return g.row(3)[0] == '*'; }, 2000000), "it prints its prompt");
+
+        g.type("L");
+        g.type("P");
+        g.type("TEST\r");
+        line->feed(record("TEST", 0, 0x0C80, 0, prog) + record("TEST", 1, 0x0C80, 3, ""));
+        CHECK(g.until([&] { return line->drained(); }, 60000000), "the tape is read to its end");
+        g.run(200000);
+        CHECK(g.peek(0x0CF0) == 0x5A, "and the auto-execute record starts the program");
+        CHECK(!g.has("?"), "with no checksum error");
     }
 }

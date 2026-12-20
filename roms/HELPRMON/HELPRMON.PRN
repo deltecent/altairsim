@@ -1,0 +1,925 @@
+
+
+                ;-------------------------------------------------------------------------
+                ;  HELPRMON.ASM - 1K ROM "helper" monitor for Polymorphic computers
+                ; 
+                ;     This monitor is based on the 2.0C monitor from Vector Graphic.
+                ;     The original version has been updated to perform console I/O 
+                ;     through the Poly's "wormholes" and serial I/O for hex file 
+                ;     transfer through the serial port (printer port).
+                ;
+                ;     The primary purpose of this monitor is to provide additional
+                ;     functionality for the 4.0 Monitor ROM that came with the Poly-88.
+                ;     This includes a memory test, commands to load Intel hex files
+                ;     and to load Polymorphic cassette tape image files through the
+                ;     serial (printer) port.
+                ;
+                ;     In a Poly-88, put this PROM in the 2nd socket at address 400h.
+                ;     It will automatically be detected and handed control by the 4.0
+                ;     Polymorphic monitor ROM upon power up or reset.
+                ;
+                ;     In a Poly-8813, a typical location for this PROM might be in high
+                ;     memory at a location that does not conflict with the video board
+                ;     or a floppy controller. 
+                ;
+                ;  Version     Date	Author
+                ;  -------  ----------	--------------------------------------------------
+                ;    1.0    12/17/2017  Mike Douglas  (Original)
+                ;
+                ;    1.1    12/30/2017  Mike Douglas
+                ;			Enable serial interrupts only when the Hex Load
+                ;			command is requested. Disable serial interrupts
+                ;			after the receive is complete. NOTE: v1.2 changed
+                ;			this to restore the Poly-88 ROM serial ISR instead
+                ;			of disabling serial interrupts.
+                ;
+                ;    1.2    11/20/2026  Mike Douglas
+                ;		      - Allow this code to be the 2nd PROM on the CPU board
+                ;			at 400h.
+                ;		      - The BOOT command (jump to zero) changed to return
+                ;			to the Poly ROM so the computer comes up ready to load
+                ;			from cassette as if this PROM was not present.
+                ;		      - Change the "L" command to load cassette files through
+                ;			the serial (printer) port at 2400 baud. The user inter-
+                ;			face for the load operation is identical to the Poly
+                ;			ROM user interface used to load from cassette after
+                ;			power on or reset. "P" and "B" options function the
+                ;			same as each other because the serial data is already
+                ;			demodulated.
+                ;		      - The JUMP command is now the same as GOTO instead of
+                ;			jumping to Exec (0403h).
+                ;		      - Reformat output from the DUMP command so it does not
+                ;			wrap at the edge of the screen.
+                ;--------------------------------------------------------------------------
+                ;
+                ;	All commands immediately echo a full command name as soon as the 
+                ;	first command letter is typed (e.g., typing "M" immediately
+                ;	displays "MOVE"). This makes it easier to identify commands 
+                ;	without a list of commands present.
+                ;
+                ;	The command processor inserts the space you see between commands
+                ;	and parameters - you do not type them. Once the last character
+                ;	of command (or optional parameters) is entered, the command
+                ;	executes. You do not have to press RETURN.
+                ;
+                ;	The ESC key is pressed to abort input or commands.
+                ;
+                ;	SSSS = start address, or address in general
+                ;	FFFF = finish (end) address
+                ;	CCCC = count (number of bytes)
+                ;       DDDD = destination address
+                ;	DD = byte value
+                ;	PP = I/O port address
+                ;
+                ;  Command Summary:
+                ;
+                ;	B cold boot machine without jumping to this PROM
+                ;	C SSSS FFFF CCCC compare blocks
+                ;	D SSSS FFFF dump in hex and ASCII
+                ;	E SSSS FFFF DDDD exchange block
+                ;	F SSSS FFFF DD DD find two byte sequence
+                ;	G SSSS go to and execute
+                ;	H load Intel hex file
+                ;	I PP input from I/O port
+                ;	J SSSS go to and execute
+                ;	K SSSS FFFF DD fill with "K"onstant
+                ;	L load cassette tape image file through printer port at 2400 baud
+                ;	M SSSS FFFF DDDD move block
+                ;	N non destructive memory test (size RAM)
+                ;	O PP DD output to port
+                ;	P LLLL program memory
+                ;	Q SSSS FFFF compute checksum
+                ;	R non destructive memory test (size RAM)
+                ;	S SSSS FFFF DD search for single byte sequence
+                ;	T SSSS FFFF test memory
+                ;
+                ;-------------------------------------------------------------------------
+                ;
+                ; Memory location equates
+                
+ 0400           	org	0400h		;ROM location
+ 0FFE =         SPTR	equ	0FFEh		;preserve Poly ROM return address at FFFE-FF
+                				;this is Poly system stack on CPU board
+ 0FCA =         RCVFLAG	equ	SPTR-34h	;serial receive flag
+ 0FC9 =         RCVBYTE	equ	SPTR-35h	;serial receive data
+                
+                ; Poly PROM equates
+                
+ 0392 =         CLEAR	equ	0392h		;clear screen
+ 0214 =         TAPE	equ	0214h		;PROM cold boot past 2nd PROM test
+ 03A1 =         LCFLD	equ	03A1h		;input char, force upper case
+ 02CF =         NAMER	equ	02CFh		;get tape file name to load
+ 0C20 =         CONIN	equ	0C20h		;console input wormhole 0
+ 0C24 =         CONOUT	equ	0C24h		;console output wormhole 1
+ 0C16 =         SRA4	equ	0C16h		;serial port interrupt jump vector
+ 0C0C =         KBUFF	equ	0C0Ch		;keyboard buffer and flag (Poly-88)
+ 2D82 =         KBIP	equ	2D82h		;keyboard insert pointer (System-88)
+ 2D84 =         KBIG	equ	2D84h		;keyboard remove pointer (System-88)
+ 02AD =         SETUP	equ	02ADh		;setup 8251 from table	
+ 0064 =         IORET	equ	0064h		;exit from interrupt
+ 0054 =         USRTSR	equ	0054h		;original USART ISR in Poly-88
+                
+                ; Poly serial port equates
+                
+ 0000 =         SIODR	equ	00h		;8251 data register
+ 0001 =         SIOCR	equ	01h		;8251 control register
+ 0002 =         SIORDA	equ	02h		;8251 received data mask
+ 001B =         BRGVAL	equ	1Bh		;2400 baud on printer port
+                
+                ; Misc equates
+                
+ 000D =         CR	equ	13		;ASCII carriage return
+ 000A =         LF	equ	10		;ASCII line feed
+ 0018 =         CTRLX	equ	24		;ASCII control-x (clears current line)
+ 001B =         ESC	equ	27		;ASCII ESCAPE
+                
+                ;---------------------------------------------------------
+                ;  monit - monitor entry point
+                ;---------------------------------------------------------
+ 0400 31FE0F    monit	lxi	sp,SPTR
+                
+ 0403 CDAD02    	call	SETUP		;setup 8251 from following table 
+ 0406 1F        	db	01Fh		;device 1 (printer port), 9600 baud
+ 0407 AA        	db	0AAh		;fake sync character
+ 0408 40        	db	040h		;reset gets us to mode level
+ 0409 4E        	db	04Eh		;mode async, 8N1, 16x
+ 040A 00        	db	000h		;command: idle, also end of table
+                
+ 040B 32CA0F    	sta	rcvFlag		;zero means no data present
+ 040E FB        	ei			;allow console I/O
+ 040F CD9203    	call	CLEAR
+ 0412 CD9E07    	call	dspMsg		;display welcome banner
+ 0415 0D0D504F4C	db	CR,CR,'POLYMON 1.','2'+80h
+                
+                ; start - command processing loop
+                
+ 0422 31FE0F    start	lxi	sp,SPTR		;re-init stack pointer
+ 0425 212204    	lxi	h,start		;RET's go back to start
+ 0428 E5        	push	h
+                
+ 0429 CD6107    	call	crlf		;display '*' prompt after CR/LF
+ 042C 3E2A      	mvi	a,'*'
+ 042E CD4F07    	call	ptcn
+                
+ 0431 CDB507    	call	getCon		;read command from keyboard
+ 0434 E65F      	ani	05FH		;lower case to upper case
+ 0436 FE42      	cpi	'B'
+ 0438 D8        	rc			;too small
+ 0439 FE55      	cpi	'U'
+ 043B D0        	rnc			;too large
+                
+ 043C 21C304    	lxi	h,cmdTbl+100h-2*'B'	;'B' indexes to start of cmdtbl
+ 043F 87        	add	a		;2 bytes per entry
+ 0440 85        	add	l
+ 0441 6F        	mov	l,a
+                
+ 0442 5E        	mov	e,m		;e=lsb of jump address
+ 0443 23        	inx	h
+ 0444 56        	mov	d,m		;d=high byte of jump address
+ 0445 EB        	xchg
+ 0446 E9        	pchl			;away we go
+                
+                ; Command Table
+                
+ 0447 9104      cmdTbl	dw	doboot		;B jump to address zero
+ 0449 E105      	dw	compr		;C SSSS FFFF CCCC compare blocks
+ 044B 0405      	dw	disp		;D SSSS FFFF dump in hex
+ 044D A105      	dw	exchg		;E SSSS FFFF DDDD exchange block
+ 044F 0D06      	dw	srch2		;F SSSS FFFF DD DD two byte search
+ 0451 8504      	dw	exec		;G SSSS go to and execute
+ 0453 8806      	dw	hexLoad		;H P load Intel hex file from port
+ 0455 6E06      	dw	pinpt		;I PP input from I/O port
+ 0457 8504      	dw	exec		;J jump to Exec warm start entry
+ 0459 7B05      	dw	fill		;K SSSS FFFF DD fill RAM with "k"onstant
+ 045B 6D04      	dw	ldTape		;L load Byte tape format through printer port 2400 baud
+ 045D 9605      	dw	moveb		;M SSSS FFFF DDDD move block
+ 045F C805      	dw	ndmt		;N non destructive memory test (RAM size)
+ 0461 5106      	dw	poutp		;O PP DD output to port
+ 0463 4405      	dw	pgm		;P LLLL program memory
+ 0465 9304      	dw	chksum		;Q SSSS FFFF compute checksum
+ 0467 C805      	dw	ndmt		;R RAM top (same as N)
+ 0469 0106      	dw	srch1		;S SSSS FFFF DD search for single byte
+ 046B AC04      	dw	tmem		;T SSSS FFFF test memory
+                
+                ;--------------------------------------------------------------------------
+                ; ldTape (L) - load Byte format tape file through the printer serial
+                ;   port at 2400 baud.
+                ;--------------------------------------------------------------------------
+ 046D 215400    ldTape	lxi	h,USRTSR	;restore serial interrupt server
+ 0470 22160C    	shld	SRA4		;  to the Poly ROM
+ 0473 CD9203    	call	CLEAR		;clear screen (in Poly ROM)
+ 0476 CDA103    	call	LCFLD		;get a B or P (in Poly ROM)
+ 0479 4F        	mov	c,a		;save the char for later echo
+ 047A CDAD02    	call	setup		;setup the 8251 (in Poly ROM)
+ 047D 1B        	db	BRGVAL		;select printer board, 2400 baud
+ 047E AA        	db	0AAh		;dummy SINCH in case USART expects one
+ 047F 40        	db	040h		;gets us to MODE level
+ 0480 CE        	db	0CEh		;MODE: async, 8N1, 16x clock
+ 0481 00        	db	000h		;idle command
+ 0482 C3CF02    	jmp	NAMER		;get file name, load "tape" (in Poly ROM)
+                
+                ;--------------------------------------------------------------------------
+                ; exec (G) - execute the program at the address
+                ;--------------------------------------------------------------------------
+ 0485 CD9E07    exec	call	dspMsg
+ 0488 474F54CF  	db	'GOT','O'+80h
+                
+ 048C CD2707    	call	ahex		;read address from keyboard
+ 048F EB        	xchg
+ 0490 E9        	pchl
+                
+                ;--------------------------------------------------------------------------
+                ; doBoot (B) - cold boot machine as if this PROM wasn't present
+                ;--------------------------------------------------------------------------
+ 0491 E1        doBoot	pop	h		;get rid of local return address
+ 0492 C9        	ret			;return to Poly ROM
+                
+                ;--------------------------------------------------------------------------
+                ; chksum (Q) - compute checksum
+                ;--------------------------------------------------------------------------
+ 0493 CD9E07    chksum	call	dspMsg
+ 0496 435355CD  	db	'CSU','M'+80h
+                
+ 049A CD2407    	call	tahex
+ 049D 0600      	mvi	b,0		;start checksum = 0
+                
+ 049F 7E        csloop	mov	a,m		;get data from memory
+ 04A0 80        	add	b		;add to checksum
+ 04A1 47        	mov	b,a
+ 04A2 CDEF07    	call	bmp
+ 04A5 C29F04    	jnz	csloop		;repeat loop
+                
+ 04A8 78        	mov	a,b		;a=checksum
+ 04A9 C37207    	jmp	pt2		;print checksum and exit
+                
+                ;--------------------------------------------------------------------------
+                ; tmem (T) - memory test routine
+                ;--------------------------------------------------------------------------
+ 04AC CD9E07    tmem	call	dspMsg
+ 04AF 544553D4  	db	'TES','T'+80h
+                
+ 04B3 CD2407    	call	tahex		;read addresses
+ 04B6 015A5A    	lxi	b,05A5Ah	;init b,c
+                
+ 04B9 3E2E      cycl	mvi	a,'.'		;display '.' before each cycle
+ 04BB CD4F07    	call	ptcn
+ 04BE CDF504    	call	rndm
+ 04C1 C5        	push	b		;keep all registers
+ 04C2 E5        	push	h
+ 04C3 D5        	push	d
+                
+ 04C4 7C        tlop	mov	a,h		;on stack page?
+ 04C5 FE0E      	cpi	(SPTR shr 8)-1	;compare to msb of stack
+ 04C7 CACE04    	jz	skipWr		;in stack, skip write
+ 04CA CDF504    	call	rndm
+ 04CD 70        	mov	m,b		;write in memory
+ 04CE CDEF07    skipWr	call	bmp
+ 04D1 C2C404    	jnz	tlop		;repeat loop
+                
+ 04D4 D1        	pop	d		
+ 04D5 E1        	pop	h		;restore original
+ 04D6 C1        	pop	b		;values
+ 04D7 E5        	push	h
+ 04D8 D5        	push	d
+                
+ 04D9 7C        rlop	mov	a,h		;on stack page?
+ 04DA FE0E      	cpi	(SPTR shr 8)-1	;compare to msb of stack
+ 04DC CAE704    	jz	skipRd		;in stack, skip the read
+ 04DF CDF504    	call	rndm		;generate new sequence
+ 04E2 7E        	mov	a,m		;read memory
+ 04E3 B8        	cmp	b		;compare memory
+ 04E4 C46607    	cnz	err		;call error routine
+ 04E7 CDEF07    skipRd	call	bmp
+ 04EA C2D904    	jnz	rlop
+                
+ 04ED D1        	pop	d
+ 04EE E1        	pop	h
+ 04EF CDBB07    	call	pause
+ 04F2 C3B904    	jmp	cycl
+                
+                ; rndm - this routine generates random numbers
+                
+ 04F5 78        rndm	mov	a,b		;look at b
+ 04F6 E6B4      	ani	0B4h		;mask bits
+ 04F8 A7        	ana	a		;clear carry
+ 04F9 EAFD04    	jpe	peve		;jump if even
+ 04FC 37        	stc
+ 04FD 79        peve	mov	a,c		;look at c
+ 04FE 17        	ral			;rotate carry in
+ 04FF 4F        	mov	c,a		;restore c
+ 0500 78        	mov	a,b		;look at b
+ 0501 17        	ral			;rotate carry in
+ 0502 47        	mov	b,a		;restore b
+ 0503 C9        	ret			;return with new b,c
+                
+                ;--------------------------------------------------------------------------
+                ; disp (D) - display memory contents
+                ;--------------------------------------------------------------------------
+ 0504 CD9E07    disp	call	dspMsg
+ 0507 44554DD0  	db	'DUM','P'+80h
+                
+ 050B CD2407    	call	tahex		;read addresses
+                
+ 050E E5        dmpLine	push	h		;save address at start of line
+ 050F 0E10      	mvi	c,16		;16 locations per line
+ 0511 CD7A07    	call	ptad		;print current address
+                
+                ; dump line in hex
+                
+ 0514 7E        dmpHex	mov	a,m		;a=byte to display
+ 0515 CD7207    	call	pt2		;display it
+ 0518 79        	mov	a,c		;put a space every two bytes
+ 0519 0F        	rrc
+ 051A DC4D07    	cc	spce
+ 051D 23        	inx	h	
+ 051E 0D        	dcr	c		;decrement line byte count
+ 051F C21405    	jnz	dmpHex		;loop until 16 bytes done
+                
+                ; dump line in ASCII
+                
+ 0522 E1        	pop	h		;hl->start of line
+ 0523 0E10      	mvi	c,16		;16 locations per line
+                
+ 0525 7E        dmpAsc	mov	a,m		;a=byte to display
+ 0526 FE7F      	cpi	7Fh		;test if >= 7Fh
+ 0528 D23005    	jnc	dspDot		;non printable, show '.'
+                
+ 052B FE20      	cpi	' '		;displayable character?
+ 052D D23205    	jnc	dspAsc		;yes, go display it
+                
+ 0530 3E2E      dspDot	mvi	a,'.'		;display '.' instead
+                
+ 0532 CD4F07    dspAsc	call	ptcn		;display the character
+ 0535 CDEF07    	call	bmp		;increment hl, possibly de
+ 0538 0D        	dcr	c		;decrement line byte count
+ 0539 C22505    	jnz	dmpAsc		;loop until 16 bytes done
+                
+ 053C CDEF07    	call	bmp		;done?
+ 053F C8        	rz			;yes
+ 0540 2B        	dcx	h		;undo extra bump of hl
+ 0541 C30E05    	jmp	dmpLine		;do another line	
+                
+                ;--------------------------------------------------------------------------
+                ; pgm (P) - program memory
+                ;--------------------------------------------------------------------------
+ 0544 CD9E07    pgm	call	dspMsg
+ 0547 5047CD    	db	'PG','M'+80h
+                
+ 054A CD2707    	call	ahex		;read address
+ 054D EB        	xchg
+ 054E CD6107    	call	crlf
+                		
+ 0551 7E        pglp	mov	a,m		;read memory
+ 0552 CD7207    	call	pt2		;print 2 digits
+ 0555 3E2D      	mvi	a,'-'		;load dash
+ 0557 CD4F07    	call	ptcn		;print dash
+                
+ 055A CDAC07    crig	call	rdcn		;get user input
+ 055D FE20      	cpi	' '		;space
+ 055F CA7705    	jz	con2		;skip if space
+ 0562 FE0D      	cpi	CR		;skip if CR
+ 0564 C26D05    	jnz	con1
+ 0567 CD6107    	call	crlf		;print CR,LF
+ 056A C35A05    	jmp	crig		;back for more
+                
+ 056D EB        con1	xchg			;HL->DE
+ 056E 210000    	lxi	h,0		;get 16 bit zero
+ 0571 0E02      	mvi	c,2		;count 2 digits
+ 0573 CD2F07    	call	ahexNr		;convert to hex (no read)
+ 0576 73        	mov	m,e
+ 0577 23        con2	inx	h
+ 0578 C35105    	jmp	pglp
+                
+                ;--------------------------------------------------------------------------
+                ; fill (K) - fill memory with a constant
+                ;--------------------------------------------------------------------------
+ 057B CD9E07    fill	call	dspMsg
+ 057E 46494CCC  	db	'FIL','L'+80h
+                
+ 0582 CD2407    	call	tahex		;read addresses
+ 0585 E5        	push	h		;start addr on stack
+ 0586 0E02      	mvi	c,2		;reading 2 digits
+ 0588 CD2907    	call	ahe0		;input fill byte
+ 058B EB        	xchg			;byte to write from e to l
+ 058C E3        	xthl			;hl=start addr, stack=fill byte
+ 058D C1        	pop	b		;c=fill byte from stack
+                		
+ 058E 71        zloop	mov	m,c		;write into memory
+ 058F CDEF07    	call	bmp		;compare address, increment h
+ 0592 C8        	rz
+ 0593 C38E05    	jmp	zloop
+                
+                ;--------------------------------------------------------------------------
+                ; moveb (M) - move a block of memory
+                ; exchg (E) - exhange block of memory
+                ;--------------------------------------------------------------------------
+ 0596 CD9E07    moveb	call	dspMsg
+ 0599 4D4F56C5  	db	'MOV','E'+80h
+ 059D AF        	xra	a		;a=0 means "move" command
+ 059E C3A805    	jmp	doMove
+                
+ 05A1 CD9E07    exchg	call	dspMsg
+ 05A4 455843C8  	db	'EXC','H'+80h
+                				;a returned <> 0 means "exchange" command
+                		
+ 05A8 47        doMove	mov	b,a		;save move/exchange flag in b
+ 05A9 CD2407    	call	tahex		;read addresses
+ 05AC E5        	push	h
+ 05AD CD2707    	call	ahex
+ 05B0 EB        	xchg
+ 05B1 E3        	xthl			;HL->start, DE->end, stack has dest
+                
+ 05B2 4E        mloop	mov	c,m		;c=byte from source
+ 05B3 E3        	xthl			;hl->destination
+                
+ 05B4 78        	mov	a,b		;move or exchange?
+ 05B5 B7        	ora	a
+ 05B6 CABD05    	jz	nexch		;0 means move only
+                
+ 05B9 7E        	mov	a,m		;a=from destination
+ 05BA E3        	xthl			;hl->source
+ 05BB 77        	mov	m,a		;move destination to source
+ 05BC E3        	xthl			;hl->destination
+                
+ 05BD 71        nexch	mov	m,c		;move source to destination
+ 05BE 23        	inx	h		;increment destination
+ 05BF E3        	xthl			;hl->source
+ 05C0 CDEF07    	call	bmp		;increment source and compare to end
+ 05C3 C2B205    	jnz	mloop
+                
+ 05C6 E1        	pop	h		;remove temp pointer from stack
+ 05C7 C9        	ret			;and exit
+                
+                ;--------------------------------------------------------------------------
+                ; ndmt (N or R) - non destructive memory test (size RAM)
+                ;--------------------------------------------------------------------------
+ 05C8 CD9E07    ndmt	call	dspMsg
+ 05CB 52414D544F	db	'RAMTO','P'+80h
+                
+ 05D1 21FF0B    	lxi	h,0BFFh		;RAM starts at C00h
+                
+ 05D4 23        ndlop	inx	h
+ 05D5 7E        	mov	a,m		;read from address in hl
+ 05D6 47        	mov	b,a		;save original value in b
+ 05D7 2F        	cma			;form and write inverted value
+ 05D8 77        	mov	m,a
+ 05D9 BE        	cmp	m		;read and compare
+ 05DA 70        	mov	m,b		;restore original value
+ 05DB CAD405    	jz	ndlop		;keep going if still RAM
+                
+ 05DE C36607    	jmp	err		;display end of RAM
+                
+                ;--------------------------------------------------------------------------
+                ; compr (C) - compare two blocks of memory
+                ;--------------------------------------------------------------------------
+ 05E1 CD9E07    compr	call	dspMsg
+ 05E4 434F4DD0  	db	'COM','P'+80h
+                
+ 05E8 CD2407    	call	tahex		;read addresses
+ 05EB E5        	push	h		;source start on stack
+ 05EC CD2707    	call	ahex
+ 05EF EB        	xchg			;de=source end, hl=compare start
+                
+ 05F0 7E        vmlop	mov	a,m		;a=compare byte
+ 05F1 23        	inx	h
+ 05F2 E3        	xthl			;hl->source byte
+ 05F3 BE        	cmp	m		;same?
+ 05F4 46        	mov	b,m		;b=source byte
+ 05F5 C46607    	cnz	err		;display the error
+ 05F8 CDEF07    	call	bmp		;increment pointers
+ 05FB E3        	xthl			;hl->compare byte
+ 05FC C2F005    	jnz	vmlop
+                
+ 05FF E1        	pop	h		;remove temp pointer from stack
+ 0600 C9        	ret			;and exit
+                
+                ;--------------------------------------------------------------------------
+                ; srch1 (S) - search for one byte
+                ; srch2 (F) - search for two bytes
+                ;--------------------------------------------------------------------------
+ 0601 CD9E07    srch1	call	dspMsg
+ 0604 46494E44B1	db	'FIND','1'+80h
+ 0609 AF        	xra	a		;zero flag means one byte search
+ 060A C31506    	jmp	doSrch
+                
+ 060D CD9E07    srch2	call	dspMsg
+ 0610 46494E44B2	db	'FIND','2'+80h
+                				;a returned <> 0 means two byte search
+                
+ 0615 F5        doSrch	push	psw		;save 1/2 byte flag on stack
+ 0616 CD2407    	call	tahex
+                
+ 0619 E5        	push	h		;save h, getting 1st byte to find
+ 061A 0E02      	mvi	c,2		;reading 2 hex digits
+ 061C CD2907    	call	ahe0		;
+ 061F EB        	xchg			;h=code, d=f
+ 0620 45        	mov	b,l		;put code in b
+ 0621 E1        	pop	h		;restore h
+                
+ 0622 F1        	pop	psw		;a=one/two byte flag
+ 0623 B7        	ora	a		;zero true if one byte search
+ 0624 F5        	push	psw
+ 0625 CA3106    	jz	cont
+                
+ 0628 E5        	push	h		;save h, getting 2nd byte to find
+ 0629 0E02      	mvi	c,2
+ 062B CD2907    	call	ahe0
+ 062E EB        	xchg
+ 062F 4D        	mov	c,l
+ 0630 E1        	pop	h
+                
+ 0631 7E        cont	mov	a,m		;read memory
+ 0632 B8        	cmp	b		;compare to code
+ 0633 C24906    	jnz	skp		;skip if no compare
+                
+ 0636 F1        	pop	psw		;a=one/two byte flag
+ 0637 B7        	ora	a		;zero true if one byte serach
+ 0638 F5        	push	psw
+ 0639 CA4306    	jz	obcp
+                
+ 063C 23        	inx	h		;two byte search
+ 063D 7E        	mov	a,m
+ 063E 2B        	dcx	h
+ 063F B9        	cmp	c
+ 0640 C24906    	jnz	skp
+                
+ 0643 23        obcp	inx	h
+ 0644 7E        	mov	a,m		;read next byte
+ 0645 2B        	dcx	h		;decr address
+ 0646 CD6607    	call	err		;print data found
+                
+ 0649 CDEF07    skp	call	bmp		;check if done
+ 064C C23106    	jnz	cont		;back for more
+ 064F F1        	pop	psw		;remove flag saved on stack
+ 0650 C9        	ret
+                
+                ;--------------------------------------------------------------------------
+                ; poutp (O) - output data to a port
+                ;--------------------------------------------------------------------------
+ 0651 CD9E07    poutp	call	dspMsg
+ 0654 4F55D4    	db	'OU','T'+80h
+                
+ 0657 0E02      	mvi	c,2
+ 0659 CD2907    	call	ahe0		;port number in e
+                
+ 065C 0E02      	mvi	c,2
+ 065E CD2907    	call	ahe0		;port to l, data in e
+                
+ 0661 55        	mov	d,l		;d=port
+ 0662 21CE0F    	lxi	h,SPTR-30h	;form OUT nn, RET in memory at h
+ 0665 36C9      	mvi	m,RET		;RET opcode
+ 0667 2B        	dcx	h
+ 0668 72        	mov	m,d		;output port for OUT instruction
+ 0669 2B        	dcx	h
+ 066A 36D3      	mvi	m,OUT		;OUT opcode
+ 066C 7B        	mov	a,e
+ 066D E9        	pchl			;call OUT, RET
+                
+                ;--------------------------------------------------------------------------
+                ; pinpt (I) - input data from a port
+                ;--------------------------------------------------------------------------
+ 066E CD9E07    pinpt	call	dspMsg
+ 0671 49CE      	db	'I','N'+80h
+                
+ 0673 0E02      	mvi	c,2
+ 0675 CD2907    	call	ahe0		;port number to e
+                
+ 0678 21CE0F    	lxi	h,SPTR-30H	;form IN nn, RET in memory at h
+ 067B 36C9      	mvi	m,RET		;RET opcode
+ 067D 2B        	dcx	h
+ 067E 73        	mov	m,e		;input port of IN instruction
+ 067F 2B        	dcx	h
+ 0680 36DB      	mvi	m,IN		;IN opcode
+ 0682 CDCC0F    	call	SPTR-32H
+ 0685 C37207    	jmp	pt2
+                
+                ;---------------------------------------------------------------------
+                ; hexLoad (H) - load intel hex through serial port
+                ;---------------------------------------------------------------------
+ 0688 211207    hexload	lxi	h,serIsr	;HL->serial input ISR
+ 068B 22160C    	shld	SRA4		;ensure SRA4 points to our ISR
+                
+ 068E 3E26      	mvi	a,26h		;A=enable receive on the UART
+ 0690 D301      	out	SIOCR
+                
+ 0692 CD9E07    	call	dspMsg
+ 0695 4845584C4F	db	'HEXLOA','D'+80h
+                
+                ; rcvLine - receive a hex file line
+                
+ 069C 0E00      rcvLine	mvi	c,0		;clear echo character flag
+                
+ 069E CDF506    wtMark	call	getChar		;read next character
+ 06A1 D63A      	sui	':'		;record marker?
+ 06A3 C29E06    	jnz	wtMark		;no, keep looking
+                
+                ; Have start of new record. Save the byte count and load address.
+                ;   The load address is echoed to the screen so the user can
+                ;   see the file load progress.
+                
+ 06A6 57        	mov	d,a		;init checksum in D to zero
+                
+ 06A7 CDD706    	call	inByte		;input two hex digits (byte count)
+ 06AA 7B        	mov	a,e		;test for zero byte count
+ 06AB B7        	ora	a
+ 06AC C8        	rz			;count of 0 means end
+                
+ 06AD 43        	mov	b,e		;B = byte count on line
+                
+ 06AE 3E18      	mvi	a,CTRLX		;clear current line on display
+ 06B0 CD240C    	call	CONOUT
+                	
+ 06B3 0C        	inr	c		;set echo flag for address bytes
+ 06B4 CDD706    	call	inByte		;get MSB of address
+ 06B7 63        	mov	h,e		;H = address MSB
+ 06B8 CDD706    	call	inByte		;get LSB of address
+ 06BB 6B        	mov	l,e		;L = address LSB
+ 06BC 0D        	dcr	c		;clear echo flag
+                
+ 06BD CDD706    	call	inByte		;ignore/discard record type
+                
+                ; Receive the data bytes of the record and move to memory
+                
+ 06C0 CDD706    data	call	inByte		;read a data byte (2 hex digits)
+ 06C3 73        	mov	m,e		;store in memory
+ 06C4 23        	inx	h
+ 06C5 05        	dcr	b
+ 06C6 C2C006    	jnz	data
+                
+                ; Validate checksum
+                
+ 06C9 CDD706    	call	inByte		;read and add checksum
+ 06CC CA9C06    	jz	rcvLine		;checksum good, receive next line
+                
+ 06CF CD9E07    	call	dspMsg		;display error message
+ 06D2 204552D2  	db	' ER','R'+80h
+ 06D6 C9        	ret			;done
+                
+                ;-----------------------------------------------------------
+                ; inByte - read two ascii hex bytes and return binary
+                ;    value in e. 
+                ;-----------------------------------------------------------
+ 06D7 CDF506    inByte	call	getChar		;get a character
+ 06DA CDED06    	call	asc2Bin		;ascii hex digit to binary
+ 06DD 87        	add	a		;put in msn, zero lsn
+ 06DE 87        	add	a
+ 06DF 87        	add	a
+ 06E0 87        	add	a
+ 06E1 5F        	mov	e,a		;save byte with MSN in E
+                
+                ; 2nd byte (LSN)
+                
+ 06E2 CDF506    	call	getChar		;get a character
+ 06E5 CDED06    	call	asc2Bin		;ascii hex digit to binary
+ 06E8 83        	add	e		;combine msn and lsn
+ 06E9 5F        	mov	e,a		;save in e
+ 06EA 82        	add	d		;add character to checksum
+ 06EB 57        	mov	d,a
+ 06EC C9        	ret		
+                
+                ;-------------------------------------------------------------
+                ; asc2Bin - ASCII hex digit to binary conversion. Digit
+                ;    passed in a, returned in a. Errors ignored as checksum
+                ;    will eventually kick this out.
+                ;-------------------------------------------------------------
+ 06ED D630      asc2Bin	sui	'0'		;'0' to 0
+ 06EF FE0A      	cpi	10		;0-9 ?
+ 06F1 D8        	rc
+                
+ 06F2 D607      	sui	7		;'A-F' to A-F
+ 06F4 C9        	ret
+                
+                ;-------------------------------------------------------------
+                ; getChar - Read a character from the serial port.
+                ;    The character is also echoed to the console port
+                ;    if the echo flag (c) is set (non-zero)
+                ;-------------------------------------------------------------
+ 06F5 CDCA07    getChar	call	cntlc		;look for ctrl-c on console
+                
+ 06F8 3ACA0F    	lda	RCVFLAG		;serial data available ?
+ 06FB B7        	ora	a
+ 06FC CAF506    	jz	getChar		;no, keep waiting
+                
+ 06FF AF        	xra	a		;set flag to zero (data taken)
+ 0700 32CA0F    	sta	RCVFLAG
+                
+ 0703 79        	mov	a,c		;echo flag (c) set?
+ 0704 B7        	ora	a
+ 0705 CA0E07    	jz	noEcho		;no echo
+                
+ 0708 3AC90F    	lda	RCVBYTE		;A=byte received
+ 070B C34F07    	jmp	ptcn		;display character and exit
+                
+ 070E 3AC90F    noEcho	lda	RCVBYTE		;A=byte received
+ 0711 C9        	ret
+                
+                ;--------------------------------------------------------------------------
+                ; serIsr - Serial port interrupt service routine
+                ;--------------------------------------------------------------------------
+ 0712 DB01      serIsr	in	SIOCR		;A=serial status register
+ 0714 E602      	ani	SIORDA		;verify data is present
+ 0716 CA6400    	jz	IORET		;nothing there, exit (in Poly monitor)
+                
+ 0719 32CA0F    	sta	rcvFlag
+ 071C DB00      	in	SIODR		;A=byte received (no status check is done)
+ 071E 32C90F    	sta	rcvByte
+                
+ 0721 C36400    	jmp	IORET		;exit interrupt (in Poly monitor)
+                
+                
+                ;********************************************************************
+                ;
+                ;  Type conversion, input, output subroutines
+                ;
+                ;********************************************************************
+                
+                ;------------------------------------------------------------
+                ; tahex - read two 16 bit addresses. 1st returned in HL, 2nd in DE
+                ;------------------------------------------------------------
+ 0724 CD2707    tahex	call	ahex		;get first address param
+                				;fall into ahex to get 2nd param
+                
+                ;------------------------------------------------------------
+                ; ahex - read up to 4 hex digits to binary, return in de
+                ;------------------------------------------------------------
+ 0727 0E04      ahex	mvi	c,4		;count of 4 digits
+ 0729 210000    ahe0	lxi	h,0		;16 bit zero
+ 072C CDAC07    ahe1	call	rdcn		;read a byte
+ 072F FE30      ahexNr	cpi	'0'
+ 0731 DA2204    	jc	start		;below '0', abort
+ 0734 FE3A      	cpi	':'
+ 0736 D45407    	cnc	alph
+ 0739 29        	dad	h
+ 073A 29        	dad	h
+ 073B 29        	dad	h
+ 073C 29        	dad	h
+ 073D D630      	sui	'0'		;ascii bias
+ 073F FE0A      	cpi	10		;digit 0-10
+ 0741 DA4607    	jc	alf
+ 0744 D607      	sui	7		;alpha bias
+ 0746 85        alf	add	l
+ 0747 6F        	mov	l,a
+ 0748 0D        	dcr	c
+ 0749 C22C07    	jnz	ahe1		;keep reading
+ 074C EB        	xchg			;result in de
+                				;fall through to print a space
+                ;------------------------------------------------------------
+                ; spce - print a space
+                ; ptcn - print character passed in a
+                ;------------------------------------------------------------
+ 074D 3E20      spce	mvi	a,' '		;print a space
+                
+ 074F E67F      ptcn	ani	07Fh		;clear msb
+ 0751 C3240C    	jmp	CONOUT		;jump through console out wormhole
+                
+                ;------------------------------------------------------------
+                ; alph - verify valid hex digit, abort to command loop if not
+                ;------------------------------------------------------------
+ 0754 FE41      alph	cpi	'A'
+ 0756 DA2204    	jc	start
+ 0759 E65F      	ani	05Fh
+ 075B FE47      	cpi	'G'
+ 075D D22204    	jnc	start
+ 0760 C9        	ret
+                
+                ;------------------------------------------------------------
+                ; crlf - print CR/LF (Poly does LF with CR)
+                ;------------------------------------------------------------
+ 0761 3E0D      crlf	mvi	a,CR
+ 0763 C34F07    	jmp	ptcn
+                
+                ;------------------------------------------------------------
+                ; err - display the address in hl followed by the value
+                ;    in b, then the value in a.
+                ;------------------------------------------------------------
+ 0766 F5        err	push	psw		;save A
+ 0767 CD7A07    	call	ptad		;print address
+ 076A 78        	mov	a,b		;print B
+ 076B CD7207    	call	pt2
+ 076E CD4D07    	call	spce
+ 0771 F1        	pop	psw		;print A
+ 0772 F5        pt2	push	psw
+ 0773 CD8C07    	call	binh
+ 0776 F1        	pop	psw
+ 0777 C39007    	jmp	binl
+                
+                ;------------------------------------------------------------
+                ; ptad - display the address in h
+                ;------------------------------------------------------------
+ 077A CD6107    ptad	call	crlf		;print cr,lf
+ 077D CDBB07    	call	pause
+ 0780 7C        	mov	a,h		;print
+ 0781 CD7207    	call	pt2		;ascii
+ 0784 7D        	mov	a,l		;codes
+ 0785 CD7207    	call	pt2		;for
+ 0788 CD4D07    	call	spce		;address
+ 078B C9        	ret
+                
+                ;------------------------------------------------------------
+                ; binh - print MSN of byte passed in A
+                ; binl - print LSN of byte passed in A
+                ;------------------------------------------------------------
+ 078C 1F        binh	rar
+ 078D 1F        	rar
+ 078E 1F        	rar
+ 078F 1F        	rar
+ 0790 E60F      binl	ani	0Fh		;low 4 bits
+ 0792 C630      	adi	'0'		;ascii bias
+ 0794 FE3A      	cpi	03Ah		;digit 0-9
+ 0796 DA4F07    	jc	ptcn
+ 0799 C607      	adi	7		;digit A-F
+ 079B C34F07    	jmp	ptcn
+                
+                ;------------------------------------------------------------
+                ; dspMsg - display in-line message. String terminated by byte
+                ;      with msbit set.
+                ;------------------------------------------------------------
+ 079E E1        dspMsg	pop	h		;hl->string to display
+                
+ 079F 7E        dspLoop	mov	a,m		;a=next character to display
+ 07A0 CD4F07    	call	ptcn		;display character
+ 07A3 B6        	ora	m		;MSB set? (last byte)
+ 07A4 23        	inx	h		;point to next character
+ 07A5 F29F07    	jp	dspLoop		;no, keep looping
+                
+ 07A8 CD4D07    	call	spce		;display a trailing space
+ 07AB E9        	pchl			;return past the string
+                
+                ;------------------------------------------------------------
+                ; rdcn - read from console to A with echo to screen
+                ; getCon - read from console to A without echo
+                ;------------------------------------------------------------
+ 07AC CDB507    rdcn	call	getCon		;get character from console
+ 07AF FE1B      	cpi	ESC		;ESC confuses smart terminals
+ 07B1 C8        	rz			;    so don't echo escape
+ 07B2 C34F07    	jmp	ptcn		;echo onto printer
+                
+ 07B5 CD200C    getCon	call	CONIN		;call console input  wormhole
+ 07B8 E67F      	ani	07Fh		;strip off msb
+ 07BA C9        	ret
+                
+                ;------------------------------------------------------------
+                ; pause - pause/resume with spacebar. Also look for a ctrl-c
+                ;    or ESC to abort.
+                ;------------------------------------------------------------
+ 07BB CDCA07    pause	call	cntlc		;look for abort or other character
+ 07BE FE20      	cpi	' '
+ 07C0 C0        	rnz			;return if not space or abort
+                
+ 07C1 CDCA07    ploop	call	cntlc		;loop here until space or abort pressed
+ 07C4 FE20      	cpi	' '
+ 07C6 C2C107    	jnz	ploop
+ 07C9 C9        	ret
+                
+                ;------------------------------------------------------------
+                ; cntlc - see if a character has been typed. If not, return
+                ;   zero true. If ctrl-c or ESC typed, abort and return to 
+                ;   the command loop. Otherwise, return the character typed.
+                ;------------------------------------------------------------
+ 07CA 3A220C    cntlc	lda	CONIN+2		;msb of keyboard input routine
+ 07CD B7        	ora	a		;if zero, running without disk PROMs
+ 07CE C2DA07    	jnz	kbdQue		;using keyboard queue & pointers
+                
+ 07D1 3A0C0C    kBuffIn	lda	KBUFF		;is a character queued?
+ 07D4 B7        	ora	a
+ 07D5 CAE607    	jz	haveChr		;yes
+                	
+ 07D8 AF        	xra	a		;return zero = nothing typed
+ 07D9 C9        	ret
+                
+ 07DA E5        kbdQue	push	h		;preserve HL
+                
+ 07DB F3        	di			;protect next two instructions
+ 07DC 2A822D    	lhld	KBIP		;HL=keyboard insert pointer
+ 07DF 3A842D    	lda	KBIG		;A=lsb of keyboard remove pointer
+ 07E2 FB        	ei
+                
+ 07E3 95        	sub	l		;pointers different?
+ 07E4 E1        	pop	h		;restore HL
+ 07E5 C8        	rz			;nothing there, return zero
+                				;else, fall into have character
+                
+ 07E6 CDB507    haveChr	call	getCon		;get the typed character
+ 07E9 FE1B      	cpi	ESC		;or ESC (4.x style)
+ 07EB CA2204    	jz	start
+ 07EE C9        	ret
+                
+                ;------------------------------------------------------------
+                ; bmp - compare address and increment h. Return zero true
+                ;   if hl=de. Once hl=de, then de is incremented each time
+                ;   so the comparison remains true for subsequent calls.
+                ;------------------------------------------------------------
+ 07EF 7B        bmp	mov	a,e		;compare lsb's of hl,de
+ 07F0 95        	sub	l
+ 07F1 C2F607    	jnz	goon		;not equal
+                
+ 07F4 7A        	mov	a,d		;compare msb's of hl,de
+ 07F5 9C        	sbb	h		;gives zero true if equal
+                
+ 07F6 23        goon	inx	h		;increment hl
+ 07F7 C0        	rnz			;exit if hl <> de yet
+                
+ 07F8 13        	inx	d		;increase de as well so it will
+ 07F9 C9        	ret			;    still be equal next time
+                
+ 07FA           	end
