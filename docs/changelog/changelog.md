@@ -10,6 +10,14 @@ register, the bit or the command that was wrong.
 
 ---
 
+## Unreleased
+
+**New board: the PolyMorphic Systems Video Terminal Interface, `polyvti`.** It is the screen and the
+keyboard port of the POLY 88 and the System 88, and it also works in an Altair. It shows 16 lines of
+64 characters from 1K of memory, with block graphics of 128 by 48. The `base` property moves the
+screen, and the keyboard ports move with it. `BOARDS ADD polyvti vti0` adds it to a machine that has 1K
+of memory free. The *User Manual* has a machine file to try.
+
 ## 1.4.1
 
 **1.4.1 gives the `default` machine 64K of RAM, mounts a floppy image whose name ends in `.img`,

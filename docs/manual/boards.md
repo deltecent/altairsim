@@ -237,6 +237,7 @@ The boards are in groups, in the same order as the sections below.
 | `dazzler2` | Cromemco Dazzler II: the Dazzler with its picture in RAM on the board. Needs a display |
 | `vdb8024` | SD Systems VDB-8024: an 80×24 video terminal on one board. Needs a display |
 | `vgfwii` | Vector Graphic Flashwriter II: memory-mapped 80×24 video with the keyboard port. Needs a display |
+| `polyvti` | PolyMorphic Video Terminal Interface: memory-mapped 64×16 video with block graphics and the keyboard port. Needs a display |
 | `cadzilla` | CADzilla: an HD63484 ACRTC graphics board with a Bt453 color table. Needs a display |
 | `sol` | Processor Technology Sol-PC: the onboard I/O of the Sol-20, on one board |
 
@@ -2643,8 +2644,8 @@ with the machine where it was. `RUN` continues in the same window. `QUIT` leaves
 
 ### The window size: the `width` property
 
-Every video board (the VDM-1, the Dazzler, the VDB-8024 and the Flashwriter II) has a **`width`** property. It sets
-the width of the window in pixels. `auto`, the default, makes the window about **half as wide as
+Every video board, such as the VDM-1, the Dazzler or the PolyMorphic VTI, has a **`width`**
+property. It sets the width of the window in pixels. `auto`, the default, makes the window about **half as wide as
 the screen**. A number such as `width = 1024` asks for that many pixels. **The height follows
 from the shape of the board's picture.** With the default look, the program draws each pixel of
 the board as a whole number of screen pixels, so that the picture stays sharp. A thin dark
@@ -2984,6 +2985,81 @@ returns to the prompt. See `vgdmdc` for how to boot a disk.
 
 Without SDL3 the machine runs the same and shows no window. The command `DUMP F000-F77F` shows
 the screen as bytes.
+
+### `polyvti`: PolyMorphic Systems Video Terminal Interface
+
+A **64-column by 16-line screen with block graphics, and the keyboard port, on one board.** It is
+the screen of the PolyMorphic POLY 88 and System 88, and it also works in an Altair. The screen is
+**1K of the machine's own memory**, at `F800` by default. A program puts a character on the screen
+when it stores a byte, as on the VDM-1. The first byte is the top left corner, and each line is 64
+bytes.
+
+**Bit 7 of a byte selects a character or graphics.** With bit 7 set, the other bits choose one of
+128 characters. ASCII `A` is `41`, so a program stores `C1`. With bit 7 clear, the byte is six
+blocks, two across and three down, and **a 0 bit is a bright block**. For example, `3F` is a blank
+cell and `00` is a full bright one. The whole screen is 128 by 48 blocks. The board has no cursor,
+so a program writes `FF`, a solid block, for one.
+
+**The keyboard ports follow the address of the screen.** The high byte of `base` is the data port,
+and the next port is the status. They are `F8` and `F9` for a screen at `F800`, or `88` and `89`
+for a screen at `8800`. Bit 0 of the status is **0** when a key waits, and the other bits read 1. A
+read of the data port gives the key and clears the flag. Both ports are read only.
+
+The `keyboard` unit takes the keys. Connect it to `console` and the keys of the video window
+reach the guest. These properties set the rest:
+
+| Property | What it does |
+|---|---|
+| `base` | Moves the screen to any 1K block, and the keyboard ports with it. PolyMorphic used `F800` in the POLY 88, `1800` in the System 88 and `8800` in other machines |
+| `interrupt` | The line that a waiting key pulls until the program reads the data port. The default is `vi2`, as the board was shipped. Use `int` for a program that expects `RST 7`, and `none` for a program that polls |
+| `columns` | `32` makes the second half of each line dark. A line is still 64 bytes |
+| `fill` | The screen RAM at power-on. Real RAM is not zeroed, so the default is `random` |
+
+The board needs a free 1K of memory. The `default` machine has RAM at every address, so this
+machine file has its own memory board, with RAM from `0000` to `F7FF`. Its small program waits for a
+key, sets bit 7 and puts the character on the screen. Save the file as `polyvti.toml`:
+
+```toml
+[machine]
+name    = "polyvti"
+startup = [
+  "FILL F800-FBFF 3F",
+  "DEPOSIT 0 21 00 F8 DB F9 0F DA 03 00 DB F8 F6 80 77 23 C3 03 00",
+  "RUN 0",
+]
+
+[display]
+focus    = true
+keyboard = "console"
+
+[[board]]
+type = "8080"
+id   = "cpu0"
+
+[[board]]
+type = "polyvti"
+id   = "vti0"
+
+  [board.unit.keyboard]
+  connect = "console"
+
+[[board]]
+type = "memory"
+id   = "mem0"
+fill = "random"
+
+  [[board.region]]
+  type = "ram"
+  at   = 0000
+  size = "62K"
+```
+
+Start it with `altairsim polyvti.toml`. The first startup command clears the screen, the second
+stores the program, and the third runs it. Type in the video window, and the characters appear from
+the top left corner. To go back to the monitor, close the window.
+
+Without SDL3 the machine runs the same and shows no window. The command `DUMP F800-FBFF` shows the
+screen as bytes.
 
 ### `sol`: Processor Technology Sol-PC
 

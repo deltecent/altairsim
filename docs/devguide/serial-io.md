@@ -78,7 +78,7 @@ At full speed with the CPU board's `idle` on, the run loop naps when the guest i
 the board, and that is not the guest waiting on the other port. Each chip counts in its status
 read: `Mc6850`, `Intel8251`, `Sig2651` and `Tms5501` in `readStatus()`, `BitSerialLine::rx()`
 for an idle wire, and `Uart1602::statusRead()`, which each 1602 board calls from its status
-port. A board with no chip (88-PIO, VDB-8024, FWII) counts in its own status read.
+port. A board with no chip (88-PIO, VDB-8024, FWII, VTI) counts in its own status read.
 
 ### The unconnected line is not a special case
 

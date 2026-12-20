@@ -7,13 +7,16 @@ Sources, all from deramp.com:
 - [Video Schematic Rev B (Board Rev F).pdf](#): drawing 90011 Rev B, 6-28-77. "Rev B sheet" below.
 - [Video_Terminal_Interface_1977.pdf](#): the Rev 1.2 board manual with errata of March 1, 1977, 66 PDF pages. "1977" below. Its schematic is drawing 90011 Rev A, 11/3/76: "Rev A sheet".
 - [Video Terminal_Interface_1976.pdf](#): *Video Terminal Interface Manual*, Rev 0.0, © 1976 IPC, 75 PDF pages. "1976" below. Its schematic has no revision letter.
+- [Keyboard Strobe.txt](#): a modern note on `JMP7` and `JMP8`, with no author and no date. "Strobe note" below.
+- [VTI Vertical Sync Mod.pdf](#): a modern modification of the vertical sync, 3 PDF pages, with no author and no date.
 
 PolyMorphic Systems (Interactive Products Corporation, Goleta and later Santa Barbara, California)
 made this S-100 board. It shows 16 lines of 64 characters from its own 1K of RAM, and it holds
 the keyboard port. This file keeps what an emulator needs. It omits assembly, troubleshooting and
 the full program listings.
 
-**Not emulated.** The processor board is in
+**Emulated** as the `polyvti` board (`docs/boards/polymorphic-vti.md`), as board 1.2 or later with the
+status port. The processor board is not emulated. It is in
 [PolyMorphic Systems 8080 CPU](PolyMorphic%20Systems%208080%20CPU.md).
 The chassis and the power supply are in
 [PolyMorphic Systems POLY 88](PolyMorphic%20Systems%20POLY%2088.md).
@@ -110,10 +113,17 @@ The ROM is a Motorola **MCM6571A**. The 1976 parts list also permits MCM6574, 65
 - Codes A0h–FEh show ASCII 20h–7Eh. FFh is the solid block.
 - ⚠ The ASCII table in all three manuals prints `§` for code 5Dh. The ROM chart shows `]`.
 
-**The dots are in the manuals as a chart only.** There is no ROM dump. The 600 dpi chart in 1977
-Appendix B can be read dot by dot, but some cells are damaged (47h, 57h and 58h among them).
-The charts in 1976 Appendix B and on Theory p. 15 are second copies to check those cells against.
-This file does not transcribe the chart.
+**The dots are in the manuals as a chart only.** There is no ROM dump. The chart has been read dot by
+dot, and the result is in `src/boards/polymorphic-vti-font.h`.
+
+| Copy of the chart | Resolution | Use |
+|---|---|---|
+| 1977 Appendix B, PDF p. 55 | 600 dpi | the reading in the font file. 47h, 57h and 58h are worn. |
+| 1976 Appendix B, PDF p. 62 | 300 dpi | agrees on 115 of 128 cells, and confirms the three worn ones |
+| Theory p. 15, PDF p. 18 | 200 dpi | settles the other 13, where the 1976 copy has holes in filled dots |
+
+All three copies mark the same 13 shifted symbols: 01h, 02h, 06h, 0Bh, 10h, 16h, 2Ch, 3Bh, 67h, 6Ah,
+70h, 71h and 79h (the codes without bit 7).
 
 ### Bit 7 = 0: graphics
 
@@ -209,6 +219,17 @@ A type 1 keyboard needs the **inverted** strobe. With it, the interrupt comes wh
 down. With the direct strobe, the interrupt comes when the key goes up. The Rev A and Rev C sheets
 both draw the inverted strobe. An emulator can interrupt at the key press.
 
+The strobe note agrees with the sheets. It says that PolyMorphic keyboards give a positive strobe,
+and it gives the setting for them:
+
+| Board | Pad for a positive strobe | Factory trace |
+|---|---|---|
+| F and earlier | `−` | on `+`, so the trace must be cut |
+| G and later | `+` | on `+` |
+
+⚠ The note gives `+` as the factory setting for every board up to F. The Rev A sheet of board 1.2
+draws `−`.
+
 With the inverted strobe, status bit 7 is 0 while a type 1 key is down. This comes from the
 schematics, not from the manuals.
 
@@ -244,6 +265,9 @@ sweeps give the frame rate.
 | 1976 | 2 MHz, bus pin 49 | 9 × 13 | 17,094 Hz | 277 | 61.71 Hz |
 
 - Vertical sync is sweeps 0–7 of the blanked part at 60 Hz, and sweeps 23–29 at 50 Hz.
+- Eight sweeps of sync is longer than the RS-170 standard, and some monitors distort the top of the
+  picture. The modern modification makes it four sweeps, with spare gates of IC42 wired in at `JMP3`.
+  The sync then starts four sweeps later. The first version of the board has no IC42.
 - `JMP3`, `JMP5` and `JMP6` select 50 or 60 Hz on board F and later.
 - The dot clock is a free-running 74S124 with no crystal. The WIDTH control (R27) sets its rate, and
   the POS control (R28) sets the left edge. There is no exact dot rate.
@@ -322,7 +346,7 @@ correct them.
 | `JMP5` on the 1.2 board | clock source: bus pin 49 (as drawn) or an optional onboard oscillator |
 | `JMP4` | 64 or 32 characters |
 | `JMP7` | strobe polarity |
-| `JMP8` | +5 V or +8 V at J1 pin 14. Text and Rev A sheet: +5 V. ⚠ The Rev C sheet draws +8 V. |
+| `JMP8` | +5 V (left pair) or +8 V (right pair) at J1 pin 14. The factory setting is +5 V up to board F, and +8 V from board G. The text, the Rev A and Rev C sheets and the strobe note agree on this. ⚠ For +5 V on board G, the note calls the trace to cut "right pair (5v)". The right pair is +8 V. |
 
 ---
 
@@ -360,4 +384,4 @@ monitor ROM has its own video driver (Theory p. 10).
 - ⚠ The `+` and `−` pads of `JMP7` changed places on the G+ sheet (§5).
 - ⚠ The 50 Hz frame is 315 sweeps, not 323 (§6).
 - ⚠ Pin 55 can have two drivers: this board and the power supply (§6).
-- ⚠ The character ROM exists only as a chart (§4).
+- ⚠ The character ROM exists only as a chart. It has been read (§4).
