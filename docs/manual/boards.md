@@ -900,6 +900,83 @@ These are the commands of Polex. The numbers are hexadecimal:
 
 Polex starts with the `printer` unit at 9600 baud. Connect that unit to a line for `HL` and `TE`.
 
+**Bootmod is a ROM that adds a disk boot command to Polex.** It is `builtin:bootmod`, version 1.2, by Mike
+Douglas. It goes in the third socket, at `0800`. At the start, it copies itself to the RAM at `F000`. It
+needs Polex in the second socket and a disk controller. This machine file has Polex, Bootmod and a
+Tarbell controller. `CPM22b12-56K-SSSD.DSK` is a CP/M disk for the POLY 88, from
+[deramp.com](https://deramp.com/downloads/polymorphic/poly-88/software/Tarbell%20CPM/). Save the file as
+`polycpm.toml`, in the folder that has the disk:
+
+```toml
+[machine]
+name = "polycpm"
+base = "poly88"
+
+[[board]]
+id             = "cpu0"
+memory_disable = true
+phantom        = true
+
+  [[board.socket]]
+  at    = 0400
+  mount = "builtin:polex311"
+
+  [[board.socket]]
+  at    = 0800
+  mount = "builtin:bootmod"
+
+[[board]]
+id = "mem0"
+
+  [[board.region]]
+  type = "ram"
+  at   = E000
+  size = "6K"
+
+[[board]]
+type      = "tarbell"
+id        = "fdc0"
+port      = E8
+bootstrap = false
+
+  [[board.drive]]
+  unit  = 0
+  mount = "CPM22b12-56K-SSSD.DSK"
+```
+
+1. Type `altairsim polycpm.toml`. The screen shows `Disk Boot Module 1.2` and the prompt `>`.
+2. In the video window, type `BO` and press Return. CP/M starts:
+
+```
+Polex 3.11
+Disk Boot Module 1.2
+>BO
+Booting Tarbell...
+
+56K CP/M 2.2b v1.2
+SD Tarbell on Poly-88
+
+A>
+```
+
+`BO` looks for a controller in the order of this table, and boots from the first one. Type a name from the
+first column to select one, for example `BO T`. Some controllers must be at a different address from the
+usual one, because the POLY 88 uses that address. The disk must be made for the POLY 88 and for the
+controller:
+
+| Command | Controller | Board and settings |
+|---|---|---|
+| `BO M` | Micropolis | `vgmdc`, with `base = FC00` and `speed = "2mhz"` |
+| `BO ND` | North Star double density | `mdsad`, with `base = E800` |
+| `BO NS` | North Star single density | `mdsa`, with `base = E800` |
+| `BO P` | PolyMorphic single density | altairsim does not have this board |
+| `BO T` | Tarbell single density | `tarbell`, with `port = E8` and `bootstrap = false` |
+| `BO A` | Altair 88-DCDD | `dcdd`, with `port = 80` |
+
+A North Star controller answers at `E800`, so the RAM must not. Replace the `6K` region with two regions
+of `2K`, at `E000` and at `F000`. `BO` with no name prints `Booting North Star DD...` for both North Star
+controllers, and the disk boots.
+
 **The Helper Monitor is a ROM with more memory commands, and it loads files through the serial port.**
 It is `builtin:helprmon`, version 1.2, by Mike Douglas. It needs monitor 4.0, and it works with the
 default settings of the processor board. Its banner is `POLYMON 1.2`. `builtin:polymon40` is a different

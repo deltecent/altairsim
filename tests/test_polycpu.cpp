@@ -11,7 +11,9 @@
 #include "cli/monitor.h"
 #include "core/machine.h"
 #include "core/statefile.h"
+#include "host/cardimg.h"
 #include "host/display_null.h"
+#include "host/media.h"
 #include "host/stream.h"
 
 #include <cstdint>
@@ -113,8 +115,9 @@ struct Rig {
 
 // The POLY 88: this board with monitor 4.0, and the VTI. With `polex`, it also has Polex in the
 // second socket, the two board changes that Polex needs, and 62K of RAM that starts as zeros.
-// The ROM in the second socket, with the settings and the RAM that it needs.
-enum class Second { None, Polex, Helper };
+// The ROM in the second socket, with the settings and the RAM that it needs. Boot is Polex with
+// Bootmod in the third socket.
+enum class Second { None, Polex, Helper, Boot };
 
 struct Poly {
     Machine         m;
@@ -137,8 +140,10 @@ struct Poly {
             p->loadSubUnit("socket", {{"at", "0400"}, {"mount", "builtin:helprmon"}}, err);
             addRam(m, 0x0000, 0xE000);
         }
-        if (second == Second::Polex) {
+        if (second == Second::Polex || second == Second::Boot) {
             p->loadSubUnit("socket", {{"at", "0400"}, {"mount", "builtin:polex311"}}, err);
+            if (second == Second::Boot)
+                p->loadSubUnit("socket", {{"at", "0800"}, {"mount", "builtin:bootmod"}}, err);
             setProperty(*p, "memory_disable", "true", err);
             setProperty(*p, "phantom", "true", err);
             Board* ram = m.add("memory", "mem0", err);
@@ -852,6 +857,44 @@ void test_polycpu() {
         CHECK((g.p->latch() & 0x20) == 0, "PO turns the onboard memory on");
         g.panel();
         CHECK(g.row(0).find("PC") != std::string::npos, "and the monitor's front panel works");
+    }
+
+    SECTION("polycpu: BO is not a command of Polex");
+    {
+        Poly g(Second::Polex);
+        CHECK(g.until([&] { return g.row(1)[0] == '>'; }, 2000000), "Polex prints its prompt");
+        g.type("BO\r");
+        CHECK(g.row(2)[0] == '?', "without Bootmod, BO is an error");
+    }
+
+    SECTION("polycpu: Bootmod boots a disk from the third socket");
+    {
+        Poly        g(Second::Boot);
+        std::string err;
+
+        // MVI A,5A; STA 2000; JMP 0105. Bootmod loads the sector at 0100 and jumps to it.
+        setMediaResolver([](const std::string& path, bool ro, std::string&) {
+            std::vector<uint8_t> d(77u * 26u * 128u);
+            const uint8_t        code[] = {0x3E, 0x5A, 0x32, 0x00, 0x20, 0xC3, 0x05, 0x01};
+            for (size_t i = 0; i < sizeof code; ++i) d[i] = code[i];
+            return std::make_unique<MemoryMedia>(path, std::move(d), ro);
+        });
+        Board* fdc = g.m.add("tarbell", "fdc0", err);
+        CHECK(setProperty(*fdc, "bootstrap", "false", err), "the PROM of the Tarbell is off");
+        CHECK(setProperty(*fdc, "port", "E8", err), "and its ports are clear of the keyboard");
+        CHECK(fdc->mount("drive0", "boot.dsk", false, err), "the disk mounts");
+        setMediaResolver(openHostMedia);
+        g.m.power();
+
+        CHECK(g.until([&] { return g.row(2)[0] == '>'; }, 2000000), "Polex prints its prompt");
+        CHECK(g.row(1).substr(0, 20) == "Disk Boot Module 1.2", "under the banner of Bootmod");
+        // The copy leaves out the jump at the start of the ROM, so the first byte is at F003.
+        CHECK(g.peek(0xF003) == 0x1A && g.peek(0xF004) == 0x47, "Bootmod copied itself to F003");
+
+        g.type("BO\r");
+        CHECK(g.until([&] { return g.peek(0x2000) == 0x5A; }, 8000000),
+              "BO finds the Tarbell, loads its boot sector at 0100 and runs it");
+        CHECK(g.has("Booting Tarbell..."), "and says which controller it found");
     }
 
     SECTION("polycpu: the Helper Monitor starts from the second socket");

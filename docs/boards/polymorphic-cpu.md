@@ -29,6 +29,7 @@ Solder pads set the options. One jumper selects `0000`, `8000` or `E000` for the
 | Two programming notes (1976 and undated) | `MemoryIntsUarts.pdf`, `Memory_Functions_of_the_Poly_88_CPU.pdf` | The 8251 sequences, jumper K, and the memory disable |
 | Monitor 4.0, source and listing | `roms/POLYMON40/` | What a guest does with the board |
 | Polex 3.11, source and listing | `roms/POLEX311/` | What a guest does with `memory_disable` and `phantom` |
+| Bootmod 1.2, source and listing | `roms/BOOTMOD/` | What a guest does with the third socket |
 | Helper Monitor 1.2, source and listing | `roms/HELPRMON/` | What a guest does with the `printer` unit and its own routine for VI3 |
 | Intel 8251 data sheet | `reference/Intel 8251 USART.md` | The serial chip |
 
@@ -170,7 +171,9 @@ Two of PolyMorphic's own tapes were loaded by hand and are not in the repository
 
 The tests also run Polex 3.11 from the second socket, with `memory_disable`, `phantom` and 62K of RAM. They use its `FI`, `DU`, `TE`, `HL`, `EX` and `PO` commands. They also check that no write to the onboard RAM reaches the memory board.
 
-The tests run the Helper Monitor 1.2 from the same socket, with the default settings and 56K of RAM. They use its `K`, `D`, `N`, `B`, `H`, `G` and `L` commands. `H` and `L` read the `printer` unit. `BASIC.CAS` was loaded by hand with `L`, and BASIC starts.
+The tests run Bootmod 1.2 from the third socket, with Polex in the second. `BO` boots a made-up sector from a `tarbell` board. By hand, `BO` booted CP/M 2.2 from deramp.com's POLY 88 disks on the `dcdd`, `tarbell`, `vgmdc`, `mdsa` and `mdsad` boards.
+
+The tests run the Helper Monitor 1.2 from the second socket, with the default settings and 56K of RAM. They use its `K`, `D`, `N`, `B`, `H`, `G` and `L` commands. `H` and `L` read the `printer` unit. `BASIC.CAS` was loaded by hand with `L`, and BASIC starts.
 
 Nothing here was compared with a real POLY 88.
 
@@ -180,6 +183,7 @@ Nothing here was compared with a real POLY 88.
 - `reference/PolyMorphic Systems POLY 88.md`, the machine around it, and `reference/Polex.md`, a modern ROM that needs `memory_disable` and `phantom`.
 - `roms/POLYMON40/README.md`, the monitor and its commands.
 - `roms/POLEX311/README.md`, Polex and its commands.
+- `roms/BOOTMOD/README.md`, the disk boot module for Polex.
 - `roms/HELPRMON/README.md`, the Helper Monitor and its commands.
 - `machines/poly88.toml`, the machine. It also has 56K of RAM, which the POLY 88 was not supplied with.
 - `docs/boards/polymorphic-vti.md`, the screen and the keyboard.

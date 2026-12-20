@@ -39,6 +39,11 @@ Douglas, for the same socket as Polex. It has a `*` prompt, with commands to sho
 search and test memory. It also loads an Intel hex file or a tape file through the `printer` unit of the
 `polycpu` board. The *User Manual* has a machine file for it.
 
+**New built-in ROM: `bootmod`, the disk boot module for Polex.** It is Bootmod 1.2 by Mike Douglas, for the third
+ROM socket of the `polycpu` board. It adds the command `BO`, which boots a disk from an Altair, Tarbell,
+Micropolis or North Star controller. With it, the CP/M disks that Mike Douglas made for the POLY 88 boot.
+The *User Manual* has a machine file for it, and the address that each controller needs.
+
 **New: synchronous mode in the 8251 serial chip.** The mode word can now select synchronous mode, with one
 or two SYNC characters and hunt mode. Before, the chip had only asynchronous mode. It took a SYNC
 character as a command, and `E6` reset the chip. The `polycpu`, `sbc`, `vgzcb`, `vgbs` and `vgbsii` boards

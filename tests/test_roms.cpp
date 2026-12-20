@@ -116,6 +116,9 @@ void test_roms() {
         {"polex311", 0x0400, 0x07FD, 1022, 0x85E5F9C5u, true},
         // The Helper Monitor 1.2, for the same socket. The last six bytes are not programmed.
         {"helprmon", 0x0400, 0x07F9, 1018, 0x6F6DE9F7u, true},
+        // Bootmod 1.2, for the third socket. deramp's HEX has the addresses F000-F3F2, where the
+        // code runs after it copies itself. Ours has the socket's address, with the same bytes.
+        {"bootmod", 0x0800, 0x0BF2, 1011, 0x19E0D262u, true},
         // Vector Graphic Monitor 4.3, a binary image with no listing. A .BIN has no address of
         // its own, so the range starts at 0000; the machine file mounts it at E000.
         {"vgmon43", 0x0000, 0x0FFF, 4096, 0x29A0FCEEu, true},
