@@ -17,6 +17,7 @@ and the ports:
 - [PolyMorphic Systems 8080 CPU](PolyMorphic%20Systems%208080%20CPU.md), from 1977 documents
 - [PolyMorphic Systems Video Terminal Interface](PolyMorphic%20Systems%20Video%20Terminal%20Interface.md)
   ("VTI")
+- [PolyMorphic Systems Cassette Interface](PolyMorphic%20Systems%20Cassette%20Interface.md), which is not emulated
 
 Page numbers are the printed ones. A page with no number is given as a PDF page. Conflicts are marked ⚠.
 

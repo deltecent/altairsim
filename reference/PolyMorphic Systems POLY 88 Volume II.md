@@ -365,7 +365,8 @@ The setup bytes are those of §6. The first record number is 0. Only its low byt
 
 After the change, port 1 is for the printer cable only and port 2 is for the cassette cable only. IC30 is the latch at port 04h. Pin 6 of
 the cassette socket is the speed select in the later design ([processor board](PolyMorphic%20Systems%208080%20CPU.md) §5). The
-drawing does not give the purpose or a date.
+drawing does not give the purpose or a date. Drawing 105251 in the [Cassette Interface](PolyMorphic%20Systems%20Cassette%20Interface.md) §7 is the
+matching change to the cassette board.
 
 ---
 
