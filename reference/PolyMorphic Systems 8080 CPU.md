@@ -8,6 +8,10 @@ Sources, all from deramp.com:
 - [CPU Board Mod 2 SM1_Wait.pdf](#): drawing 104933, 10-11-77.
 - [CPU Interrupt Mod.pdf](#): drawing 130527 Rev E, 8-13-80.
 - [CPU Rev F Note.txt](#): a modern repair note for a Rev F board.
+- [MemoryIntsUarts.pdf](#): *Memory Addressing, Vectored Interrupt, and Serial I/O*, 29 pages, last
+  sheet dated 10-19-76. "1976 note" below.
+- [Memory_Functions_of_the_Poly_88_CPU.pdf](#): *Memory Functions of the Poly 88 CPU*, undated,
+  6 pages. "Memory note" below. Theory pp. 38–40 use most of its text again.
 
 PolyMorphic Systems (Interactive Products Corporation, Santa Barbara, California) made this
 S-100 board for the POLY 88 and System 88. It holds an 8080A, 512 bytes of RAM, three ROM
@@ -18,10 +22,13 @@ tables and the soldering steps. The contents of the ROMs are not in these source
 **Not emulated.** The video and keyboard board is in
 [PolyMorphic Systems Video Terminal Interface](PolyMorphic%20Systems%20Video%20Terminal%20Interface.md).
 The chassis, the power supply and the first (1976) version of this board are in
-[PolyMorphic Systems POLY 88](PolyMorphic%20Systems%20POLY%2088.md).
+[PolyMorphic Systems POLY 88](PolyMorphic%20Systems%20POLY%2088.md). [Polex](Polex.md) is a modern ROM for
+this board, and its source code adds three facts here: latch bit D6 (§4), an 8251 read (§5) and pad J
+(§8).
 
 Where the sources disagree, the Schematic decides. Each such case is marked ⚠. Page numbers are
-the printed ones. In the Theory PDF, PDF page = printed page + 3.
+the printed ones. In the Theory PDF, PDF page = printed page + 3. The 1976 note has no printed page
+numbers, so its page numbers are PDF pages.
 
 ---
 
@@ -65,6 +72,8 @@ and VI*n* gives RST *n*.
   p. 39 and Schematic). A write does not change a ROM.
 - An empty ROM socket reads FFh. Pull-up resistors R24–R31 hold the internal data bus high.
   This is from the Schematic. The Theory does not say it.
+- An interrupt acknowledge cycle does not read onboard memory. The onboard decoder (IC36) is off
+  while `INTA` is high (Memory note p. 2).
 
 ### Base address jumper
 
@@ -77,7 +86,13 @@ and VI*n* gives RST *n*.
 ⚠ The Theory names these pads three ways. P. 40 gives R = 8000h and S = E000h, and the Schematic
 agrees. The table on pp. 32–33 gives T = 8000h and S = E000h. Figure 14 on p. 41 gives S = 8000h
 and R = E000h, which is wrong. The 1976 schematic has T = 8000h and S = E000h, so `T` is the older
-name ([PolyMorphic Systems POLY 88](PolyMorphic%20Systems%20POLY%2088.md) §6).
+name ([PolyMorphic Systems POLY 88](PolyMorphic%20Systems%20POLY%2088.md) §6). The 1976 note has the
+same conflict: p. 19 gives T = 8000h and S = E000h, and Figure 1 on p. 5 has them reversed. The Memory
+note (p. 4) explains the two names: pad R on the board is IC35 pin 14, and the schematic of that time
+labels it `T`.
+
+⚠ The 1976 note says on p. 2 that address bit 8 is not decoded for the RAM. Its Figure 1 says bit 9.
+Bit 9 is right: the example on p. 2 is that D7Fh and F7Fh are the same byte.
 
 ---
 
@@ -96,7 +111,8 @@ base and the function. The ports therefore move with the memory base: 00h, 80h o
 
 ⚠ **Figure 14 (p. 41) has the 8251 ports the wrong way round.** It gives status at 0 and data at 1.
 Pp. 28 and 32 give data at 0 and status at 1. The Schematic decides: the 8251 C/D̄ pin (pin 12)
-connects to A0, and C/D̄ high selects control.
+connects to A0, and C/D̄ high selects control. Figure 1 of the 1976 note (p. 5) has the same error, and
+pp. 16 and 19 of that note give data at 0 and status at 1.
 
 An unused port reads FFh on the Schematic, because the onboard decode blocks the bus and the
 pull-ups hold the internal bus high. The clock and single-step ports ignore the data byte.
@@ -109,7 +125,7 @@ A write-only 6-bit latch (74LS174). Power-on and the reset button set it to 0.
 
 | Bit | Function |
 |---|---|
-| D7, D6 | unused |
+| D7, D6 | unused on Rev C. ⚠ On a **Rev F** board, D6 does the work of D5. |
 | D5 | 1 = disable the onboard **memory**. **No effect without a jumper change** (§8). |
 | D4 | serial device: 0 = cassette, 1 = printer (RS-232 or current loop) |
 | D3–D0 | baud rate code |
@@ -138,6 +154,13 @@ mode word sets the ×1, ×16 or ×64 factor.
 
 Synchronous mode always uses the ×1 column.
 
+⚠ The Rev F use of D6 comes from the [Polex](Polex.md) source (2014), which writes 1 to both D5 and D6. It
+also says that a 1 in D7 hangs Polex on a Rev F board, for an unknown reason. No Rev F schematic is in
+hand.
+
+The rate generator also runs for codes D, E and F. Its output is 76.8, 115.2 and 153.6 kHz (Memory note
+p. 6). The table has no ×1 rate for these codes, because the limit at ×1 is 56,000 Hz (Theory p. 45).
+
 ---
 
 ## 5. Serial port
@@ -149,7 +172,8 @@ the board wiring only.
   the chassis. Those boards do not connect to the S-100 bus.
 - Latch bit D4 selects the device. The selected board drives the receive data, receive clock, CTS
   and DSR lines. The sockets are not decoded: D4 goes to both on pin 9, and each interface board
-  decides whether it is selected (Theory pp. 35–36).
+  decides whether it is selected (Theory pp. 35–36). The interface board also gates TXD, TXC, RTS and
+  DTR with the device select, so the other device gets none of them (Theory p. 35, 1976 note p. 20).
 - The transmit clock comes from the rate generator. **The receive clock comes from the interface
   board**, not from the rate generator.
 - The POC signal resets the 8251. The 8251 clock input is φ2.
@@ -173,10 +197,35 @@ value 0 selects the Byte standard and 1 selects PolyPhase (Theory p. 44). The By
 isosynchronous: asynchronous characters on the clock of the interface board. PolyPhase is
 synchronous at 2400 baud (Theory pp. 23–25). For example, code 5 is 2400 baud at ×1 and is odd.
 Code 6 is 300 baud at ×16 and is even.
+⚠ The 1976 note (p. 7) lists a "1200 baud bi-phase" cassette interface in place of the 2400 baud
+PolyPhase. The sources do not say if it is an earlier board or an error.
 
-**Interrupt:** TxRDY, RxRDY and SYNDET are ORed, and drive VI3 through jumper K. The PolyMorphic
-monitor ROM needs jumper K (Theory p. 35). TxEMPTY is not in the OR.
-On the 1976 schematic it is.
+**Interrupt:** TxRDY, RxRDY and SYNDET are ORed, and drive VI3 through jumper K.
+TxEMPTY is not in the OR. On the 1976 schematic it is, but the 1976 note (p. 18) lists only the other
+three.
+
+⚠ **The correct state of jumper K depends on the version of the monitor ROM** (1976 note p. 18):
+
+| Monitor | Jumper K |
+|---|---|
+| 2.0, 2.2 | **cut**: the 8251 does not interrupt |
+| 3.0 | **connected** |
+
+The Theory (p. 35) says only that the monitor ROM needs jumper K, and gives no version. In the 1976
+note, K is a trace that the owner cuts. In the Theory, K is a jumper that the owner adds.
+
+⚠ The [Polex](Polex.md) source says that a program can read the 8251 only while the onboard memory is on.
+On the Schematic a read works in both states (§8). This is not settled.
+
+**Programming the 8251** (1976 note pp. 16, 18, 22):
+
+- Command bit RxE masks RxRDY only. The receiver always runs, so it can hold one or two old
+  characters. After a program sets RxE, it reads the data port and discards the result.
+- Transmit data and commands share one input register. A command written while TxRDY is low
+  overwrites a character that waits in that register.
+- If the state of the 8251 is unknown, write 00h to the control port three times, then write the
+  internal reset command. Without the three writes, the 8251 can take the reset command as a SYN
+  character.
 
 ⚠ Two misprints in the 8251 text. P. 28 says that command bit 2 sets DTR. Figure 10 gives **D1**,
 which agrees with the Intel data sheet. P. 31 gives "D1 D0 = 00" for asynchronous mode. The value
@@ -231,13 +280,33 @@ After that change:
 - D5 = 1 removes all onboard memory, ROM and RAM. Bus memory answers at those addresses.
 - **The onboard I/O ports still work.** Gate IC11 blocks the disable during `IN` and `OUT`. A
   program can therefore write port 4 again to return the onboard memory.
-- D5 = 0 or a reset returns the onboard memory.
+- D5 = 0 or a reset returns the onboard memory. After a reset, the monitor ROM writes its own value to
+  the latch (Theory p. 39).
+- The monitor ROM is off while D5 = 1. A program must have its own keyboard, video and cassette
+  routines in bus memory.
+
+This code disables the onboard memory (Theory p. 39). It also sets the baud code and the device select
+to 0, because all six bits are in one latch:
+
+```
+MVI  A,20H
+OUT  4
+```
+
+⚠ The Memory note (p. 3) has the level of IC11 pin 13 reversed. It says that the pin goes low when
+D5 = 1 and no `IN` or `OUT` runs, and that a low level enables the decoder. That would turn the memory
+on. On the Schematic, IC11 is a NOR gate and inverter IC12 drives one input, so the pin goes **high**
+and turns the decoder off. Figure 1 of the Memory note (p. 6) agrees with the Schematic.
 
 For a memory board with a phantom input, the Theory adds a wire from IC12 pin 6 to bus pin 67. It
-stops a write to onboard RAM from also reaching that board.
+stops a write to onboard RAM from also reaching that board. Without the wire, each stack write by the
+monitor also changes that board. The memory boards that PolyMorphic made have this input (Memory note
+p. 1).
 ⚠ That wire is **high** when the onboard memory is on, and the Theory (p. 39) assumes a memory
 board that pin 67 disables when **high**. Both pin lists call the signal `PHANTOM-`, which is
-active low.
+active low. **[Polex](Polex.md) corrects the wire: it goes from pin 67 to pad J.** On the Schematic, pad J is
+`ONBD-`, which is low only while the processor addresses the onboard block. That gives the active-low
+signal that the pin lists name, and it needs no special memory board.
 ⚠ The Bus sheet says pin 67 disables "RAM and I/O addressing". The Theory (p. 43) says RAM only,
 and marks it as a jumper option. The CPU board has no circuit that obeys pin 67 in either case.
 
@@ -256,6 +325,11 @@ and marks it as a jumper option. The CPU board has no circuit that obeys pin 67 
 | VI1 | 5 | | 6 | 30h | line clock, factory jumper |
 | VI0 | 4 | lowest | 7 | 38h | same address as single step |
 
+- Each VI line has a 2200 Ω pull-up, so an unused line is inactive (1976 note p. 24).
+- The monitor ROM finds its service routines through a table of addresses in RAM (Theory p. 38, 1976
+  note p. 3). A program changes an entry to add its own routine.
+- The VI6 vector at 08h leaves 8 bytes for the start of the cold-start code. The 1976 note (p. 4) puts
+  code at 0–4 and a jump at 5–7.
 - A request is a level. The device holds its line low until the program clears the device. The
   program must do that before `EI`.
 - The board has no mask for a single line, and no in-service logic. It does not hold back a lower
@@ -277,7 +351,8 @@ and marks it as a jumper option. The CPU board has no circuit that obeys pin 67 
 - `PRDY` (72) and `XRDY` (3) stop the processor only for an offboard access. An onboard access is
   always ready.
 - `PRESET` (75) low resets the processor, the baud latch, the 8251 and the single-step circuit, and
-  drives `POC` (99).
+  drives `POC` (99). At power-on the board makes this reset itself, for about ½ second (1976 note
+  p. 4).
 - The HOLD input of the 8080 is grounded. The board does not use the Altair hold sequence.
 - An offboard cycle raises a bus request, and the board waits for a bus grant. Pads C select the
   request pin (74 or 63–67). Pads D select the grant pin (26 or 13–17). Pins 66 and 67 are hard to
@@ -308,7 +383,10 @@ Four pins changed between board revisions:
 | 97 | `SWO` | unused | `SWO` |
 
 `SINTA` (96) is a jumper option on Rev C. It replaces `WAIT`, because both use one driver (Theory
-p. 38).
+p. 38). The 1976 note (pp. 24, 29) has `SINTA` and `SWO` as normal outputs, with no jumper.
+
+`SHLTA` (48) is an open-collector output with a 1000 Ω pull-up. It is the one status line that is not
+tri-state (1976 note p. 25).
 
 ---
 
@@ -336,9 +414,11 @@ corrects, so it needs no setting for it.
 - ⚠ 8251 data is at the **even** port. Figure 14 is wrong.
 - ⚠ Pad R is 8000h and pad S is E000h. Figure 14 is wrong here too.
 - ⚠ Latch bit D5 needs a jumper change, and it removes memory only. The ports stay.
+- ⚠ For a standard active-low phantom, wire pin 67 to pad J, not to IC12 pin 6.
 - ⚠ The clock is 1.8432 MHz, not 2 MHz.
 - A write to an onboard address also goes to the bus.
 - RAM repeats at + E00h, and each port function repeats through its block of four.
+- ⚠ Monitor 2.0 and 2.2 need jumper K cut. Monitor 3.0 needs it connected.
 - The cassette speed select is the low bit of the baud code.
 - Single step masks all eight VI lines while it is armed.
 - Theory Figure 12 gives 57,600 baud for code C at ×1. P. 45 limits the serial clock to 56,000 Hz.

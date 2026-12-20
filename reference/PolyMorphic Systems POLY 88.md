@@ -44,7 +44,8 @@ Page numbers are the printed ones. A page with no number is given as a PDF page.
 | After reset | the screen clears, and a prompt appears at the top left |
 
 The manual names no memory board. The RAM in this machine is 512 bytes on the processor board and
-up to 1K on the VTI.
+up to 1K on the VTI. A later ROM, [Polex](Polex.md), lets this machine run CP/M with a 64K RAM board.
+That file has the memory map.
 
 ---
 
