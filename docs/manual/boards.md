@@ -127,14 +127,19 @@ The simulator does not stop you from doing this. **It tells you about it.** For 
 altairsim> BOARDS ADD mds mds0
 mds0: mds added
 altairsim> SHOW BUS CONTENTION
+  port 08 IN  driven by dsk0 mds0
   port 08 OUT driven by dsk0 mds0
+  port 09 IN  driven by dsk0 mds0
   port 09 OUT driven by dsk0 mds0
+  port 0A IN  driven by dsk0 mds0
   port 0A OUT driven by dsk0 mds0
 ```
 
-The output names each port and both boards. You can build a machine that does not work, on
-purpose, because a wrong setup is part of developing hardware. The program shows you what is
-wrong.
+The output names each port, the direction and both boards. If one board answers only `IN` and the
+other answers only `OUT`, the two boards can share a port, and the command does not list it.
+
+You can build a machine that does not work, on purpose, because a wrong setup is part of
+developing hardware. The program shows you what is wrong.
 
 ## The boards
 

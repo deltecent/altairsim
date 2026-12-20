@@ -4528,6 +4528,44 @@ void test_achieved_hz() {
               "and an unclaimed OUT is simply gone");
     }
 
+    SECTION("SHOW BUS CONTENTION checks IN and OUT separately (#1013)");
+    {
+        Machine mc;
+        Monitor mon(mc);
+        auto run = [&](const char* line) {
+            std::ostringstream o;
+            mon.exec(line, o);
+            return o.str();
+        };
+        // One port number, two boards, no contention: the front panel answers only IN FF,
+        // and the ExpandoRAM II takes only OUT FF.
+        run("BOARDS ADD fp fp0");
+        run("BOARDS ADD bankmem bm0");
+        run("SET bm0 card=expandoram2");
+        std::string io = run("WHO IO FF");
+        CHECK(io.find("IN:  fp0") != std::string::npos && io.find("OUT: bm0") != std::string::npos,
+              "fp0 answers IN FF and bm0 answers OUT FF");
+        CHECK(run("SHOW BUS CONTENTION") == "  none.\n", "IN on one board and OUT on another is fine");
+
+        // The Flashwriter II answers IN only. The 88-DCDD answers both at 08 and 09.
+        // bm0 goes first: its RAM would share F000 with the Flashwriter II's screen.
+        run("BOARDS REMOVE bm0");
+        run("BOARDS ADD dcdd dsk0");
+        run("BOARDS ADD vgfwii fw0");
+        run("SET fw0 port=08");
+        CHECK(run("SHOW BUS CONTENTION") ==
+                  "  port 08 IN  driven by dsk0 fw0\n  port 09 IN  driven by dsk0 fw0\n",
+              "both shared IN ports are named, and no OUT");
+
+        // The mds shares 08-0A with the 88-DCDD in both directions.
+        run("BOARDS REMOVE fw0");
+        run("BOARDS ADD mds mds0");
+        std::string both = run("SHOW BUS CONTENTION");
+        CHECK(both.find("port 0A IN  driven by dsk0 mds0") != std::string::npos &&
+                  both.find("port 0A OUT driven by dsk0 mds0") != std::string::npos,
+              "a port shared both ways has an IN line and an OUT line");
+    }
+
     SECTION("SHOW BUS IO -- separate IN and OUT columns, and the port range");
     {
         Machine mio;
