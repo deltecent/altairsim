@@ -211,7 +211,7 @@ three.
 |---|---|
 | 2.0, 2.2 | **cut**: the 8251 does not interrupt |
 | 3.0 | **connected** |
-| 4.0 | **connected**: its vector for VI3 reads the 8251 (`roms/POLYMON40/POLYMON40.ASM`) |
+| 4.0 | **connected** ([Volume II](PolyMorphic%20Systems%20POLY%2088%20Volume%20II.md) p. 74). Its vector for VI3 reads the 8251. |
 
 The Theory (p. 35) says only that the monitor ROM needs jumper K, and gives no version. In the 1976
 note, K is a trace that the owner cuts. In the Theory, K is a jumper that the owner adds.
@@ -396,6 +396,7 @@ tri-state (1976 note p. 25).
 
 | Change | Boards | Effect |
 |---|---|---|
+| 105252 | up to Rev 0.3 | Separates pin 6 of the two serial sockets and connects the cassette one to IC30 pin 5. See [Volume II](PolyMorphic%20Systems%20POLY%2088%20Volume%20II.md) §10. |
 | 104933, "Mod 2" | up to Rev D | Adds `SM1` (44) and `WAIT` (27). Removes `SWO` (97). Keeps `SHLTA` and `SINTA`, for Extensys memory boards. |
 | 130527 Rev E, interrupt synchronizer | P/N 001062, all through Rev G | Replaces the 74148 with a plug-in board, P/N 005282. Stops a wrong vector when a new request arrives as the vector is read. |
 
