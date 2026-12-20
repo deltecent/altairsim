@@ -33,6 +33,10 @@ the monitor loads it in the byte standard or the PolyPhase format. The machine h
 with 35 tracks of 10 hard sectors, at ports `20` to `2F`. A disk image holds the 89,600 bytes of data,
 and the board makes the sector headers and the checksums. `FAULT` works on its disks.
 
+**New machine: `poly8813`, a PolyMorphic 8813 with three disk drives.** It boots PolyMorphic's System 88 Exec from a
+disk image that you supply, such as `EXEC961.PM`. It has 56K of RAM, the screen at `1800`, and the new
+built-in disk ROMs `polydisk75-2` and `polydisk75-1`, version 7.5. The *User Manual* has the steps.
+
 **New built-in ROM: `polex311`, Polex 3.11 for the POLY 88.** It is a monitor extension by Martin Eberhard and
 Mike Douglas, for the second ROM socket of the `polycpu` board. It has a `>` prompt, with commands to show,
 fill and run memory and to load Intel hex from the serial port. It turns the onboard memory off, so a program
@@ -45,7 +49,7 @@ search and test memory. It also loads an Intel hex file or a tape file through t
 
 **New built-in ROM: `bootmod`, the disk boot module for Polex.** It is Bootmod 1.2 by Mike Douglas, for the third
 ROM socket of the `polycpu` board. It adds the command `BO`, which boots a disk from an Altair, Tarbell,
-Micropolis or North Star controller. With it, the CP/M disks that Mike Douglas made for the POLY 88 boot.
+Micropolis, North Star or PolyMorphic controller. With it, the CP/M disks that Mike Douglas made for the POLY 88 boot.
 The *User Manual* has a machine file for it, and the address that each controller needs.
 
 **New: synchronous mode in the 8251 serial chip.** The mode word can now select synchronous mode, with one
@@ -53,9 +57,9 @@ or two SYNC characters and hunt mode. Before, the chip had only asynchronous mod
 character as a command, and `E6` reset the chip. The `polycpu`, `sbc`, `vgzcb`, `vgbs` and `vgbsii` boards
 have this chip.
 
-**New: mode 1 in the 8255 parallel chip of the `vgzcb` board.** In mode 1 a read of port C now gives the
+**New: mode 1 in the 8255 parallel chip of the `vgzcb` board.** The `polysd` board also uses it. In mode 1 a read of port C now gives the
 status word, with IBF, OBF*, INTE and INTR. Before, the chip stored the mode word but had no handshake.
-No device connects to the port, so an output port takes one byte and then stays full.
+No device connects to the port of the `vgzcb`, so an output port takes one byte and then stays full.
 
 **Changed: a snapshot from an earlier release does not load the state of `sbc`, `vgzcb`, `vgbs` and
 `vgbsii`.** The state of the 8251 has new fields, and so has the state of the 8255 on the `vgzcb`. The monitor names each of these boards, and the board

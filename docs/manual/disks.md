@@ -405,7 +405,7 @@ messages of a guest. The disk image does not change. The faults are in the drive
 image.
 
 These controllers take faults: `tarbell`, `tarbelldd`, `16fdc`, `64fdc`, `versafloppy`,
-`jadedd`, `disk1`, `disk1a`, `dcdd`, `mds`, `mdsa`, `mdsad`, `vgmdc`, `vgdmdc`, `hdsk`, and
+`jadedd`, `disk1`, `disk1a`, `dcdd`, `mds`, `mdsa`, `mdsad`, `vgmdc`, `vgdmdc`, `polysd`, `hdsk`, and
 `fdcplus` at drive type 5. Another controller refuses the command:
 
 ```
@@ -534,6 +534,21 @@ that the guest starts a read or a write of the sector. Each CP/M BIOS tries a ba
 |---|---|---|---|
 | `vgmdc` | 56K CP/M 2.20B (VG08) | `2/0/0` | 100 |
 | `vgdmdc` | 56K CP/M 2.22 H | `4/0/0` | 72 |
+
+The PolyMorphic `polysd` has no error bit. The guest checks the sync, the header and the checksum of
+each sector. The address is `<track>/0/<sector>`. The sector is 0 to 9.
+
+| Kind | What the guest reads on a `polysd` |
+|---|---|
+| `data` | The data, then a wrong checksum |
+| `id` | A wrong track number in the header |
+| `missing` | No sync characters, so the sector never comes |
+| `write` | The drive does not write the sector, and the board does not tell the guest. The old bytes stay on the disk. |
+
+The directory of a System 88 disk starts at `0/0/0`. With a hard fault there before the boot, the disk
+ROM reads the sector 20 times. The screen then shows `(Error 0303)` for `data`, and `(Error 0302)` for
+`id` and `missing`. Exec keeps the directory in memory, so a fault that you add later on that sector has
+no effect on `LIST`.
 
 The MITS `hdsk` has its own error byte, CSTAT. A fault sets the bit that the controller sets
 for that error. The address is `<cylinder>/<side>/<sector>`. The cylinder is 0 to 405, the side

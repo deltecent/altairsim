@@ -720,6 +720,141 @@ void stateTests() {
     }
 }
 
+// The built-in `poly8813`, or one with Polex and Bootmod in place of the disk ROMs, with a disk in
+// drive 1. The screen is read from the RAM of the VTI.
+struct System {
+    Machine         m;
+    NullDisplay     disp;
+    MemoryMedia*    disk   = nullptr;
+    Board*          vti    = nullptr;
+    ScriptedStream* kbd    = nullptr;
+    uint16_t        screen = 0x1800;
+    std::string     err;
+
+    explicit System(bool bootmod = false) {
+        VtiBoard::setDisplay(&disp);
+        if (bootmod) {
+            screen = 0xF800;
+            CHECK(loadMachine(*findMachine("poly88"), m, err), "poly88 loads");
+            Board* cpu = m.find("cpu0");
+            cpu->loadSubUnit("socket", {{"at", "0400"}, {"mount", "builtin:polex311"}}, err);
+            cpu->loadSubUnit("socket", {{"at", "0800"}, {"mount", "builtin:bootmod"}}, err);
+            setProperty(*cpu, "memory_disable", "true", err);
+            setProperty(*cpu, "phantom", "true", err);
+            m.remove("mem0", err);
+            Board* ram = m.add("memory", "mem0", err);
+            setProperty(*ram, "fill", "zero", err);
+            ram->loadSubUnit("region", {{"type", "ram"}, {"at", "0000"}, {"size", "62K"}}, err);
+            m.add("polysd", "sd0", err);
+        } else {
+            CHECK(loadMachine(*findMachine("poly8813"), m, err), "poly8813 loads");
+        }
+        vti = m.find("vti0");
+        vti->connect("keyboard", "scripted", err);
+        kbd = dynamic_cast<ScriptedStream*>(vti->unitStream("keyboard"));
+        m.power();
+    }
+    ~System() {
+        VtiBoard::setDisplay(nullptr);
+        setMediaResolver(openHostMedia);
+    }
+
+    void load(Bytes image) {
+        setMediaResolver([this, img = std::move(image)](const std::string& p, bool r, std::string&) {
+            auto md = std::make_unique<MemoryMedia>(p, img, r);
+            disk    = md.get();
+            return std::unique_ptr<MediaFile>(std::move(md));
+        });
+        CHECK(m.find("sd0")->mount("drive0", "test.pm", false, err), "the disk mounts");
+    }
+    void run(int n) {
+        for (int i = 0; i < n; ++i) {
+            if ((i & 0xFF) == 0) vti->pump();
+            StepResult s = m.master()->step(m.bus);
+            m.clock.advance(s.tStates + m.bus.takeWaitStates());
+        }
+    }
+    std::string row(int n) {
+        std::string s;
+        for (int i = 0; i < 64; ++i) {
+            const uint8_t c = m.bus.peek((uint16_t)(screen + n * 64 + i));
+            s += (c & 0x80) && c != 0xFF ? (char)(c & 0x7F) : ' ';
+        }
+        return s;
+    }
+    // Runs until `text` starts a row, at most 20 seconds of the machine's time.
+    bool shows(const std::string& text) {
+        const uint64_t end = m.clock.now() + 20u * 1843200u;
+        do {
+            for (int n = 0; n < 16; ++n)
+                if (row(n).compare(0, text.size(), text) == 0) return true;
+            run(5000);
+        } while (m.clock.now() < end);
+        return false;
+    }
+    // One key at a time.
+    void type(const std::string& s) {
+        for (char c : s) {
+            kbd->feed(std::string(1, c));
+            run(30000);
+        }
+    }
+};
+
+Bytes execDisk() {
+    std::ifstream f(std::string(ALTAIR_SOURCE_DIR) + "/tests/media/polymorphic/EXEC961.PM",
+                    std::ios::binary);
+    return Bytes(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+
+void bootTests() {
+    SECTION("polysd: the v7.5 disk ROMs with no disk, then with the Exec disk");
+    {
+        System g;
+        // 0306 is the code for "no disk or door open" in the System 88 User's Manual.
+        CHECK(g.shows("(Error 0306)"), "with no disk, the ROM cannot read the directory");
+
+        const Bytes image = execDisk();
+        CHECK(image.size() == kDisk, "EXEC961.PM is a whole disk");
+        if (image.size() != kDisk) return;
+        g.load(image);
+        g.m.reset(Reset::Bus);
+        CHECK(g.shows("(Exec 96 11/23/82- Top of RAM is FFFF)"), "a reset boots Exec from the disk");
+        CHECK(g.shows("$"), "which prints its prompt");
+        CHECK(g.disk->bytes() == image, "and the boot writes nothing");
+
+        g.type("RENAME ARISE.GO WAKE\r");
+        CHECK(g.shows("<1<ARISE.GO renamed to <1<WAKE.GO"), "a command that writes the directory");
+        // The directory is the first four sectors. The image has the new name, and nothing else moved.
+        const Bytes&      now  = g.disk->bytes();
+        const std::string dir(now.begin(), now.begin() + 1024);
+        CHECK(now.size() == kDisk && dir.find("WAKEGO") != std::string::npos &&
+                  dir.find("ARISEGO") == std::string::npos,
+              "the new name is in the directory on the disk");
+        CHECK(std::equal(now.begin() + 1024, now.end(), image.begin() + 1024),
+              "and no sector after the directory changed");
+
+        g.type("LIST\r");
+        CHECK(g.shows("    2 WAKE.GO"), "LIST reads it back");
+    }
+
+    SECTION("polysd: Bootmod boots from the board too");
+    {
+        System g(true);
+        // MVI A,5A; STA 2000; JMP 0105. Bootmod loads the sector at 0100 and jumps to it.
+        Bytes         image(kDisk);
+        const uint8_t code[] = {0x3E, 0x5A, 0x32, 0x00, 0x20, 0xC3, 0x05, 0x01};
+        std::copy(std::begin(code), std::end(code), image.begin());
+        g.load(image);
+        CHECK(g.shows(">"), "Polex prints its prompt");
+        g.type("BO P\r");
+        CHECK(g.shows("Booting Poly SD..."), "BO P finds the controller");
+        const uint64_t end = g.m.clock.now() + 20u * 1843200u;
+        while (g.m.bus.peek(0x2000) != 0x5A && g.m.clock.now() < end) g.run(5000);
+        CHECK(g.m.bus.peek(0x2000) == 0x5A, "and runs sector 0 of track 0");
+    }
+}
+
 } // namespace
 
 void test_polysd() {
@@ -730,4 +865,5 @@ void test_polysd() {
     writeTests();
     faultTests();
     stateTests();
+    bootTests();
 }

@@ -9,8 +9,7 @@
 #
 # 56K OF RAM AND NO DISK. The POLY 88 was supplied with only the 512 bytes of RAM at 0C00 that
 # are on the processor board, and its owner added memory boards. This machine has one, so that a
-# program such as PolyMorphic's BASIC, at 2000, can load. The disk controllers do not exist here
-# yet.
+# program such as PolyMorphic's BASIC, at 2000, can load. The machine poly8813 has disks.
 #
 # See reference/PolyMorphic Systems POLY 88.md, docs/boards/polymorphic-cpu.md and
 # docs/boards/polymorphic-vti.md.

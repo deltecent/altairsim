@@ -216,6 +216,37 @@ void test_machines() {
     CHECK(mp.bus.lastUnclaimed(), "with nothing at E000");
     CHECK(mp.bus.memRead(0x0400) == 0xFF, "an empty ROM socket hides the RAM board under it");
 
+    // ---- poly8813 ----
+    const BuiltinMachine* p8813 = findMachine("poly8813");
+    CHECK(p8813 != nullptr, "the System 88 with its disks is a built-in machine");
+    if (!p8813) return;
+
+    Machine md88;
+    CHECK(loadMachine(*p8813, md88, err), "poly8813 loads");
+    CHECK(md88.startup.size() == 1 && md88.startup[0] == "RUN", "and starts its ROM");
+    CHECK(md88.clock.hz() == 1843200, "at 1.8432 MHz");
+    CHECK(md88.bus.memRead(0x0000) == 0x31 && md88.bus.memRead(0x0400) == 0xC3 &&
+              md88.bus.memRead(0x0BF5) == 0x52,
+          "with the monitor and both disk ROMs");
+    md88.bus.memWrite(0x1800, 0xC8);
+    CHECK(md88.bus.memRead(0x1800) == 0xC8 && !md88.bus.lastUnclaimed(),
+          "the screen at 1800, where the disk software needs it");
+    (void)md88.bus.memRead(0x1000);
+    CHECK(md88.bus.lastUnclaimed(), "nothing at 1000");
+    (void)md88.bus.memRead(0x1FFF);
+    CHECK(md88.bus.lastUnclaimed(), "or just below the RAM");
+    md88.bus.memWrite(0x2000, 0xA5);
+    md88.bus.memWrite(0xFFFF, 0x3C);
+    CHECK(md88.bus.memRead(0x2000) == 0xA5 && md88.bus.memRead(0xFFFF) == 0x3C,
+          "and 56K of RAM from 2000");
+    Board* psd = md88.find("sd0");
+    CHECK(psd != nullptr && psd->type() == "polysd", "its controller is the single-density one");
+    if (psd)
+        for (const char* name : {"drive0", "drive1", "drive2"}) {
+            UnitDef u;
+            CHECK(psd->findUnit(name, u), "with three drives");
+        }
+
     // Case, and the absence of a machine, both answer honestly.
     CHECK(findMachine("DEFAULT") != nullptr, "a machine name is not case-sensitive");
     CHECK(findMachine("sol20") != nullptr, "the Sol-20 is a built-in machine");

@@ -233,6 +233,7 @@ The boards are in groups, in the same order as the sections below.
 | `dualide` | S100Computers IDE-AB: two CompactFlash cards as CP/M drives. Boots CP/M 3 |
 | `vgdmdc` | Vector Graphic Dual-Mode: four 5.25-inch 16-hard-sector floppy drives |
 | `vgmdc` | Vector Graphic Micropolis: four 5.25-inch 16-hard-sector floppy drives in memory, with its own boot PROM. Boots Vector CP/M |
+| `polysd` | PolyMorphic Systems single density: three 5¼″ floppy drives with 10 hard sectors. Boots System 88 Exec |
 
 **Video and display**
 
@@ -969,7 +970,7 @@ controller:
 | `BO M` | Micropolis | `vgmdc`, with `base = FC00` and `speed = "2mhz"` |
 | `BO ND` | North Star double density | `mdsad`, with `base = E800` |
 | `BO NS` | North Star single density | `mdsa`, with `base = E800` |
-| `BO P` | PolyMorphic single density | altairsim does not have this board |
+| `BO P` | PolyMorphic single density | `polysd`, which has no settings |
 | `BO T` | Tarbell single density | `tarbell`, with `port = E8` and `bootstrap = false` |
 | `BO A` | Altair 88-DCDD | `dcdd`, with `port = 80` |
 
@@ -1937,6 +1938,59 @@ Flashwriter.** These disks show nothing on this machine. To boot one, do these s
 
 **Put a disk in `drive0` before you boot.** With an empty drive, the boot PROM waits for a sector
 that never comes, and the guest prints nothing.
+
+### `polysd`: PolyMorphic Systems single-density disk controller
+
+**Three 5¼-inch drives for the PolyMorphic 8813, the 8810 and the POLY 88.** The board has no jumpers. Its
+ports are `20` to `2F`, and it interrupts on `VI5` at each sector. The processor moves each byte.
+
+**The built-in `poly8813` machine has this board.** Its `polycpu` board has monitor 4.0 and
+the disk ROMs of version 7.5. The `polyvti` board is at `1800`, and 56K of RAM starts at `2000`. The drives start
+empty, and you supply the disk. With no disk, the screen shows `(Error 0306)`.
+
+The units are `drive0` to `drive2`. PolyMorphic's software calls them 1 to 3.
+
+Boot PolyMorphic's Exec. The system disk `EXEC961.PM` is in the PolyMorphic folder for the 8813 on
+[deramp.com](https://deramp.com/downloads/polymorphic/). Save this machine file as `exec.toml`, in the
+folder that has the disk:
+
+```toml
+[machine]
+name = "exec"
+base = "poly8813"
+
+[[board]]
+id = "sd0"
+
+  [[board.drive]]
+  unit  = 0
+  mount = "EXEC961.PM"
+```
+
+1. Type `altairsim exec.toml`. After a few seconds, the screen shows this:
+
+   ```
+   (Exec 96 11/23/82- Top of RAM is FFFF)
+   $
+   ```
+
+2. Type `LIST` and press Enter at the `$` prompt. Exec lists the files. When the screen is full, the
+   list stops. Press a key to continue.
+3. Type `BASIC` and press Enter. BASIC starts and prints its own prompt, `>`.
+
+To change the disk while the machine runs:
+
+1. Press `Ctrl-E` to go to the monitor.
+2. Type `MOUNT sd0:drive0 "other.pm"`.
+3. Type `RESET`, and then `RUN 0`. The ROM boots the new disk.
+
+A disk image has 89,600 bytes: 35 tracks, 10 sectors and 256 bytes, on one side. It holds only the data.
+The board makes the sector header and the checksum. An empty file is a blank disk, and it grows as the
+guest writes to it. If a guest writes a header or a checksum that is not the standard one, the board
+keeps the data. The monitor then prints one message for that disk.
+
+The Bootmod ROM also reads this controller, with the command `BO P`. The section on `polycpu` shows how to
+use that ROM.
 
 ### `dcdd`: MITS 88-DCDD
 
@@ -3357,7 +3411,8 @@ Without SDL3 the machine runs the same and shows no window. The command `DUMP F8
 screen as bytes.
 
 The built-in `poly88` machine also has this board, with the `polycpu` processor board and
-PolyMorphic's monitor. *The processor boards* shows how to use it.
+PolyMorphic's monitor. *The processor boards* shows how to use it. The built-in `poly8813` machine has
+the board at `1800`, with the `polysd` disk controller.
 
 ### `sol`: Processor Technology Sol-PC
 

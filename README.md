@@ -104,6 +104,7 @@ in the monitor prints this list with a one-line description of each (`SHOW BOARD
 | `disk1` | CompuPro Disk 1 — NEC µPD765A, 24-bit DMA, a boot EPROM and a bit-banged serial line; boots CompuPro CP/M 2.2N. |
 | `disk1a` | CompuPro Disk 1A — NEC µPD765A, 24-bit DMA and a boot EPROM; boots CompuPro CP/M 2.2LD. |
 | `mdsa` / `mdsad` | North Star MDS-A (SD) / MDS-A-D (DD) — 5¼″ hard-sector floppy with no ports: a 1 K block of memory where a read is the command. Boots CP/M and North Star DOS. |
+| `polysd` | PolyMorphic Systems single-density controller — three 5¼″ hard-sector drives on a 6852 and an 8255; boots System 88 Exec. |
 | `versafloppy` | SD Systems VersaFloppy I/II — WD FD177x soft-sector; boots SDOS. |
 | `tarbell` / `tarbelldd` | Tarbell #1011 (SD) / #2022 (DD) — auto-boots CP/M the moment a disk is in it. |
 | `16fdc` / `64fdc` | Cromemco FDC — WD FD1793, a TMS 5501 console and an RDOS boot PROM; boots CDOS. |
@@ -148,7 +149,8 @@ in the monitor prints this list with a one-line description of each (`SHOW BOARD
 names them all. The Altairs proper — `default`, `original` (as it left Albuquerque),
 `altmon`, `amon`, `acuter`, `turnkey`, `rombasic`. The BASIC and PS2 benches —
 `basic4k`, `basic8k`, `ps2`, `ps2int`. The disk machines — `minidisk`, `tarbell`,
-`tarbelldd`, `icom`, `northstar`, `northstardd`. Other CPUs and other makers — `z80`, `8085`, `sbc200`.
+`tarbelldd`, `icom`, `northstar`, `northstardd`, and `poly8813`, a PolyMorphic 8813 with its own
+video screen. Other CPUs and other makers — `z80`, `8085`, `sbc200`.
 The video machines — `cadzilla`, `sol20`, `vg3vip`, `vg3sb`, and `poly88`, a PolyMorphic POLY 88 with
 56K of RAM, its ROM monitor and no disk.
 

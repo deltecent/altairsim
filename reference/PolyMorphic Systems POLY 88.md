@@ -10,7 +10,8 @@ and the facts about the **first** processor board. It omits the assembly steps, 
 video fault-finding section and the chip pinouts.
 
 **Emulated** as the `poly88` machine (`machines/poly88.toml`). It has the VTI, as the `polyvti` board, and
-the Rev C processor board, as the `polycpu` board. It also has 56K of RAM. It does not have the first processor board, the cassette
+the Rev C processor board, as the `polycpu` board. It also has 56K of RAM. The `poly8813` machine adds the single-density
+disk controller, as the `polysd` board. Neither machine has the first processor board, the cassette
 and printer interface boards, or the bus request pins. Each board has its own file, and those files have the registers
 and the ports:
 

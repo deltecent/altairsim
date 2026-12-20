@@ -24,7 +24,7 @@ this table and boots from the first one. With a parameter, `BO` boots from that 
 | `M` | Micropolis | memory at `FC00` | `vgmdc` |
 | `ND` | North Star double density | memory at `E800` | `mdsad` |
 | `NS` | North Star single density | memory at `E800`, with its boot PROM at `E900` | `mdsa` |
-| `P` | PolyMorphic single density | ports `20`–`2B` | none |
+| `P` | PolyMorphic single density | ports `20`–`2B` | `polysd` |
 | `T` | Tarbell single density | ports `E8`–`EC` | `tarbell` |
 | `A` | Altair 88-DCDD | ports `80`–`82` | `dcdd` |
 
