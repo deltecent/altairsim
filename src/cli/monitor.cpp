@@ -3010,17 +3010,22 @@ void Monitor::showBus(const std::vector<std::string>& a, std::ostream& out) {
                 break;
             }
         }
+        // Both directions: a board may answer IN without OUT, or OUT without IN (#1013).
         for (uint32_t P = 0; P <= 0xFF; ++P) {
-            BusCycle c;
-            c.type = Cycle::IoWrite;
-            c.addr = (uint16_t)P;
-            auto who = m_.bus.respondersTo(c);
-            if (who.size() > 1) {
-                std::string ids;
-                for (auto* b : who) ids += " " + b->id;
-                std::snprintf(buf, sizeof buf, "  port %s OUT driven by%s", fmtByte((uint8_t)P).c_str(), ids.c_str());
-                out << buf << "\n";
-                ++found;
+            for (Cycle t : {Cycle::IoRead, Cycle::IoWrite}) {
+                BusCycle c;
+                c.type = t;
+                c.addr = (uint16_t)P;
+                auto who = m_.bus.respondersTo(c);
+                if (who.size() > 1) {
+                    std::string ids;
+                    for (auto* b : who) ids += " " + b->id;
+                    std::snprintf(buf, sizeof buf, "  port %s %-3s driven by%s",
+                                  fmtByte((uint8_t)P).c_str(), t == Cycle::IoRead ? "IN" : "OUT",
+                                  ids.c_str());
+                    out << buf << "\n";
+                    ++found;
+                }
             }
         }
         if (!found) out << "  none.\n";

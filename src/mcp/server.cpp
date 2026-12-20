@@ -118,7 +118,9 @@ Json toolList() {
                    Json::obj(), {}));
     list.push(tool("bus_io", "The I/O decode map.", Json::obj(), {}));
     list.push(tool("bus_contention",
-                   "Every address two boards BOTH actually drive. A PHANTOM* overlay is not "
+                   "Every address and every I/O port that two boards BOTH actually drive. A memory "
+                   "entry has addr and a cycle of read or write; a port entry has port and a cycle "
+                   "of in or out. A PHANTOM* overlay is not "
                    "contention and does not appear here -- the shadowed board switches itself "
                    "off, so only one board answers.",
                    Json::obj(), {}));
@@ -1424,6 +1426,22 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
                 Json j = Json::obj();
                 j["addr"] = Json((long long)A);
                 j["cycle"] = Json(t == Cycle::MemRead ? "read" : "write");
+                Json ids = Json::arr();
+                for (auto* b : who) ids.push(Json(b->id));
+                j["boards"] = ids;
+                a.push(j);
+            }
+        }
+        for (uint32_t P = 0; P <= 0xFF; ++P) {
+            for (Cycle t : {Cycle::IoRead, Cycle::IoWrite}) {
+                BusCycle c;
+                c.type = t;
+                c.addr = (uint16_t)P;
+                auto who = m.bus.respondersTo(c);
+                if (who.size() < 2) continue;
+                Json j = Json::obj();
+                j["port"] = Json((long long)P);
+                j["cycle"] = Json(t == Cycle::IoRead ? "in" : "out");
                 Json ids = Json::arr();
                 for (auto* b : who) ids.push(Json(b->id));
                 j["boards"] = ids;

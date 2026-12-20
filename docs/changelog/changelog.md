@@ -45,6 +45,11 @@ starts as it does at power-on.
   it was lost.
 - `SHOW BUS IRQ` names the board that receives the vectored interrupts. In a machine with an `ss1` or an
   `sbc`, it showed an 88-VI that was disabled, and the machine had no 88-VI.
+- `SHOW BUS CONTENTION` reports two boards that answer an `IN` from the same port (issue #1013). Before,
+  it checked ports for `OUT` only. With a `vgfwii` at port `08` in the `default` machine, it did not list
+  ports `08` and `09`, which the `dcdd` also answers. An `IN` from them gave a wrong value. Each line now
+  shows `IN` or `OUT`. The MCP tool `bus_contention` reported no ports, and it now reports both
+  directions.
 
 ## 1.4.1
 

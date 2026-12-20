@@ -2342,6 +2342,37 @@ void test_mcp() {
               "a cycle carries an address, a type and its master");
     }
 
+    SECTION("MCP: bus_contention reports ports, in each direction (#1013)");
+    {
+        Machine m;
+        std::string err;
+        CHECK(m.add("dcdd", "dsk0", err) && m.add("vgfwii", "fw0", err), "two boards are added");
+        CHECK(setProperty(*m.find("fw0"), "port", "08", err), "the Flashwriter II moves to port 08");
+        const std::string ask =
+            R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"bus_contention","arguments":{}}})"
+            "\n";
+        auto rep = runScript(m, ask);
+        const Json& a = rep[1].at("result").at("structuredContent").at("contention");
+        CHECK(a.items().size() == 2, "08 and 09, IN only");
+        if (a.items().size() == 2) {
+            const Json& e = a.items().at(0);
+            CHECK(e.at("port").integer() == 8 && e.at("cycle").str() == "in" && !e.has("addr"),
+                  "a port entry has a port and a cycle of in");
+            CHECK(e.at("boards").items().size() == 2 && e.at("boards").items().at(0).str() == "dsk0" &&
+                      e.at("boards").items().at(1).str() == "fw0",
+                  "and names both boards");
+        }
+
+        Machine both;
+        CHECK(both.add("dcdd", "dsk0", err) && both.add("mds", "mds0", err), "dcdd and mds are added");
+        auto rep2 = runScript(both, ask);
+        const Json& b = rep2[1].at("result").at("structuredContent").at("contention");
+        int outs = 0;
+        for (const auto& e : b.items())
+            if (e.at("cycle").str() == "out") ++outs;
+        CHECK(b.items().size() == 6 && outs == 3, "08-0A, each one IN and OUT");
+    }
+
     SECTION("MCP: connect wires a serial unit; mount rejects an unknown board");
     {
         Machine m;
