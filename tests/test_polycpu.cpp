@@ -111,7 +111,8 @@ struct Rig {
     }
 };
 
-// The POLY 88: this board with monitor 4.0, and the VTI.
+// The POLY 88: this board with monitor 4.0, and the VTI. With `polex`, it also has Polex in the
+// second socket, the two board changes that Polex needs, and 62K of RAM that starts as zeros.
 struct Poly {
     Machine         m;
     NullDisplay     disp;
@@ -119,7 +120,7 @@ struct Poly {
     VtiBoard*       vti = nullptr;
     ScriptedStream* kbd = nullptr;
 
-    Poly() {
+    explicit Poly(bool polex = false) {
         std::string err;
         VtiBoard::setDisplay(&disp);
         p = dynamic_cast<PolyCpuBoard*>(m.add("polycpu", "cpu0", err));
@@ -129,6 +130,14 @@ struct Poly {
         setProperty(*vti, "interrupt", "vi2", err);
         vti->connect("keyboard", "scripted", err);
         kbd = dynamic_cast<ScriptedStream*>(vti->unitStream("keyboard"));
+        if (polex) {
+            p->loadSubUnit("socket", {{"at", "0400"}, {"mount", "builtin:polex311"}}, err);
+            setProperty(*p, "memory_disable", "true", err);
+            setProperty(*p, "phantom", "true", err);
+            Board* ram = m.add("memory", "mem0", err);
+            setProperty(*ram, "fill", "zero", err);
+            ram->loadSubUnit("region", {{"type", "ram"}, {"at", "0000"}, {"size", "62K"}}, err);
+        }
         m.power();
     }
     ~Poly() { VtiBoard::setDisplay(nullptr); }
@@ -781,5 +790,60 @@ void test_polycpu() {
         CHECK(loadTape(g, 'B', record("TEST", 0, 0x0C80, 0, prog, 1)), "the tape is read");
         g.run(200000);
         CHECK(g.has("?"), "the monitor prints ?");
+    }
+
+    SECTION("polycpu: Polex starts from the second socket, with the onboard memory off");
+    {
+        Poly g(true);
+        CHECK(g.until([&] { return g.row(1)[0] == '>'; }, 2000000), "Polex prints its prompt");
+        CHECK(g.row(0).substr(0, 10) == "Polex 3.11", "under its banner");
+        CHECK((g.p->latch() & 0x20) != 0, "it turns the onboard memory off");
+
+        // The monitor and the interrupt routines keep their data and stacks in the onboard RAM.
+        // PHANTOM* must keep every one of those writes out of the memory board.
+        int changed = 0;
+        for (int a = 0x0C00; a < 0x1000; ++a) changed += g.peek((uint16_t)a) != 0;
+        CHECK(changed == 0, "no write to the onboard RAM reached the memory board");
+
+        g.type("FI 400 40F A5\r");
+        CHECK(g.peek(0x03FF) == 0x00 && g.peek(0x0400) == 0xA5 && g.peek(0x040F) == 0xA5 &&
+                  g.peek(0x0410) == 0x00,
+              "FI fills the RAM at the address of the Polex ROM");
+        g.type("du 400 40f\r");
+        CHECK(g.has("0400: A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5"), "and DU shows it");
+    }
+
+    SECTION("polycpu: Polex uses the printer unit, and goes back to the monitor");
+    {
+        Poly        g(true);
+        auto        s    = std::make_unique<ScriptedStream>();
+        auto*       line = s.get();
+        std::string err;
+        g.p->connectStream("printer", std::move(s), err);
+        CHECK(g.until([&] { return g.row(1)[0] == '>'; }, 2000000), "Polex prints its prompt");
+
+        g.type("TE\r");
+        g.type("HELLO");
+        CHECK(g.until([&] { return line->out() == "HELLO"; }, 2000000),
+              "TE sends each key, which needs the line clock and the 8251 on VI3");
+        line->feed("WORLD");
+        CHECK(g.until([&] { return g.has("WORLD"); }, 2000000), "and shows what comes in");
+        g.type("\x1B");
+        g.type("\r");
+
+        // MVI A,5A; STA 2100; JMP F421, which is the warm start.
+        g.type("HL\r");
+        line->feed(":082000003E5A320021C321F415\r\n:00000001FF\r\n");
+        CHECK(g.until([&] { return line->drained() && g.peek(0x2007) == 0xF4; }, 4000000),
+              "HL loads Intel hex");
+        g.run(200000);
+        g.type("EX 2000\r");
+        CHECK(g.peek(0x2100) == 0x5A, "and EX runs it");
+
+        g.type("PO\r");
+        g.run(60000);
+        CHECK((g.p->latch() & 0x20) == 0, "PO turns the onboard memory on");
+        g.panel();
+        CHECK(g.row(0).find("PC") != std::string::npos, "and the monitor's front panel works");
     }
 }

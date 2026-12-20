@@ -29,6 +29,11 @@ and memory and runs one instruction at a time. `CONNECT cpu0:cassette in:FILE` c
 the monitor loads it in the byte standard or the PolyPhase format. The machine has no disk controller. The
 *User Manual* shows how to load PolyMorphic's BASIC.
 
+**New built-in ROM: `polex311`, Polex 3.11 for the POLY 88.** It is a monitor extension by Martin Eberhard and
+Mike Douglas, for the second ROM socket of the `polycpu` board. It has a `>` prompt, with commands to show,
+fill and run memory and to load Intel hex from the serial port. It turns the onboard memory off, so a program
+can use the RAM from `0040`. The *User Manual* has a machine file for it.
+
 **New: synchronous mode in the 8251 serial chip.** The mode word can now select synchronous mode, with one
 or two SYNC characters and hunt mode. Before, the chip had only asynchronous mode. It took a SYNC
 character as a command, and `E6` reset the chip. The `polycpu`, `sbc`, `vgzcb`, `vgbs` and `vgbsii` boards

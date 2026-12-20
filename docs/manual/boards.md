@@ -843,6 +843,63 @@ id = "cpu0"
 
 The program starts at the end of the tape.
 
+**Polex is a ROM that gives this machine a command prompt.** It is `builtin:polex311`, a monitor
+extension by Martin Eberhard and Mike Douglas. It copies itself to `F400` and turns the memory of the
+processor board off, so a program can use the RAM from `0040`. Polex keeps its interrupt vectors below
+that address. It needs monitor 4.0, which `poly88` has. It also needs the two properties
+`memory_disable` and `phantom`, and RAM up to `F7FF`. This machine file adds these to `poly88`. Save
+it as `polex.toml`:
+
+```toml
+[machine]
+name = "polex"
+base = "poly88"
+
+[[board]]
+id             = "cpu0"
+memory_disable = true
+phantom        = true
+
+  [[board.socket]]
+  at    = 0400
+  mount = "builtin:polex311"
+
+[[board]]
+id = "mem0"
+
+  [[board.region]]
+  type = "ram"
+  at   = E000
+  size = "6K"
+```
+
+1. Type `altairsim polex.toml`. The screen shows `Polex 3.11` and the prompt `>`.
+2. In the video window, type `FI 100 10F A5` and press Return. This command fills 16 bytes of memory.
+3. Type `DU 100 10F` and press Return. The screen shows the bytes:
+
+```
+Polex 3.11
+>FI 100 10F A5
+>DU 100 10F
+0100: A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5
+>
+```
+
+These are the commands of Polex. The numbers are hexadecimal:
+
+| Command | What it does |
+|---|---|
+| `DU <addr> [<end>]` | Shows memory |
+| `EN <addr>` | Stores the bytes that you type. An empty line ends the command |
+| `EX [<addr>]` | Runs the program at an address. The default is `0000` |
+| `FI <addr> [<end> [<val>]]` | Fills memory. The default value is `00` |
+| `HL [0\|1]` | Loads Intel hex from the serial port. `1` shows the data |
+| `PO` | Goes to monitor 4.0 and its tape loader. Only a reset returns to Polex |
+| `SB <rate>` | Sets the serial port. The first digit is the device: `0` is `cassette` and `1` is `printer`. The second digit is the rate code: `6` is 300 baud and `F` is 9600 baud |
+| `TE` | Sends each key to the serial port, and shows what comes in. Press `ESC` to stop |
+
+Polex starts with the `printer` unit at 9600 baud. Connect that unit to a line for `HL` and `TE`.
+
 The 4K of memory and the 16 ports move together. These are the addresses for the default `base` of
 `0000`:
 

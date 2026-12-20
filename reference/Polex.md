@@ -16,7 +16,8 @@ points. CP/M can then run, because RAM takes the place of the ROM at address 0. 
 the third socket adds disk commands. This file keeps the addresses, the entry points and the hardware
 that the code needs. It omits the listings.
 
-**Not emulated.** The hardware is in these files:
+**Polex is in altairsim** as `builtin:polex311` ([`roms/POLEX311/`](../roms/POLEX311/README.md)), for the
+`polycpu` board. Micmod and Bootmod are not. The hardware is in these files:
 
 - [PolyMorphic Systems 8080 CPU](PolyMorphic%20Systems%208080%20CPU.md), the processor board
 - [PolyMorphic Systems Video Terminal Interface](PolyMorphic%20Systems%20Video%20Terminal%20Interface.md)
