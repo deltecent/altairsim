@@ -28,6 +28,7 @@ Solder pads set the options. One jumper selects `0000`, `8000` or `E000` for the
 | *Central Processor Unit Theory of Operation*, part 810112 (1977) | `CPU_Theory_of_Operation.pdf` | The rate table, the vectors, the line clock and the owner's options |
 | Two programming notes (1976 and undated) | `MemoryIntsUarts.pdf`, `Memory_Functions_of_the_Poly_88_CPU.pdf` | The 8251 sequences, jumper K, and the memory disable |
 | Monitor 4.0, source and listing | `roms/POLYMON40/` | What a guest does with the board |
+| Polex 3.11, source and listing | `roms/POLEX311/` | What a guest does with `memory_disable` and `phantom` |
 | Intel 8251 data sheet | `reference/Intel 8251 USART.md` | The serial chip |
 
 Figure 14 of the *Theory* reverses the data and status ports of the 8251. It also reverses the pads for `8000` and `E000`. The schematic decides both, and monitor 4.0 agrees with it on the ports.
@@ -166,6 +167,8 @@ The last sections run the real monitor 4.0 with a `polyvti`. They use its front 
 
 Two of PolyMorphic's own tapes were loaded by hand and are not in the repository. `SMD.CAS` loads as `B` and as `P`. `BASIC.CAS` loads as `P` on the `poly88` machine. It starts BASIC version A00, and a one-line program gives the correct answer.
 
+The tests also run Polex 3.11 from the second socket, with `memory_disable`, `phantom` and 62K of RAM. They use its `FI`, `DU`, `TE`, `HL`, `EX` and `PO` commands. They also check that no write to the onboard RAM reaches the memory board.
+
 Nothing here was compared with a real POLY 88.
 
 ## References
@@ -173,6 +176,7 @@ Nothing here was compared with a real POLY 88.
 - `reference/PolyMorphic Systems 8080 CPU.md`, the distilled emulation reference.
 - `reference/PolyMorphic Systems POLY 88.md`, the machine around it, and `reference/Polex.md`, a modern ROM that needs `memory_disable` and `phantom`.
 - `roms/POLYMON40/README.md`, the monitor and its commands.
+- `roms/POLEX311/README.md`, Polex and its commands.
 - `machines/poly88.toml`, the machine. It also has 56K of RAM, which the POLY 88 was not supplied with.
 - `docs/boards/polymorphic-vti.md`, the screen and the keyboard.
 - `docs/boards/vector-zcb.md`, the nearest board.
