@@ -197,7 +197,9 @@ Cassette speed select is **latch bit D0**, the low bit of the baud code (Schemat
 value 0 selects the Byte standard and 1 selects PolyPhase (Theory p. 44). The Byte interface is
 isosynchronous: asynchronous characters on the clock of the interface board. PolyPhase is
 synchronous at 2400 baud (Theory pp. 23–25). For example, code 5 is 2400 baud at ×1 and is odd.
-Code 6 is 300 baud at ×16 and is even.
+Code 6 is 300 baud at ×16 and is even. The board itself is in
+[PolyMorphic Systems Cassette Interface](PolyMorphic%20Systems%20Cassette%20Interface.md). Boards up to revision 1.2 need drawing
+105251 before they respond to the speed select.
 ⚠ The 1976 note (p. 7) lists a "1200 baud bi-phase" cassette interface in place of the 2400 baud
 PolyPhase. The sources do not say if it is an earlier board or an error.
 
