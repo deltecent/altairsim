@@ -851,6 +851,7 @@ add_executable(altair_tests
   tests/test_bus.cpp
   tests/test_clock.cpp
   tests/test_busclock.cpp
+  tests/test_hostticker.cpp
   tests/test_statefile.cpp
   tests/test_snapshot.cpp
   tests/test_memory.cpp

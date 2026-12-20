@@ -69,6 +69,7 @@ const struct {
     {"roms", test_roms},
     {"clock", test_clock},
     {"busclock", test_busclock},
+    {"hostticker", test_hostticker},
     {"statefile", test_statefile},
     {"snapshot", test_snapshot},
     {"bus", test_bus},

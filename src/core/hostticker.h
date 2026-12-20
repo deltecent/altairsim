@@ -21,6 +21,13 @@
 // Flat out, the Clock deadline is still armed -- only so a guest that HALTs to wait
 // for the tick is not taken for finished (see start()).
 //
+// FOLLOWING EMULATED TIME (issue #1025). A tick that the guest times its I/O against
+// -- the POLY 88 line clock, which its disk ROM counts while the disk turns in
+// T-states -- must run on the same time as that I/O. With followEmulatedWhenFree(),
+// flat out the Clock deadline IS the tick, as paced: one every period at the clock's
+// hz (2 MHz flat out), and host time never fires one. Paced, nothing changes. A
+// clock/calendar keeps real time and never sets it.
+//
 // TWO BOARDS NEED THIS: the 88-VI/RTC's divider chain and the RTC-100's seconds
 // output. Same arithmetic, so it is written once. The 88-VI/RTC hands it the host
 // clock of the bus's pin-49 model (core/busclock.h); a chip that COUNTS pin 49, such as
@@ -60,6 +67,10 @@ public:
 
     bool running() const { return wake_ != Clock::kNone; }
 
+    // Flat out, deliver the tick in emulated time (see the header note). Default off.
+    // Read at every deadline, so a change of run mode takes effect at the next tick.
+    void followEmulatedWhenFree(bool on) { emulated_ = on; }
+
     // Once a slice: is the host-time schedule due? See the header note.
     void pump(Clock* clock);
 
@@ -79,6 +90,7 @@ private:
     std::function<void()>     fire_;
     long long                 rateHz_   = 1;
     uint64_t                  multiple_ = 1;
+    bool                      emulated_ = false;  // followEmulatedWhenFree()
 
     Clock::Handle wake_ = Clock::kNone;
 

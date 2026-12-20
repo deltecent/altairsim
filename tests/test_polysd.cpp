@@ -767,9 +767,13 @@ struct System {
         });
         CHECK(m.find("sd0")->mount("drive0", "test.pm", false, err), "the disk mounts");
     }
+    bool pumps = false;  // also pump every board, as the run loop does
     void run(int n) {
         for (int i = 0; i < n; ++i) {
-            if ((i & 0xFF) == 0) vti->pump();
+            if ((i & 0xFF) == 0) {
+                vti->pump();
+                if (pumps) m.pump();
+            }
             StepResult s = m.master()->step(m.bus);
             m.clock.advance(s.tStates + m.bus.takeWaitStates());
         }
@@ -836,6 +840,24 @@ void bootTests() {
 
         g.type("LIST\r");
         CHECK(g.shows("    2 WAKE.GO"), "LIST reads it back");
+    }
+
+    SECTION("polysd: Exec boots flat out");
+    {
+        // Issue #1025. The ROM waits 60 line cycles for the motor while each sector pulse
+        // counts the motor's timeout down. Flat out, both must come in T-states. Host time
+        // is held still, so a line clock on host time would never tick.
+        System g;
+        g.pumps = true;
+        g.m.bus.busClock().setHostNs([] { return uint64_t(1000000000); });
+        CHECK(setProperty(*g.m.find("cpu0"), "clock_hz", "0", g.err), "cpu0 runs flat out");
+        CHECK(g.m.clock.free(), "the clock is free");
+        const Bytes image = execDisk();
+        if (image.size() != kDisk) return;
+        g.load(image);
+        g.m.reset(Reset::Bus);
+        CHECK(g.shows("(Exec 96 11/23/82- Top of RAM is FFFF)"), "a reset boots Exec from the disk");
+        CHECK(g.shows("$"), "which prints its prompt");
     }
 
     SECTION("polysd: Bootmod boots from the board too");

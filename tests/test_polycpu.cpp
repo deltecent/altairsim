@@ -366,16 +366,24 @@ void test_polycpu() {
         r.m.clock.advance(1843200 * 3 / 1000);
         CHECK(r.p->assertsVi() == 0x02, "and 21 ms is");
 
-        // Flat out, the line still has its own frequency, in real time.
+        // Flat out, a cycle comes every 2 MHz / 60 T-states, the time the disk turns in
+        // (issue #1025). Host time does not make one.
         setProperty(*r.p, "clock_hz", "0", err);
         setProperty(*r.p, "line_hz", "60", err);
         r.out(0x08, 0);
-        r.m.clock.advance(100000000);
+        const uint64_t cycle = 2000000 / 60;
+        r.m.clock.advance(cycle - 1);
         r.p->pump();
-        CHECK(r.p->assertsVi() == 0x00, "flat out, processor time makes no cycle");
-        r.ns += 17000000;
+        CHECK(r.p->assertsVi() == 0x00, "flat out, under 1/60 s of 2 MHz T-states is not a cycle");
+        r.m.clock.advance(1);
         r.p->pump();
-        CHECK(r.p->assertsVi() == 0x02, "and 17 ms of real time does");
+        CHECK(r.p->assertsVi() == 0x02, "and 1/60 s of them is");
+        r.out(0x08, 0);
+        r.ns += 1000000000;
+        r.p->pump();
+        CHECK(r.p->assertsVi() == 0x00, "a second of host time alone makes no cycle");
+        r.m.clock.advance(cycle);
+        CHECK(r.p->assertsVi() == 0x02, "the next 1/60 s of T-states does");
     }
 
     SECTION("polycpu: the line clock goes on after the board moves to another machine");

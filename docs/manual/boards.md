@@ -1978,6 +1978,18 @@ id = "sd0"
    list stops. Press a key to continue.
 3. Type `BASIC` and press Enter. BASIC starts and prints its own prompt, `>`.
 
+The machine runs at the speed of the real 8813, 1.8432 MHz. To run it as fast as your computer can, add
+this to the machine file:
+
+```toml
+[[board]]
+id = "cpu0"
+clock_hz = 0
+```
+
+Do not set a faster crystal, such as `4000000`. The disk ROM counts instructions while it waits for a
+sector, so at a faster crystal it prints `(Error 0302)`.
+
 To change the disk while the machine runs:
 
 1. Press `Ctrl-E` to go to the monitor.
