@@ -87,8 +87,8 @@ same but ×64 (for 150/300 baud on the SBC-200).
 
 **MODE — synchronous** (baud factor `00`): D3 D2 = character length as above; D4 parity
 enable; D5 even/odd; **D6 = single(1)/double(0) sync character**; **D7 = external(1)/internal(0)
-sync detect**. Sync mode is not exercised by the SD monitor; model the async path fully and
-the sync path minimally.
+sync detect**. The SD monitor does not use sync mode. Monitor 4.0 of the PolyMorphic POLY 88 does,
+for its PolyPhase tapes: mode `0CH` (8 data, no parity, internal, double sync), then `E6H` twice.
 
 ---
 
@@ -156,6 +156,10 @@ to turn the line around in half-duplex.
   = **command**; command D6 (internal reset) rewinds to expecting mode.
 - **MODE async** `[S2 S1|EP PEN|L2 L1|B2 B1]`; **COMMAND** `[EH IR RTS ER SBRK RxE DTR TxEN]`;
   **STATUS** `[DSR SYNDET FE OE PE TxEMPTY RxRDY TxRDY]`, all active-high.
+- **MODE sync**: D7 external, D6 single, D5-D2 as in async mode, D1 D0 = `00`. One or two SYNC characters go to the same address
+  before the first command. Command D7 starts the hunt, SYNDET ends it, and a status read clears
+  SYNDET. The chip model compares whole characters, because the line carries bytes. Its idle
+  transmitter sends no SYNC characters, and nothing drives SYNDET for external sync.
 - **TxRDY = D0, RxRDY = D1, DSR = D7.** Data LSB-first. TxEN + C̄TS gate transmission.
 - **PE/OE/FE** report line noise; with a byte-clean transport there is none, so an emulation
   models them as always-0 (the same stance as the 6850/COM2502 here) until a real serial-port

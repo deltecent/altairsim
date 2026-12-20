@@ -20,6 +20,8 @@
 #include "cpu/cpu.h"
 
 #include <cstdint>
+#include <functional>
+#include <utility>
 
 namespace altair {
 
@@ -41,6 +43,17 @@ public:
         return ie_ && (pint || eventsQueued);
     }
     bool haltFloatsBus() const override { return true; }
+
+    // The board drives the INT pin itself, and pin 73 does not reach it.
+    void setIntPin(std::function<bool()> f) { intPin_ = std::move(f); }
+    bool pin73() const override { return !intPin_; }
+    bool intLine(const Bus& bus) const override {
+        if (!intPin_) return bus.intPending();
+        // Reading pin 73 is what proves the interrupt wires under setVerify(), the VI
+        // lines included, and those still feed the board's own logic.
+        if (bus.verify()) (void)bus.intPending();
+        return intPin_();
+    }
 
     // The flag byte, as PUSH PSW pushes it: S Z 0 AC 0 P 1 CY.
     uint8_t psw() const;
@@ -106,6 +119,8 @@ private:
     // byte of it -- so a device driving a 3-byte CALL is fetched with three INTAs
     // and the PC is still pointing at the interrupted instruction afterwards.
     bool intFetch_ = false;
+
+    std::function<bool()> intPin_;  // wiring, not state: empty = bus pin 73
 };
 
 } // namespace altair

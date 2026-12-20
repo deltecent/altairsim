@@ -12,8 +12,8 @@
 // this chip exists rather than another 6850, is:
 //
 //   1. THE WRITE-TARGET STATE MACHINE. The 8251 has ONE control address that is the
-//      mode word, then command words, disambiguated by an internal one-bit state --
-//      not by the address. See writeControl() and expectMode_.
+//      mode word, then the SYNC characters in synchronous mode, then command words. An
+//      internal state tells them apart, not the address. See writeControl() and next_.
 //
 //   2. THE DSR PIN CAN FOLLOW THE RECEIVE LINE. The 8251's /DSR status bit (D7) is
 //      just an input pin -- but the SBC-200 STRAPS RxD to it, so the monitor can
@@ -21,6 +21,12 @@
 //      work on the console, this chip models the incoming frame BIT BY BIT in
 //      emulated T-states and can report the current RxD line state in D7. See
 //      DsrSource and dsrBit().
+//
+// SYNCHRONOUS MODE is here at the level of whole characters, because a ByteStream carries
+// whole bytes. Hunt mode compares characters and not bits, so a line that starts in the
+// middle of a character cannot be expressed. An idle transmitter sends nothing, where the
+// chip sends SYNC characters. With external sync (mode D7), the SYNDET pin ends the hunt,
+// and no card here drives it.
 
 #include "chips/twostagetx.h"
 #include "core/board.h"     // IrqJumper, irqJumperProperty, Property
@@ -81,6 +87,8 @@ public:
                                            // one to them. The MODE word's clock factor then
                                            // divides it, `baud` is the rate at a factor of 16
                                            // for a real serial port, and 0 = `baud` alone.
+    bool      clockStopped = false;         // no clock at TxC and RxC. No new character starts
+                                           // in either direction. The card's to restore.
     DsrSource dsrSrc = DsrSource::Inactive;
     IrqJumper jumper = IrqJumper::None;     // decoded, NOT honored in Phase 1
 
@@ -102,7 +110,9 @@ public:
     bool    rxReady() const { return rxRdy_; }   // status D1
     bool    txReady(const Clock& clk) const;     // status D0 (a deadline)
     bool    txEmpty(const Clock& clk) const;     // status D2
+    bool    rxEnabled() const { return (command_ & 0x04) != 0; }  // RxE, gates the RxRDY pin
     bool    txEnabled() const { return (command_ & 0x01) != 0; }  // TxEN, gates the TxRDY pin
+    bool    synDet() const { return synDet_; }                    // status D6, and the SYNDET pin
 
     // ADVANCE THE RECEIVER. Take the next byte off the line if the last frame has
     // finished, and clock the in-flight frame forward. Public because the CARD calls
@@ -137,6 +147,8 @@ private:
     LineParity parity() const;
     int      stopBits() const;   // 1 or 2 (1.5 rounds up for the bit-count)
     int      bitsPerChar() const;
+    bool     synchronous() const { return (mode_ & 0x03) == 0; }
+    bool     hunted(uint8_t b);            // a character in hunt mode. True = it ended the hunt
     int      clockFactor() const;          // 1, 16 or 64
     uint64_t bitTStates(const Clock& clk) const;   // one bit period
     uint64_t charTStates(const Clock& clk) const;  // a whole frame
@@ -148,9 +160,16 @@ private:
     std::vector<std::string> log_;
 
     // ---- the write-target state machine ----
-    bool    expectMode_ = true;   // true after reset/internal-reset: next ctrl write = MODE
+    enum class Next : uint8_t { Mode, Sync1, Sync2, Command };  // what a control write is
+    Next    next_       = Next::Mode;
     uint8_t mode_       = 0x4E;    // last MODE word (default 8N1 x16, a sane frame)
     uint8_t command_    = 0;       // last COMMAND word
+
+    // ---- synchronous mode ----
+    uint8_t sync_[2]  = {0, 0};  // the SYNC characters. Both are the same one in single sync
+    bool    hunt_     = false;   // looking for them. Characters do not reach the guest
+    bool    syncHalf_ = false;   // double sync: the first one has just matched
+    bool    synDet_   = false;   // the hunt ended. A status read clears it
 
     // ---- receive: a frame clocked in over T-states (the new part vs. Mc6850) ----
     uint8_t  rxData_    = 0;       // the completed byte, readable at the data port
@@ -164,6 +183,10 @@ private:
     uint64_t emptyPolls_ = 0;  // emptyPolls() -- see above
 
     // ---- transmit: DOUBLE-buffered (chips/twostagetx.h) ----
+    // A byte written while the clock was stopped. It waits in the holding register, and
+    // goes out when the clock runs again. A second write goes over it, as on the chip.
+    bool       txHeld_     = false;
+    uint8_t    txHeldByte_ = 0;
     TwoStageTx tx_;                // TxRDY = holding register free, TxEMPTY = shift register too
 };
 

@@ -69,7 +69,6 @@ Both chips are in one group of 32 ports. The port is `group` + `serial_port`, or
 | A write in `E000`-`FFFF` also clears the latch | A program that runs in the mirror and writes high in memory keeps the override too long |
 | A RAM write also goes out on the bus | A memory board under `FC00` loses the bytes that the guest wrote there |
 | A1 does not reach the 8251 | Monitor 4.3 sends its six setup bytes to 05 and then to 07, so the chip must take both passes. Without the mirror, a guest that uses 06 and 07 finds no port |
-| The sync mode field 00 keeps the clock factor at 16 | Monitor 4.3 passes through sync mode on the way to the internal reset. |
 | The ports reset as inputs in mode 0, and a mode set clears the output registers | The printer driver of Monitor 4.3 reads port B before it sets a mode |
 
 ## Beside a Bitstreamer II

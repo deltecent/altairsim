@@ -126,6 +126,12 @@ public:
     virtual bool halted() const = 0;
     virtual bool interruptsEnabled() const = 0;
 
+    // THE LEVEL ON THIS PROCESSOR'S OWN INT PIN. On most boards that pin is bus pin 73
+    // and nothing else. A board that drives the pin from its own logic and leaves pin 73
+    // unconnected gives its core a source (Cpu8080::setIntPin), and then pin73() is false.
+    virtual bool intLine(const Bus& bus) const { return bus.intPending(); }
+    virtual bool pin73() const { return true; }
+
     // CAN AN INTERRUPT STILL END THIS HALT? Asked only while halted(). A halted processor
     // fetches nothing, so the front panel's RUN, EXAMINE and DEPOSIT do nothing; only an
     // interrupt the processor will take, or RESET, ends it. `pint` is the bus's interrupt

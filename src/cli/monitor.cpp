@@ -2748,6 +2748,12 @@ void Monitor::showBusIrq(std::ostream& out, bool table) {
     }
 
     for (Board* w : watchers) {
+        bool is88vi = false;
+        for (const auto& p : w->properties()) is88vi = is88vi || p.name == "vi_enabled";
+        if (!is88vi) {
+            head("VI", w->id, "watches VI0-VI7");
+            continue;
+        }
         bool on = propBool(w, "vi_enabled");
         std::string text = on ? "enabled" : "DISABLED (POC leaves it so until the guest enables it)";
         if (on) {
@@ -2782,8 +2788,9 @@ void Monitor::showBusIrq(std::ostream& out, bool table) {
                 wr.who += (wr.who.empty() ? "" : ",") + s.who;
         if (wr.who.empty()) wr.who = "--";
         wr.pulling = (lines >> i) & 1;
-        wr.vector  = "RST " + std::to_string(i) + "  " + fmtByte(rstOpcode(i)) + " -> " +
-                    fmtWord((uint16_t)(i * 8));
+        const int rst = watchers.empty() ? i : watchers.front()->viRst(i);
+        wr.vector  = "RST " + std::to_string(rst) + "  " + fmtByte(rstOpcode(rst)) + " -> " +
+                    fmtWord((uint16_t)(rst * 8));
         wVector = std::max(wVector, wr.vector.size());
         wWho    = std::max(wWho, wr.who.size());
     }
@@ -2806,7 +2813,8 @@ void Monitor::showBusIrq(std::ostream& out, bool table) {
             if (win == i) {
                 now = "WINS";
                 std::snprintf(buf, sizeof buf, "  <-- %s will jam %s",
-                              encoder ? encoder->id.c_str() : "?", fmtByte(rstOpcode(i)).c_str());
+                              encoder ? encoder->id.c_str() : "?",
+                              fmtByte(rstOpcode(encoder ? encoder->viRst(i) : i)).c_str());
                 tail = buf;
             } else if (win >= 0) {
                 now = "pending";  // a higher-priority line is winning right now
@@ -2826,6 +2834,7 @@ void Monitor::showBusIrq(std::ostream& out, bool table) {
     }
 
     // ---- and now the part that earns the command its keep ----
+    const bool pin73Used = !m_.cpu() || m_.cpu()->pin73();
     std::vector<std::string> warn;
     for (const auto& s : straps) {
         if (s.where >= IrqJumper::Vi0 && watchers.empty()) {
@@ -2835,7 +2844,10 @@ void Monitor::showBusIrq(std::ostream& out, bool table) {
                           s.who.c_str(), (int)s.where - (int)IrqJumper::Vi0);
             warn.push_back(buf);
         }
-        if (s.where == IrqJumper::Int && !watchers.empty()) {
+        if (s.where == IrqJumper::Int && !pin73Used) {
+            warn.push_back(s.who + " is strapped to pINT, but the processor board does not connect\n"
+                                   "  pin 73. This interrupt goes nowhere.");
+        } else if (s.where == IrqJumper::Int && !watchers.empty()) {
             std::snprintf(buf, sizeof buf,
                           "%s is strapped to pINT while an 88-VI (%s) is present. The 88-VI\n"
                           "  manual forbids this: \"A system designed to use the 88-VI may not have\n"
@@ -2844,7 +2856,7 @@ void Monitor::showBusIrq(std::ostream& out, bool table) {
             warn.push_back(buf);
         }
     }
-    if (!pin73.empty() && m_.cpu() && !m_.cpu()->interruptsEnabled())
+    if (pin73Used && !pin73.empty() && m_.cpu() && !m_.cpu()->interruptsEnabled())
         warn.push_back("pin 73 is asserted but the CPU has interrupts disabled (DI). Nothing\n"
                        "  will be acknowledged until the guest runs EI.");
 

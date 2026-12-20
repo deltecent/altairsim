@@ -299,8 +299,8 @@ Two wires' worth of interface, and the same rules apply to both.
 ```cpp
 virtual bool    assertsInt() const { return false; }   // pINT, S-100 pin 73
 virtual uint8_t assertsVi()  const { return 0; }       // VI0-VI7, pins 4-11, as a BITMASK
-virtual bool    watchesVi()  const { return false; }   // an 88-VI says yes; nothing else does
-virtual int     intWinner()  const { return -1; }      // ...and only it has an opinion
+virtual bool    watchesVi()  const { return false; }   // an interrupt controller says yes
+virtual int     intWinner()  const { return -1; }      // ...and it names the line that wins
 void            intChanged();                          // "my pin may have moved"
 ```
 
@@ -380,8 +380,8 @@ today, and a card that had to announce each wire separately would eventually for
 Nowhere in the bus. **The vector comes from whoever claims the `IntAck` cycle — like any other
 cycle.**
 
-That is the whole design. `watchesVi()` and `intWinner()` are the 88-VI's, and nothing else's:
-it watches the eight lines, applies its own priority and its own mask, drives pin 73 itself, and
+That is the whole design. `watchesVi()` and `intWinner()` belong to an interrupt controller, such as
+the 88-VI: it watches the eight lines, applies its own priority and its own mask, drives pin 73 itself, and
 then claims `IntAck` and jams an `RST n` onto the data bus. It is an **ordinary board**. It has
 no special privileges, and neither will any new interrupt controller you invent — which is the
 point of the project.
@@ -392,6 +392,11 @@ bus calls `intChanged()` on each watcher when a VI line actually moves. `intWinn
 `SHOW BUS IRQ` can say *which* line wins without the monitor knowing what an 88-VI is — the
 alternative was a `dynamic_cast` in the monitor, and **the monitor does not get to know about
 cards.**
+
+One processor board has the encoder on it. The PolyMorphic `polycpu` watches the VI lines and drives
+the INT pin of its own 8080 through `Cpu8080::setIntPin()`. Pin 73 does not reach that processor. It
+claims `IntAck` like any other board. `viRst()` gives the vector of each line, which is reversed on
+this board.
 
 ## Memory, ROM, and `PHANTOM*`
 

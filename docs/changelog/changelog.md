@@ -18,8 +18,33 @@ keyboard port of the POLY 88 and the System 88, and it also works in an Altair. 
 screen, and the keyboard ports move with it. `BOARDS ADD polyvti vti0` adds it to a machine that has 1K
 of memory free. The *User Manual* has a machine file to try.
 
-**New machine: `poly88`, not complete.** It is the start of a PolyMorphic POLY 88. It has the `polyvti`
-board and no processor, so it cannot run a program. Monitor commands such as `FILL` change the screen.
+**New board: the PolyMorphic Systems processor board, `polycpu`.** It is an 8080 with three 1K ROM
+sockets, 512 bytes of RAM and an 8251 serial port. It also has a 50 or 60 Hz clock, a single-step
+circuit and its own vectored interrupts. The `base` property moves its memory and its ports together. Its interrupt order is
+the reverse of the MITS 88-VI: `VI7` is the highest and gives `RST 0`.
+
+**New machine: `poly88`, a PolyMorphic POLY 88 with 56K of RAM.** `altairsim poly88` starts PolyMorphic's monitor 4.0,
+which is the new built-in ROM `polymon40`. Press `Ctrl-Z` for its front panel, which shows the registers
+and memory and runs one instruction at a time. `CONNECT cpu0:cassette in:FILE` connects a tape file, and
+the monitor loads it in the byte standard or the PolyPhase format. The machine has no disk controller. The
+*User Manual* shows how to load PolyMorphic's BASIC.
+
+**New: synchronous mode in the 8251 serial chip.** The mode word can now select synchronous mode, with one
+or two SYNC characters and hunt mode. Before, the chip had only asynchronous mode. It took a SYNC
+character as a command, and `E6` reset the chip. The `polycpu`, `sbc`, `vgzcb`, `vgbs` and `vgbsii` boards
+have this chip.
+
+**Changed: a snapshot from an earlier release does not load the state of `sbc`, `vgzcb`, `vgbs` and
+`vgbsii`.** The state of the 8251 has new fields. The monitor names each of these boards, and the board
+starts as it does at power-on.
+
+**Fixes.**
+
+- `DEPOSIT` and `LOAD` do not report a byte as discarded when it goes into the RAM of the `vgzcb` or `sbc`
+  board itself. With no memory board at the same address, the byte was stored, but the monitor said that
+  it was lost.
+- `SHOW BUS IRQ` names the board that receives the vectored interrupts. In a machine with an `ss1` or an
+  `sbc`, it showed an 88-VI that was disabled, and the machine had no 88-VI.
 
 ## 1.4.1
 

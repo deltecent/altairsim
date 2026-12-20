@@ -401,6 +401,19 @@ void test_zcb() {
         CHECK(!r.z->assertsPhantom({Cycle::MemRead, 0xE000}), "and no PHANTOM* in normal running");
     }
 
+    SECTION("vgzcb: a write that only the on-board RAM takes is not reported lost");
+    {
+        Machine     m;
+        std::string err;
+        m.add("vgzcb", "zcb0", err);
+        m.power();
+        m.bus.memRead(0xF000);  // releases the latch
+        m.bus.memWrite(0xFC10, 0x77);
+        CHECK(!m.bus.lastUnclaimed(), "the RAM has the byte");
+        m.bus.memWrite(0xF000, 0x77);
+        CHECK(m.bus.lastUnclaimed(), "a write that nothing takes still is");
+    }
+
     SECTION("vgzcb: a write to the on-board RAM goes out on the bus too");
     {
         Machine     m;

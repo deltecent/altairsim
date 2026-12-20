@@ -622,6 +622,9 @@ add_library(altair_core STATIC
   # The PolyMorphic Video Terminal Interface: 64x16 characters or 128x48 blocks in 1K of
   # memory, and the keyboard port on one board. See polymorphic-vti.h.
   src/boards/polymorphic-vti.cpp
+  # The PolyMorphic processor board: an 8080 with its ROM, RAM, 8251, interrupt encoder, line
+  # clock and single step on one board. See polymorphic-cpu.h.
+  src/boards/polymorphic-cpu.cpp
   # The Vector Graphic Dual-Mode Disk Controller, floppy half: a 512-byte buffer RAM behind
   # four ports, and 275-byte hard-sector slots. See vector-dualmode.h.
   src/boards/vector-dualmode.cpp
@@ -900,6 +903,7 @@ add_executable(altair_tests
   tests/test_vdb8024.cpp
   tests/test_fwii.cpp
   tests/test_vti.cpp
+  tests/test_polycpu.cpp
   tests/test_dualmode.cpp
   tests/test_micropolis.cpp
   tests/test_bitstreamer2.cpp

@@ -393,7 +393,7 @@ StepResult Cpu8080::step(Bus& bus) {
     // EXECUTE WHATEVER THE BUS DRIVES -- normally an RST from a VI board, and a
     // floating 0xFF (= RST 7) when nobody drives it at all, which is the real
     // Altair with no vector-interrupt card in it.
-    if (ie_ && bus.intPending()) {
+    if (ie_ && Cpu8080::intLine(bus)) {
         ie_ = false;      // the 8080 disables on acknowledge; the handler re-enables
         eiPending_ = false;
         halted_ = false;  // an interrupt is the way out of HLT

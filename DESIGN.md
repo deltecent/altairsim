@@ -588,6 +588,8 @@ Everything else is a board. The 88-VI is then just another board with no special
 
 A board declares its jumpering as a property: `interrupt = none | int | vi0 … vi7`. An 88-2SIO with `interrupt = int` gives RST 7 with no VI board present; the same board with `interrupt = vi2` in a machine containing an 88-VI gives `RST 2`.
 
+**(c) The encoder is on the processor board.** The PolyMorphic processor board (`polycpu`) reads VI0–VI7 itself and drives the INT pin of its 8080. Bus pin 73 is not connected. The board gives its core the level with `Cpu8080::setIntPin()`, and the run loop asks `CpuCore::intLine(bus)` in place of pin 73. The default `intLine()` is pin 73, so no other board changes. VI7 is the highest there, and VI*n* gives RST 7−*n*. `Board::viRst()` reports that to `SHOW BUS IRQ`. The bus still does only the three things above.
+
 **Both halves are now BUILT** — see `docs/boards/mits-88virtc.md`, `machines/ps2int.toml`, and the MITS manual in `reference/88-VI-RTC.pdf`. The design above survived contact with the hardware unchanged: the 88-VI needed no new bus concept beyond the eight wires, because `IntAck` was already a cycle any board could claim.
 
 #### 4.4.1 The board **pulls** pin 73. The bus does not go and ask.
@@ -673,6 +675,8 @@ When two boards `decodes()` the same cycle, log a diagnostic naming both board `
 The failure that *does* deserve a warning is a memory board strapped **not** to honor PHANTOM\* sitting under a ROM that asserts it. Then both really do drive, and you get the real bug the real backplane would have handed you.
 
 **A read that a CPU board takes from its own chip is not contention either.** Some CPU boards shut off their data-in buffers for a read of an on-board chip, and the processor takes the byte from that chip. Another board can drive the data-in lines in the same cycle, and nothing reads them. One board drives DI, so there is one driver. The board says so with `readsOnBoard()`, and the bus counts it as the only answer to that read, in any slot order. A write still goes out on the bus to every board that decodes it. The Vector Graphic ZCB is the case (`reference/ZCB CPU Manual.md` §5).
+
+**A write that an onboard RAM takes in `snoop()` is not lost.** The write also goes to a memory board at that address, and two decodes would be contention. Such a board therefore does not decode the write. If no board decodes it, the bus asks `latchesWrite()` of the boards that snoop. A yes means that the byte was stored, and `DEPOSIT` does not report it as discarded. `polycpu`, `vgzcb` and `sbc` answer it.
 
 ### 4.6.1 The floating bus — one rule, three consequences
 

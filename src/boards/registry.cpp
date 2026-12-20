@@ -37,6 +37,7 @@
 #include "boards/mits-8085cpu.h"
 #include "boards/pmmi-mm103.h"
 #include "boards/proctech-sol.h"
+#include "boards/polymorphic-cpu.h"
 #include "boards/polymorphic-vti.h"
 #include "boards/proctech-vdm1.h"
 #include "boards/s100-memory.h"
@@ -122,6 +123,7 @@ std::vector<BoardType> boardTypes() {
         {"vgbs", "Vector Graphic Bit Streamer: one 8251, two parallel ports", "Vector Graphic Bit Streamer: an I/O board at four ports from a multiple of 4. Base+0 and +1 are parallel ports A and B, with latched outputs and open inputs that read FF. Base+2 and +3 are the data and status of one 8251 (unit 'serial'). No clock and no interrupts"},
         {"vgzcb", "Vector Graphic ZCB: Z-80 single board computer", "Vector Graphic ZCB: a Z-80 processor with up to three PROM sockets in E000-EFFF ([[board.socket]], at + mount), 1K of RAM at FC00, one 8251 (unit 'serial', ports 04-07, 06 and 07 repeat 04 and 05) and one 8255 (ports 08-0B). After a reset the board pulls PHANTOM* and every address decodes as the E000 block, until the first memory cycle in E000-FFFF. No on-board interrupts"},
         {"vgfwii", "Vector Graphic Flashwriter II: 80x24 video and keyboard port", "Vector Graphic Flashwriter II: 2K of memory-mapped video RAM at BASE (default F000) shown as 24 rows of 80 characters, and two input ports at PORT (default 00): status and keyboard data. Unit 'keyboard' (CONNECT). The key flag drives pin 73 with no vector, so the acknowledge reads as RST 7 (`interrupt`). Needs a Display"},
+        {"polycpu", "PolyMorphic processor board: 8080, ROM, RAM, 8251, interrupts", "PolyMorphic Systems processor board (POLY 88, System 88): an 8080 with 4K of on-board memory and 16 ports, moved together by BASE (default 0000). Three 1K ROM sockets ([[board.socket]], at + mount), 512 bytes of RAM at BASE+C00, one 8251 (units 'cassette' and 'printer', CONNECT), a 50/60 Hz line clock, single step, and an interrupt encoder for VI0-VI7 in which VI7 is the highest and VIn gives RST 7-n. Pin 73 is not connected"},
         {"polyvti", "PolyMorphic VTI: 64x16 video with block graphics, keyboard port", "PolyMorphic Systems Video Terminal Interface: 1K of memory-mapped video RAM at BASE (default F800) shown as 16 lines of 64 characters. A byte with bit 7 set is a character, and any other byte is six graphics blocks. The high byte of BASE is the keyboard data port, and the next port is the status. Unit 'keyboard' (CONNECT). A key pulls a VI line (`interrupt`, default vi2). Needs a Display"},
         {"cadzilla", "CADzilla: HD63484 ACRTC graphics board with a Bt453 RAMDAC", "CADzilla: an HD63484 ACRTC graphics board with a Bt453 RAMDAC and 2 MB of fixed frame memory, on a fixed VESA monitor (mode: 640x480, 800x600, 1024x768 (default)). One 8-port I/O block at BASE (default 70): ACRTC RS=0 at +0, MODE register at +1 (write-only: HSPOL/VSPOL/AMODE/OLEN), ACRTC RS=1 at +2, Bt453 at +4..+7. Draws by command through the ACRTC FIFO; wired for 8 bpp, GAI +8, single or interleaved access set by MODE AMODE. Interrupts (SW1-8) optional (interrupt=none|int|vi0..vi7). Needs a Display"},
         {"d7a", "Cromemco D+7A: analog + parallel I/O, joysticks", "Cromemco D+7A: analog + parallel I/O. Eight ports from BASE (default 18): one parallel port + seven two's-complement A/D-in/D/A-out channels. Reads 1-2 JS-1 joysticks from the host"},
@@ -188,6 +190,7 @@ std::unique_ptr<Board> makeBoard(const std::string& typeName) {
     if (type == "vgfwii") return std::make_unique<FwiiBoard>();
     if (type == "vgbs") return std::make_unique<BitstreamerBoard>();
     if (type == "vgzcb") return std::make_unique<ZcbBoard>();
+    if (type == "polycpu") return std::make_unique<PolyCpuBoard>();
     if (type == "polyvti") return std::make_unique<VtiBoard>();
     if (type == "cadzilla") return std::make_unique<CadzillaBoard>();
     if (type == "d7a") return std::make_unique<D7aBoard>();

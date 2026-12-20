@@ -65,13 +65,14 @@ S-100 board types — most modeled from their own manuals, a few of our own desi
 is added with `BOARDS ADD <type> <id>` or a `[[board]]` in a machine file, and `SHOW BOARDS`
 in the monitor prints this list with a one-line description of each (`SHOW BOARD <type>` for one).
 
-**CPUs** — each decodes nothing; it *drives* the bus.
+**CPUs** — each *drives* the bus. All but `polycpu` decode nothing themselves.
 
 | Board | What it is |
 |---|---|
 | `8080` | MITS 88-CPU — an 8080A at 2 MHz. |
 | `8085` | 8085 core — the 88-CPU's twin, with `RIM`/`SIM` and `TRAP`/`RST 5.5`/`6.5`/`7.5`. |
 | `z80` | Zilog Z80 card — the same bus, a different ISA. ZEXALL-validated. |
+| `polycpu` | PolyMorphic Systems processor board — an 8080 with ROM, RAM, an 8251, a line clock, single step and its own vectored interrupts. |
 
 **Memory**
 
@@ -148,8 +149,8 @@ names them all. The Altairs proper — `default`, `original` (as it left Albuque
 `altmon`, `amon`, `acuter`, `turnkey`, `rombasic`. The BASIC and PS2 benches —
 `basic4k`, `basic8k`, `ps2`, `ps2int`. The disk machines — `minidisk`, `tarbell`,
 `tarbelldd`, `icom`, `northstar`, `northstardd`. Other CPUs and other makers — `z80`, `8085`, `sbc200`.
-The video machines — `cadzilla`, `sol20`, `vg3vip`, `vg3sb`. One that is not complete — `poly88`,
-which has its video board and no processor yet.
+The video machines — `cadzilla`, `sol20`, `vg3vip`, `vg3sb`, and `poly88`, a PolyMorphic POLY 88 with
+56K of RAM, its ROM monitor and no disk.
 
 **All three Intel cores are exerciser-validated.** The 8080 passes TST8080, 8080PRE, CPUTEST and 8080EXM — all 25 CRC groups of the exerciser; the 8085 passes its own 8085EXM; the Z80 passes ZEXDOC and ZEXALL. Each core passed its gate *before* a single board was built on top of it. They are `ctest` targets, and they run in CI.
 
