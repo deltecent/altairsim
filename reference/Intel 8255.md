@@ -1,13 +1,17 @@
 # Intel 8255A — programmable peripheral interface
 
-Source: [1979_Intel_Peripheral_Design_Handbook.pdf](#)
+Sources: [1979_Intel_Peripheral_Design_Handbook.pdf](#) and [Intel 8255.pdf](#)
 
 The 8255A/8255A-5 data sheet, © Intel 1979, printed pp. 1-52 to 1-72 of the *Peripheral Design
 Handbook*. The chip has 24 I/O pins in three ports and three modes of operation. This file holds the
-programmer's model. It leaves out the electrical tables, the timing diagrams, the handshake timing of
-modes 1 and 2 and the application figures.
+programmer's model, with the handshake of mode 1. It leaves out the electrical tables, the handshake of
+mode 2 and the application figures.
 
-**Emulated** as `Intel8255` (`src/chips/intel8255.h`), mode 0 only, on the `vgzcb` board.
+§7 comes from the second source, the 8255A-5 data sheet of September 1993 (order number 231308-004,
+24 pp.). Its page numbers have the prefix "1993".
+
+**Emulated** as `Intel8255` (`src/chips/intel8255.h`), modes 0 and 1, on the `vgzcb` board. A mode 2 word
+is stored and sets the directions of the ports, with no handshake.
 
 ---
 
@@ -112,6 +116,50 @@ INTE flip-flops. Mode selection and a device reset clear all of the mask flip-fl
 
 ---
 
+## 7. Mode 1 in detail (1993 p. 10–12, 16, 17)
+
+Each group can be in mode 1 by itself, as an input or an output. Both directions are latched.
+
+**Input**
+
+| Signal | Rule |
+|---|---|
+| STB* (in) | Low loads the port pins into the input latch |
+| IBF (out) | STB* low sets it. The **rising** edge of RD* clears it |
+| INTR (out) | High when STB*, IBF and INTE are all 1. The **falling** edge of RD* clears it |
+
+**Output**
+
+| Signal | Rule |
+|---|---|
+| OBF* (out) | The rising edge of WR* makes it low. ACK* low makes it high |
+| ACK* (in) | Low says that the device took the data |
+| INTR (out) | High when ACK*, OBF* and INTE are all 1. The falling edge of WR* clears it |
+
+RD* and WR* here are accesses to the data port of the group, not to port C.
+
+**INTE** has no pin. A bit set or reset of these port C bits changes it:
+
+| Group | Input | Output |
+|---|---|---|
+| A | PC4 | PC6 |
+| B | PC2 | PC2 |
+
+**The status word** is a read of port C:
+
+| | D7 | D6 | D5 | D4 | D3 | D2 | D1 | D0 |
+|---|---|---|---|---|---|---|---|---|
+| Both groups input | I/O | I/O | IBF A | INTE A | INTR A | INTE B | IBF B | INTR B |
+| Both groups output | OBF* A | INTE A | I/O | I/O | INTR A | INTE B | OBF* B | INTR B |
+
+INTE takes the place of STB* or ACK* in this word. D3 to D7 belong to group A, and D0 to D2 to group B.
+With group A in mode 0 and group B in mode 1, PC3 is a normal I/O line.
+
+A bit set or reset controls a free output line in the upper half. A free output line in the lower half
+also takes a write to port C (1993 p. 16).
+
+---
+
 ## Quirks worth carrying
 
 - **⚠ Q1. A read of an output port.** The sheet does not say what a read of a port in output mode
@@ -128,3 +176,10 @@ INTE flip-flops. Mode selection and a device reset clear all of the mask flip-fl
 - **⚠ Q4. Output registers after a reset.** P. 1-55 says that a mode change resets the output registers,
   and it does not say the same of the reset pin. `Intel8255` clears them on both, because the ports are
   inputs after a reset and a program must then write a mode word.
+- **⚠ Q5. A write to port C and INTE.** Both sheets give bit set and reset as the control of INTE. Neither
+  says that a write to port C can change it. In `Intel8255` only a bit set or reset changes INTE.
+- **⚠ Q6. A strobe and a read at the same time.** The sheet does not say what IBF does when RD* ends while
+  STB* is still low. `Intel8255` keeps IBF high, because a low STB* sets it. A low ACK* keeps OBF* high in
+  the same way.
+- **⚠ Q7. A bit set or reset of IBF, OBF* or INTR.** The sheet does not say what it does. `Intel8255` does
+  not change the signal.

@@ -172,6 +172,7 @@ const struct {
     {"vgzcb", test_zcb},
     {"vgbs", test_bitstreamer},
     {"intel8255", test_intel8255},
+    {"mc6852", test_mc6852},
     {"terminal", test_terminal},
     {"dazzler", test_dazzler},
     {"dazzler2", test_dazzler2},

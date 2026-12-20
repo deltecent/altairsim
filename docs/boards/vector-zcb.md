@@ -1,6 +1,6 @@
 # Vector Graphic ZCB
 
-**Status:** done for the processor, the reset path, the PROM sockets, the RAM, the 8251 and the mode 0 of the 8255. The block address jumpers, the memory disable pads and the handshake modes of the 8255 are not modeled (see *Limitations*).
+**Status:** done for the processor, the reset path, the PROM sockets, the RAM, the 8251 and modes 0 and 1 of the 8255. The block address jumpers, the memory disable pads and mode 2 of the 8255 are not modeled (see *Limitations*).
 
 ## The real hardware
 
@@ -49,7 +49,7 @@ Both chips are in one group of 32 ports. The port is `group` + `serial_port`, or
 - **On-board reads.** `readsOnBoard()` returns `decodes()`. U3 shuts off the data-in buffers for a read of any on-board chip, so the bus counts the ZCB as the only answer to that read. A RAM board under it is not contention.
 - **PROM.** Each `[[board.socket]]` has `at` (`E000`, `E400`, `E800` or `EC00`) and `mount`. The size of the image, 1K, 2K or 4K, sets the size of the chip. The chip must start on a boundary of its own size. Overlapping sockets are reported in the log.
 - **Serial.** An embedded `Intel8251`, unit `serial`. The unit property `baud` is switch S1, with its eight labels. The clock at TxC and RxC is 2 MHz / 13, divided as the rocker sets. For example, the label 9600 runs at 9615 baud. The guest's clock factor divides this clock, so a factor of 64 gives a quarter of the label. A real serial port gets the label, divided by the factor.
-- **Parallel.** An embedded `Intel8255`, with mode 0 in all 16 direction sets. Nothing connects to J1, so an input reads `FF`.
+- **Parallel.** An embedded `Intel8255`, with mode 0 in all 16 direction sets and the handshake of mode 1. Nothing connects to J1, so an input reads `FF`.
 - **Wait states.** `wait` is area N. `m1` gives one T-state on each M1, `none` gives none and `all` gives one on each bus cycle. `snoop()` calls `holdReady()`, so a fetch from an off-board memory also gets its wait state.
 - **Interrupts:** none. The board has no `interrupt` property. The processor still takes interrupts from other boards.
 - **DMA:** the processor gives up the bus as on the `z80` board. The board adds no DMA of its own.
@@ -83,7 +83,8 @@ This model has no U2 setting. Move the two chips to free ports with `serial_port
 - **The memory disable pads of area F are not modeled.** Pads 4 and 5 assert `PHANTOM*` for a chosen range. The X-CPM versions of the board use them. No source says what X-CPM is.
 - **Reset takes effect at once.** On the real board, PRESET* fires at the next M1. A guest cannot see the difference.
 - **CTS does not hold the transmitter.** The 8251 sends even if the line drops RTS. DSR, status bit 7, comes from the line and is active while the line is open, as the pull-ups make it on the real board.
-- **Modes 1 and 2 of the 8255 are stored and set the directions only.** J1 has no device, so the handshake lines have nothing to drive. Monitor 4.3 uses mode 0 only.
+- **Mode 2 of the 8255 is stored and sets the directions only.** Monitor 4.3 uses mode 0 only.
+- **Nothing strobes the 8255 in mode 1.** J1 has no device, so STB* and ACK* stay high. An input port in mode 1 never gets a byte. An output port takes one byte, and its buffer stays full.
 - **An open 8255 input reads `FF`.** No source gives this value (`reference/ZCB CPU Manual.md` Q7). It decides which path the printer driver of Monitor 4.3 takes.
 - **The read strobe of a board under the ZCB is not given.** On an on-board read, the real ZCB ignores the data-in lines, and the model gives the read to the ZCB alone. A board at the same address does not see the read. A memory board has no read side effect, so a guest cannot see the difference.
 - **I/O address mirroring, area O, is not modeled.** A board that reads A8 to A15 during an I/O cycle sees the Z-80's own high byte.

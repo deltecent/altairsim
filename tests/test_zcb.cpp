@@ -244,6 +244,191 @@ void test_intel8255() {
         CHECK(p.read(0) == 0x3C, "port A is an output");
     }
 
+    SECTION("intel8255: mode 1 input, the handshake of both groups");
+    {
+        struct G {
+            const char* name;
+            uint8_t word, port, stb, ibf, intr, inteBit;
+        };
+        for (const G& g : {G{"A", 0xB0, 0, 0x10, 0x20, 0x08, 4}, G{"B", 0x86, 1, 0x04, 0x02, 0x01, 2}}) {
+            Intel8255  p;
+            const auto intr = [&] { return g.port ? p.intrB() : p.intrA(); };
+            uint8_t&   pins = g.port ? p.pinB : p.pinA;
+            const uint8_t enable  = (uint8_t)((g.inteBit << 1) | 1);
+            const uint8_t disable = (uint8_t)(g.inteBit << 1);
+
+            p.write(3, g.word);
+            CHECK(p.read(2) == 0, (std::string("no flag after the mode set, group ") + g.name).c_str());
+            p.write(3, enable);
+            CHECK(p.read(2) == g.stb, "INTE reads in the place of STB*");
+            CHECK(!intr(), "an empty latch asks for nothing");
+
+            pins = 0x5A;
+            p.setPinC((uint8_t)~g.stb);
+            CHECK(p.read(2) == (g.stb | g.ibf), "STB* low: IBF goes high");
+            CHECK(!(p.levelC() & g.stb) && (p.levelC() & g.ibf), "the pins show STB* itself");
+            CHECK(!intr(), "INTR waits for the end of the strobe");
+            p.setPinC(0xFF);
+            CHECK(intr() && p.read(2) == (g.stb | g.ibf | g.intr), "STB* high: INTR");
+            CHECK((p.levelC() & g.intr) && (p.levelC() & g.ibf), "on its pin too");
+
+            pins = 0x00;
+            CHECK(p.peek(g.port) == 0x5A && intr(), "a peek gives the byte and keeps INTR");
+            p.read(2);
+            CHECK(intr(), "a read of port C keeps it too");
+            p.read((uint8_t)(g.port ^ 1));
+            CHECK(intr(), "and a read of the other port");
+
+            p.write(3, disable);
+            CHECK(!intr() && p.read(2) == g.ibf, "INTE off takes INTR away, IBF stays");
+            p.write(3, enable);
+            CHECK(intr(), "INTE on brings it back");
+
+            CHECK(p.read(g.port) == 0x5A, "the latch, not the pins");
+            CHECK(!intr() && p.read(2) == g.stb, "the read clears INTR and IBF");
+            CHECK(p.read(g.port) == 0x5A, "the latch keeps its byte");
+        }
+    }
+
+    SECTION("intel8255: mode 1 input, the latch closes at the end of the strobe");
+    {
+        Intel8255 p;
+        p.write(3, 0x86);
+        p.write(3, 0x05);
+        p.pinB = 0x11;
+        p.setPinC(0xFB);
+        p.pinB = 0x22;
+        CHECK(p.read(1) == 0x22, "the latch is open while STB* is low");
+        CHECK((p.read(2) & 0x02) && !p.intrB(), "and STB* low holds IBF");
+        p.pinB = 0x33;
+        p.setPinC(0xFF);
+        p.pinB = 0x44;
+        CHECK(p.intrB(), "the byte is still to be read");
+        CHECK(p.read(1) == 0x33, "the data at the rising edge");
+
+        p.setPinC(0xFB);
+        p.setPinC(0xFF);
+        p.pinB = 0x55;
+        p.setPinC(0xFB);
+        p.setPinC(0xFF);
+        CHECK(p.read(1) == 0x55, "a second strobe replaces a byte that was not read");
+        CHECK(!p.intrB(), "and there is one request, not two");
+    }
+
+    SECTION("intel8255: mode 1 output, the handshake of both groups");
+    {
+        struct G {
+            const char* name;
+            uint8_t word, port, ack, obf, intr, inteBit;
+        };
+        for (const G& g : {G{"A", 0xA0, 0, 0x40, 0x80, 0x08, 6}, G{"B", 0x84, 1, 0x04, 0x02, 0x01, 2}}) {
+            Intel8255  p;
+            const auto intr = [&] { return g.port ? p.intrB() : p.intrA(); };
+
+            p.write(3, g.word);
+            CHECK(p.read(2) == g.obf, (std::string("the buffer is empty, so OBF* is high, group ") + g.name).c_str());
+            CHECK(!intr(), "INTE is off after a mode set");
+            p.write(3, (uint8_t)((g.inteBit << 1) | 1));
+            CHECK(intr() && p.read(2) == (g.obf | g.ack | g.intr), "an empty buffer asks for a byte");
+
+            p.write(g.port, 0x3C);
+            CHECK(!intr() && p.read(2) == g.ack, "the write clears INTR, and OBF* goes low");
+            CHECK(p.read(g.port) == 0x3C && p.read(2) == g.ack, "a read of the port changes nothing");
+            p.setPinC((uint8_t)~g.ack);
+            CHECK((p.read(2) & g.obf) && !intr(), "ACK* low: OBF* high, INTR waits");
+            CHECK(!(p.levelC() & g.ack), "the pins show ACK* itself");
+            p.setPinC(0xFF);
+            CHECK(intr(), "ACK* high: INTR");
+        }
+    }
+
+    SECTION("intel8255: mode 1, the lines of port C that stay free");
+    {
+        Intel8255 p;
+        p.write(3, 0xB0);  // A mode 1 input, C upper output, B mode 0 output, C lower output
+        p.write(2, 0xF7);
+        CHECK((p.levelC() & 0xC0) == 0, "a write to port C does not reach PC7 and PC6");
+        CHECK((p.levelC() & 0x0F) == 0x07, "it reaches PC2 to PC0, and PC3 is INTR A");
+        p.write(3, 0x0F);
+        CHECK((p.levelC() & 0xC0) == 0x80, "a bit set does");
+        CHECK(!(p.read(2) & 0x10), "and the write did not change INTE A");
+
+        p.write(3, 0xB8);  // the same, C upper input
+        p.setPinC(0x7F);
+        CHECK((p.read(2) & 0xC0) == 0x40, "free input lines read their pins");
+
+        p.write(3, 0x86);  // A mode 0, B mode 1 input, the rest of C output
+        p.setPinC(0xFF);
+        p.write(2, 0xFF);
+        CHECK(p.read(2) == 0xF8, "with A in mode 0, PC7 to PC3 are a normal output");
+        p.write(3, 0x01);
+        p.write(3, 0x03);
+        CHECK(p.read(2) == 0xF8, "a bit set does not move INTR B or IBF B");
+    }
+
+    SECTION("intel8255: mode 1, a mode set and a reset clear the flags");
+    {
+        for (bool pin : {false, true}) {
+            Intel8255 p;
+            p.write(3, 0xB6);
+            p.write(3, 0x05);
+            p.write(3, 0x09);
+            p.setPinC(0xEB);
+            p.setPinC(0xFF);
+            CHECK(p.intrA() && p.intrB(), "both groups ask");
+            if (pin) p.reset();
+            CHECK(!pin || (!p.intrA() && !p.intrB()), "RESET drops both requests");
+            p.write(3, 0xB6);
+            CHECK(!p.intrA() && !p.intrB() && p.read(2) == 0, "INTE and IBF start at 0");
+        }
+    }
+
+    // The sequence of the PolyMorphic v7.5 disk ROM (DISK75): the sector pulse is STB* B, and
+    // the motor and the gates are the free lines of port C.
+    SECTION("intel8255: the sector interrupt of the PolyMorphic disk ROM");
+    {
+        Intel8255 p;
+        p.write(3, 0x86);  // INIT82
+        p.write(0, 0x00);
+        p.write(2, 0x00);
+        p.write(3, 0x07);  // MOTON
+        p.write(0, 0x01);  // drive 1
+        p.write(3, 0x05);  // RWEN
+        p.read(1);
+        CHECK(p.levelC() == 0x0C, "the motor runs, STB* is high, no request");
+
+        for (uint8_t sector = 0; sector < 10; ++sector) {
+            p.pinB = (uint8_t)(0x10 | sector);
+            p.setPinC(0xFB);
+            CHECK(!(p.read(2) & 0x01), "SPWAIT keeps waiting during the pulse");
+            p.setPinC(0xFF);
+            CHECK(p.intrB() && (p.read(2) & 0x01), "the end of the pulse asks for service");
+            CHECK((p.read(1) & 0x0F) == sector, "port B has the sector");
+            CHECK(!p.intrB() && !(p.read(2) & 0x01), "and the read ends the request");
+        }
+        p.write(3, 0x0B);  // RDEN
+        CHECK((p.levelC() & 0xF8) == 0x28, "the read gate, with the motor still on");
+        p.write(3, 0x06);  // MOTOFF
+        p.write(3, 0x04);  // RWDIS
+        p.setPinC(0xFB);
+        p.setPinC(0xFF);
+        CHECK(!p.intrB(), "with INTE off a pulse asks for nothing");
+        CHECK(!(p.levelC() & 0x08), "and the motor is off");
+    }
+
+    SECTION("intel8255: mode 2 has no handshake here");
+    {
+        Intel8255 p;
+        p.pinA = 0x12;
+        p.write(3, 0xD0);  // group A mode 2, with D4 = 1
+        p.write(3, 0x09);
+        p.setPinC(0xEF);
+        p.setPinC(0xFF);
+        CHECK(p.control() == 0xD0 && !p.intrA(), "the word is stored, and nothing asks");
+        p.pinA = 0x34;
+        CHECK(p.read(0) == 0x34, "port A is a plain input");
+    }
+
     SECTION("intel8255: snapshot");
     {
         Intel8255 a, b;
@@ -257,6 +442,25 @@ void test_intel8255() {
         b.deserialize(r);
         CHECK(b.control() == 0x89, "the mode travels");
         CHECK(b.outA() == 0x11 && b.outB() == 0x22 && b.outC() == 0x01, "and the latches");
+
+        Intel8255 c, d;
+        c.write(3, 0xA6);  // A mode 1 output, B mode 1 input
+        c.write(3, 0x0D);
+        c.write(3, 0x05);
+        c.write(0, 0x77);
+        c.pinB = 0x66;
+        c.setPinC(0xFB);
+        c.setPinC(0xFF);
+        StateWriter w1;
+        c.serialize(w1);
+        StateReader r1(w1.data());
+        d.deserialize(r1);
+        CHECK(r1.ok() && d.read(2) == c.read(2), "the mode 1 flags travel");
+        CHECK(d.intrB() && d.read(1) == 0x66, "with the request and the input latch");
+        CHECK(!d.intrA(), "group A still holds its byte");
+        d.setPinC(0xBF);
+        d.setPinC(0xFF);
+        CHECK(d.intrA(), "and ACK* ends that");
     }
 }
 

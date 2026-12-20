@@ -49,8 +49,12 @@ or two SYNC characters and hunt mode. Before, the chip had only asynchronous mod
 character as a command, and `E6` reset the chip. The `polycpu`, `sbc`, `vgzcb`, `vgbs` and `vgbsii` boards
 have this chip.
 
+**New: mode 1 in the 8255 parallel chip of the `vgzcb` board.** In mode 1 a read of port C now gives the
+status word, with IBF, OBF*, INTE and INTR. Before, the chip stored the mode word but had no handshake.
+No device connects to the port, so an output port takes one byte and then stays full.
+
 **Changed: a snapshot from an earlier release does not load the state of `sbc`, `vgzcb`, `vgbs` and
-`vgbsii`.** The state of the 8251 has new fields. The monitor names each of these boards, and the board
+`vgbsii`.** The state of the 8251 has new fields, and so has the state of the 8255 on the `vgzcb`. The monitor names each of these boards, and the board
 starts as it does at power-on.
 
 **Fixes.**
