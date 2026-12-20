@@ -68,6 +68,9 @@ public:
     // takes it too, as the manual says, and two boards on one write is contention.
     bool wantsSnoop() const override { return true; }
     void snoop(const BusCycle& c) override;
+    bool latchesWrite(const BusCycle& c) const override {
+        return c.type == Cycle::MemWrite && promArmed_ && inRamSlot(c.addr);
+    }
 
     // THE KEYBOARD INTERRUPT. /INT is pulled when the CTC has armed channel 1 and the
     // 8251 has a byte waiting -- a level, cleared when the ISR reads the data port. The

@@ -24,7 +24,7 @@ bool Debugger::stopRequested() { return g_stopRequest.load(); }
 bool Debugger::haltIsFinal() {
     CpuCore* cpu = m_.cpu();
     if (!cpu || !cpu->halted()) return false;
-    return !cpu->haltCanEnd(m_.bus.intPending(), m_.clock.queued() != 0);
+    return !cpu->haltCanEnd(cpu->intLine(m_.bus), m_.clock.queued() != 0);
 }
 
 std::string Debugger::haltedRefusal(const std::string& at) {

@@ -22,6 +22,7 @@ and within a group the boards are in **alphabetical order**.
 |---|---|
 | [`8080`](#8080) | MITS 88-CPU: 8080A CPU board |
 | [`8085`](#8085) | Generic 8085 CPU board |
+| [`polycpu`](#polycpu) | PolyMorphic processor board: 8080, ROM, RAM, 8251, interrupts |
 | [`vgzcb`](#vgzcb) | Vector Graphic ZCB: Z-80 single board computer |
 | [`z80`](#z80) | Generic Z80 CPU board |
 
@@ -158,6 +159,48 @@ Generic 8085 CPU board. Decodes nothing -- it drives the bus. The 88-CPU's twin,
 | `clock_hz` | int | `0` | `0` .. `100000000` | Crystal on the board. 0 runs flat out -- as fast as the host can. |
 | `idle` | bool | `true` | `true` \| `false` | At full speed, rest while the guest reads an empty serial line, on any port. On by default. The guest cannot see the rest. |
 | `achieved_hz` | int | — | — | LIVE: T-states per real second the run loop last reached -- the crystal you got, beside the one you asked for. Show-only; 0 until it has run. **(show-only — not a key you may set)** |
+
+
+### `polycpu`
+
+PolyMorphic Systems processor board (POLY 88, System 88): an 8080 with 4K of on-board memory and 16 ports, moved together by BASE (default 0000). Three 1K ROM sockets ([[board.socket]], at + mount), 512 bytes of RAM at BASE+C00, one 8251 (units 'cassette' and 'printer', CONNECT), a 50/60 Hz line clock, single step, and an interrupt encoder for VI0-VI7 in which VI7 is the highest and VIn gives RST 7-n. Pin 73 is not connected
+
+**Units:** `8080` (cpu), `cassette` (serial, CONNECT), `printer` (serial, CONNECT)
+
+#### `[[board.socket]]` — a list you may add
+
+| Key | Kind | Legal | Meaning |
+|---|---|---|---|
+| `at` | int | any | Where the ROM sits: BASE, BASE+400 or BASE+800 |
+| `mount` | string | text | What is in the socket: builtin:<name> or a HEX/BIN path, up to 1K. Relative to THIS FILE. |
+
+#### Board properties
+
+| Key | Kind | Default | Legal | Meaning |
+|---|---|---|---|---|
+| `clock_hz` | int | `0` | `0` .. `100000000` | Crystal on the board. 0 runs flat out -- as fast as the host can. |
+| `idle` | bool | `true` | `true` \| `false` | At full speed, rest while the guest reads an empty serial line, on any port. On by default. The guest cannot see the rest. |
+| `achieved_hz` | int | — | — | LIVE: T-states per real second the run loop last reached -- the crystal you got, beside the one you asked for. Show-only; 0 until it has run. **(show-only — not a key you may set)** |
+| `base` | enum | `0000` | `0000` \| `8000` \| `E000` | Address of the 4K of on-board memory (pad J, R or S). The 16 ports are at its high byte. The processor still starts at 0000 |
+| `line_hz` | enum | `60` | `50` \| `60` | The AC line frequency, which is the rate of the line clock |
+| `clock_interrupt` | enum | `vi1` | `none` \| `vi0` \| `vi1` \| `vi2` \| `vi3` \| `vi4` \| `vi5` \| `vi6` \| `vi7` | Where the line clock goes (pad A): none or vi0 to vi7. PolyMorphic software needs vi1 *(interrupt strap)* |
+| `serial_interrupt` | enum | `vi3` | `none` \| `vi3` | Jumper K: the 8251 interrupts on vi3, or not at all. Monitors 3.0 and 4.0 need vi3 *(interrupt strap)* |
+| `memory_disable` | bool | `false` | `true` \| `false` | Trace HH is cut and pad H is connected: a 1 in bit 5 of port 4 removes the on-board memory until the bit is 0 again. The ports stay |
+| `phantom` | bool | `false` | `true` \| `false` | A wire from pad J to bus pin 67: the board pulls PHANTOM* for each access to its own memory, so a write does not change the memory board under it |
+
+#### Unit `cassette` — `[board.unit.cassette]`
+
+| Key | Kind | Default | Legal | Meaning |
+|---|---|---|---|---|
+| `connect` | string | `null` | text | The endpoint in place of the cassette interface (CONNECT sets this) |
+| `title` | string |  | text | Name of a terminal window on this unit. Empty means the unit's address |
+
+#### Unit `printer` — `[board.unit.printer]`
+
+| Key | Kind | Default | Legal | Meaning |
+|---|---|---|---|---|
+| `connect` | string | `null` | text | The endpoint on the printer line (CONNECT sets this) |
+| `title` | string |  | text | Name of a terminal window on this unit. Empty means the unit's address |
 
 
 ### `vgzcb`

@@ -182,13 +182,15 @@ void test_machines() {
     (void)m4.bus.memRead(0x0100);
     CHECK(m4.bus.lastUnclaimed(), "and 0100 is empty backplane -- there is no card there");
 
-    // ---- poly88: grows a board at a time, so this names the boards it has and no others ----
+    // ---- poly88 ----
     const BuiltinMachine* poly = findMachine("poly88");
     CHECK(poly != nullptr, "the POLY 88 is a built-in machine");
     if (!poly) return;
 
     Machine mp;
     CHECK(loadMachine(*poly, mp, err), "poly88 loads");
+    CHECK(mp.startup.size() == 1 && mp.startup[0] == "RUN",
+          "and starts its monitor ROM when altairsim starts");
     Board* vti = mp.find("vti0");
     CHECK(vti != nullptr && vti->type() == "polyvti", "its screen is the PolyMorphic VTI");
     if (vti) {
@@ -199,6 +201,20 @@ void test_machines() {
         CHECK(vti->findUnit("keyboard", u) && u.state == "console",
               "and the keyboard on the console");
     }
+    Board* pcpu = mp.find("cpu0");
+    CHECK(pcpu != nullptr && pcpu->type() == "polycpu", "its processor is the PolyMorphic board");
+    CHECK(mp.bus.memRead(0x0000) == 0x31 && mp.bus.memRead(0x0003) == 0xC3,
+          "with the monitor at 0000");
+    mp.bus.memWrite(0x0C80, 0x5A);
+    CHECK(mp.bus.memRead(0x0C80) == 0x5A, "and the on-board RAM at 0C00");
+    CHECK(mp.clock.hz() == 1843200, "at 1.8432 MHz");
+    mp.bus.memWrite(0x1000, 0xA5);
+    mp.bus.memWrite(0xDFFF, 0x3C);
+    CHECK(mp.bus.memRead(0x1000) == 0xA5 && mp.bus.memRead(0xDFFF) == 0x3C,
+          "and 56K of RAM, which ends at DFFF");
+    (void)mp.bus.memRead(0xE000);
+    CHECK(mp.bus.lastUnclaimed(), "with nothing at E000");
+    CHECK(mp.bus.memRead(0x0400) == 0xFF, "an empty ROM socket hides the RAM board under it");
 
     // Case, and the absence of a machine, both answer honestly.
     CHECK(findMachine("DEFAULT") != nullptr, "a machine name is not case-sensitive");

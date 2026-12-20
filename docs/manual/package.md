@@ -101,12 +101,12 @@ same TOML format that you would write yourself. `CONFIG SAVE mine.toml` saves an
 machine to a file that you can edit.
 
 **Some built-in machines have their software in ROM and need nothing else.** Examples are
-`altmon`, `amon`, `sol20`, `rombasic`, `vg3vip`, `vg3sb`, and the SD Systems `sbc200`. The
+`altmon`, `amon`, `sol20`, `rombasic`, `vg3vip`, `vg3sb`, `poly88`, and the SD Systems `sbc200`. The
 other machines have at most a boot PROM, and they start with empty drives. They need media,
 which the next section is about. The machines chapter gives the full detail.
 
-**The `poly88` machine is not complete.** It has the video and keyboard board of the PolyMorphic
-POLY 88 and no processor, so it cannot run a program.
+**The `poly88` machine has no disk.** It is a PolyMorphic POLY 88 with 56K of RAM and its monitor in ROM. It
+loads programs from a tape file. The boards chapter shows how, in the section on `polycpu`.
 
 ## The examples, media included
 

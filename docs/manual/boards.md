@@ -163,6 +163,7 @@ The boards are in groups, in the same order as the sections below.
 | `8085` | an 8085 processor board. It runs all 8080 code, and adds RIM, SIM and the TRAP and RST interrupts |
 | `z80` | a Z80 processor board. The same bus, with a different instruction set |
 | `vgzcb` | Vector Graphic ZCB: a Z80 single board computer with PROM, RAM, a serial port and a parallel port |
+| `polycpu` | PolyMorphic Systems processor board: an 8080 with ROM, RAM, a serial port, a line clock and its own vectored interrupts |
 
 **Serial ports and consoles**
 
@@ -541,12 +542,12 @@ The machine file in the `dualsd` section uses this board.
 
 ## The processor boards
 
-The S-100 processor boards are `8080`, `8085`, `z80` and `vgzcb`. This section applies to all of
-them. The sections after it describe each one.
+The S-100 processor boards are `8080`, `8085`, `z80`, `vgzcb` and `polycpu`. This section applies to
+all of them. The sections after it describe each one.
 
 **The processor is a board like the other boards.** It plugs into the backplane, and you can
-remove it. With `-n`, you can build a machine with no processor. A processor board other than
-`vgzcb` decodes no ports and no addresses. It runs the program, and it drives the bus to do that. You can put a
+remove it. With `-n`, you can build a machine with no processor. The `8080`, `8085` and `z80` boards
+decode no ports and no addresses. They run the program, and they drive the bus to do that. You can put a
 `z80` where an `8080` was, and the bus, the other boards and the debugger all work the same.
 
 Every processor board has the same three properties:
@@ -776,6 +777,96 @@ parallel_port = 18
 To try this for one run, without a change to the machine file, start altairsim with
 `--set "cpu0 serial_port=0C" --set "cpu0 parallel_port=18"`. A guest that drives the parallel port
 of the `vgzcb` must use the new port.
+
+### `polycpu`: the PolyMorphic Systems processor board
+
+**The processor board of the PolyMorphic POLY 88 and System 88.** It is an 8080 with three ROM
+sockets, 512 bytes of RAM and an 8251 serial port. It also has a 50 or 60 Hz clock, a single-step
+circuit and its own vectored interrupts. Do not add an `8080` to a machine with this board, because `polycpu` is the
+processor. Everything in *The processor boards* above applies. The real board runs at 1.8432 MHz, so
+set `clock_hz = 1843200` for the real speed.
+
+**Start it with the built-in `poly88` machine.** That machine has this board, 56K of RAM at
+`0000`-`DFFF`, the `polyvti` board below and PolyMorphic's monitor 4.0 in ROM. The processor board
+answers each read at `0000`-`0FFF`, so a program gets the RAM from `1000`. The machine has no disk
+controller.
+
+1. Type `altairsim poly88`. The screen clears and shows only the cursor. The monitor prints no prompt.
+2. Type in the video window. Press `Ctrl-Z` for the front panel. It shows the registers and the
+   memory at the pointer.
+
+These keys enter and run a program at the front panel:
+
+| Key | What it does |
+|---|---|
+| `L`, a hex address, Return | Sets the memory pointer |
+| Two hex digits, Space | Stores the byte and goes to the next address |
+| `S`, then `P`, `H`, `D`, `B` or `A` | Sets the pointer to a saved register |
+| `J`, a hex number, Return | Stores two bytes, the low byte first |
+| `X` | Runs one instruction |
+| `G` | Runs the program. `Ctrl-Z` stops it |
+| `T` | Goes to the tape loader |
+
+For example, these keys put a small program at `0C80`, set the program counter to it, and run one
+instruction:
+
+1. Type `LC80` and press Return.
+2. Type `01 34 12 3C C3 84 0C` and press Space.
+3. Type `SP` and then `JC80`, and press Return.
+4. Press `X`. The `BC` line shows `1234`, and the `PC` line shows `0C83`.
+
+**To load a tape, connect a file to the `cassette` unit.** A tape file holds the bytes of the tape,
+not its sound. For example, these steps load PolyMorphic's BASIC. This machine file connects its tape
+file, `BASIC.CAS`, to `poly88`. Save it as `polybasic.toml`, in the folder that has the tape file:
+
+```toml
+[machine]
+name = "polybasic"
+base = "poly88"
+
+[[board]]
+id = "cpu0"
+
+  [board.unit.cassette]
+  connect = "in:BASIC.CAS"
+```
+
+1. Type `altairsim polybasic.toml`.
+2. Press `P` to select the PolyPhase tape format. `B` selects the older byte standard.
+3. Type `BASIC` and press Return. The monitor shows each record as it loads. A `?` shows a record
+   with a bad checksum.
+
+The program starts at the end of the tape.
+
+The 4K of memory and the 16 ports move together. These are the addresses for the default `base` of
+`0000`:
+
+| Address or port | What it is |
+|---|---|
+| `0000`-`0BFF` | Three 1K ROM sockets. An empty one reads `FF` |
+| `0C00`-`0DFF` | 512 bytes of RAM, repeated at `0E00`. A write also goes out on the bus |
+| `00`-`03` | The 8251: data at `00`, and status and command at `01` |
+| `04` | Bits 0 to 3 set the baud rate. Bit 4 selects the device: 0 is `cassette` and 1 is `printer` |
+| `08` | A write clears the interrupt of the line clock |
+| `0C` | A write arms single step |
+
+Put the ROMs in `[[board.socket]]` tables. With `base = 0000`, `at` is `0000`, `0400` or `0800`.
+
+**The interrupt order is the reverse of the MITS 88-VI.** `VI7` is the highest, and it gives `RST 0`.
+`VI0` is the lowest, and it gives `RST 7`. The board does not connect pin 73, so an `interrupt = int`
+on another board has no effect. `SHOW BUS IRQ` shows the vectors and gives a warning. Do not add a
+`virtc` to this machine.
+
+These are the other properties:
+
+| Property | What it sets |
+|---|---|
+| `base` | The address of the memory, `0000`, `8000` or `E000`. The ports are at `00`, `80` or `E0`. The processor starts at `0000` with each setting |
+| `line_hz` | The rate of the line clock, `50` or `60` |
+| `clock_interrupt` | The interrupt line of the line clock. PolyMorphic's software needs the default, `vi1` |
+| `serial_interrupt` | `vi3` or `none`, for the 8251. Monitor 4.0 needs the default, `vi3` |
+| `memory_disable` | With `true`, a 1 in bit 5 of port `04` removes the memory of the board until the bit is 0. The ports stay |
+| `phantom` | With `true`, the board pulls `PHANTOM*` for its own memory, so its writes do not change a memory board at the same address |
 
 ## Serial ports and consoles
 
@@ -3061,8 +3152,8 @@ the top left corner. To go back to the monitor, close the window.
 Without SDL3 the machine runs the same and shows no window. The command `DUMP F800-FBFF` shows the
 screen as bytes.
 
-The built-in `poly88` machine also has this board. That machine is not complete. It has no
-processor, so `RUN` does not work, but monitor commands such as `FILL` change the screen.
+The built-in `poly88` machine also has this board, with the `polycpu` processor board and
+PolyMorphic's monitor. *The processor boards* shows how to use it.
 
 ### `sol`: Processor Technology Sol-PC
 

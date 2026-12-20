@@ -16,7 +16,7 @@ the keyboard port. This file keeps what an emulator needs. It omits assembly, tr
 the full program listings.
 
 **Emulated** as the `polyvti` board (`docs/boards/polymorphic-vti.md`), as board 1.2 or later with the
-status port. The processor board is not emulated. It is in
+status port. The processor board is the `polycpu` board. It is in
 [PolyMorphic Systems 8080 CPU](PolyMorphic%20Systems%208080%20CPU.md).
 The chassis and the power supply are in
 [PolyMorphic Systems POLY 88](PolyMorphic%20Systems%20POLY%2088.md).

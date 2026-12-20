@@ -2289,11 +2289,11 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
                 Json w = Json::obj();
                 w["level"] = Json((long long)win);
                 w["encoder"] = Json(b->id);
-                uint8_t rst = (uint8_t)(0xC7 | ((win & 7) << 3));  // RST n
+                uint8_t rst = (uint8_t)(0xC7 | ((b->viRst(win) & 7) << 3));  // RST n
                 w["vector"] = Json((long long)rst);
                 d["winner"] = w;
                 std::snprintf(buf, sizeof buf, "winner: level %d via %s -> RST %d (%02X)\n",
-                              win, b->id.c_str(), win, rst);
+                              win, b->id.c_str(), b->viRst(win), rst);
                 text += buf;
                 break;
             }

@@ -18,6 +18,7 @@
 #include "boards/cadzilla.h"
 #include "boards/cromemco-dazzler.h"
 #include "boards/proctech-sol.h"
+#include "boards/polymorphic-cpu.h"
 #include "boards/polymorphic-vti.h"
 #include "boards/proctech-vdm1.h"
 #include "boards/sd-vdb8024.h"
@@ -417,6 +418,7 @@ int main(int argc, char** argv) {
     SolBoard::setResolver(resolveEndpoint);
     Vdb8024Board::setResolver(resolveEndpoint);  // its keyboard connects to an endpoint
     FwiiBoard::setResolver(resolveEndpoint);     // and so does the Flashwriter II's
+    PolyCpuBoard::setResolver(resolveEndpoint);  // the PolyMorphic processor board's
     VtiBoard::setResolver(resolveEndpoint);      // and the PolyMorphic VTI's
     PmmiBoard::setResolver(resolveEndpoint);     // the modem's phone line is an endpoint
     StrapSerialBoard::setResolver(resolveEndpoint);  // the gsio / propio strap-serial family's lines

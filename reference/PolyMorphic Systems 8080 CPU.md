@@ -19,7 +19,8 @@ sockets, an 8251 USART, a line-frequency clock, a single-step circuit and a vect
 encoder. This file keeps what an emulator needs. It omits the 8080 tutorial, the instruction
 tables and the soldering steps. The contents of the ROMs are not in these sources.
 
-**Not emulated.** The video and keyboard board is in
+**Emulated** as the `polycpu` board (`docs/boards/polymorphic-cpu.md`), as a Rev C board. The `poly88`
+machine has it, with monitor 4.0 (`roms/POLYMON40/`). The video and keyboard board is in
 [PolyMorphic Systems Video Terminal Interface](PolyMorphic%20Systems%20Video%20Terminal%20Interface.md).
 The chassis, the power supply and the first (1976) version of this board are in
 [PolyMorphic Systems POLY 88](PolyMorphic%20Systems%20POLY%2088.md). [Polex](Polex.md) is a modern ROM for
@@ -210,6 +211,7 @@ three.
 |---|---|
 | 2.0, 2.2 | **cut**: the 8251 does not interrupt |
 | 3.0 | **connected** |
+| 4.0 | **connected**: its vector for VI3 reads the 8251 (`roms/POLYMON40/POLYMON40.ASM`) |
 
 The Theory (p. 35) says only that the monitor ROM needs jumper K, and gives no version. In the 1976
 note, K is a trace that the owner cuts. In the Theory, K is a jumper that the owner adds.

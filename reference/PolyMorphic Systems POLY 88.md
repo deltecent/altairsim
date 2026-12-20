@@ -9,8 +9,9 @@ power supply, the processor board and the video board. This file keeps the facts
 and the facts about the **first** processor board. It omits the assembly steps, the parts lists, the
 video fault-finding section and the chip pinouts.
 
-**Partly emulated.** The `poly88` machine (`machines/poly88.toml`) has the VTI, as the `polyvti` board.
-The processor board is not emulated. Each board has its own file, and those files have the registers
+**Emulated** as the `poly88` machine (`machines/poly88.toml`). It has the VTI, as the `polyvti` board, and
+the Rev C processor board, as the `polycpu` board. It also has 56K of RAM. It does not have the first processor board, the cassette
+and printer interface boards, or the bus request pins. Each board has its own file, and those files have the registers
 and the ports:
 
 - [PolyMorphic Systems 8080 CPU](PolyMorphic%20Systems%208080%20CPU.md), from 1977 documents

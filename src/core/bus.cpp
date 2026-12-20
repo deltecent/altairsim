@@ -491,6 +491,12 @@ uint8_t Bus::memReadExact(uint16_t addr, uint8_t status) {
     return v;
 }
 
+bool Bus::latchedOnBoard(const BusCycle& c) const {
+    for (const Board* b : snoopers_)
+        if (b->enabled() && b->latchesWrite(c)) return true;
+    return false;
+}
+
 void Bus::memWriteExact(uint16_t addr, uint8_t data, uint8_t status) {
     BusCycle c{Cycle::MemWrite, addr, data, false};
     c.status = status;  // the master's asserted word; settle() ORs the fallback base on
@@ -499,7 +505,7 @@ void Bus::memWriteExact(uint16_t addr, uint8_t data, uint8_t status) {
     Decode d = scan(c);
     if (d.n > 1) reportContention(c, decoders(c));
 
-    unclaimed_ = (d.n == 0);
+    unclaimed_ = (d.n == 0) && !latchedOnBoard(c);
     contended_ = (d.n > 1);
     responder_ = d.first;
     // Nobody latched it. The byte is simply gone -- the write half of the
@@ -666,7 +672,7 @@ void Bus::memWrite(uint16_t addr, uint8_t data, uint8_t status) {
 
     BusCycle c{Cycle::MemWrite, addr, data, s.phantom};
     c.status = status;  // the master's asserted word; settle() ORs the fallback base on
-    unclaimed_ = (s.who == nullptr);
+    unclaimed_ = (s.who == nullptr) && !latchedOnBoard(c);
     responder_ = s.who;
     // Nobody latched it. The byte is simply gone -- the write half of the floating
     // bus, and what a guest write to ROM does. No rule about ROM was needed.

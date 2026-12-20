@@ -106,7 +106,7 @@ The unit `keyboard` takes `connect`. A machine file connects it to `console`, so
 - **Status bit 7 always reads 1.** On the real board it follows the strobe wire of the keyboard, so it shows that a key is down. The host line reports a key, but not its release. No listing that we have reads this bit.
 - **A new key waits for the old one.** The real latch takes a new key over an old key. Here the host line holds the new key back until the guest reads the old one, so text sent ahead of the guest is not lost (`DESIGN.md` §7.1). A guest that ignored the keyboard therefore gets the first key, and the real board gives it the last one.
 - **A guest can still lose keys from a fast paste.** Monitor 4.0 of the POLY 88 and Polex keep one key in their own RAM. Such a guest reads each key from the board at once. It can write a new key over one that its program has not read.
-- **The line clock on bus pin 55 is not driven.** Board F sends its vertical blanking to that pin, for the real-time clock of the POLY 88 processor board. No board in altairsim receives it.
+- **The line clock on bus pin 55 is not driven.** Board F sends its vertical blanking to that pin, for the real-time clock of the POLY 88 processor board. The `polycpu` board makes that clock itself, from its `line_hz` property.
 - **A processor access does not blank the picture.** On the real board, an access to the RAM darkens the rest of the current character. A guest cannot read this effect.
 - **50 Hz is not offered.** The guest cannot read the position of the raster on this board, so the setting would change nothing.
 - **The character set comes from the printed chart.** There is no dump of the MCM6571A. A program read the dots from three scans of the chart, and each difference was settled by eye. `src/boards/polymorphic-vti-font.h` lists them.
@@ -129,5 +129,5 @@ The last section runs PolyMorphic's own *Video Typewriter Routine* (Theory pp. 1
 
 - `reference/PolyMorphic Systems Video Terminal Interface.md`, the distilled emulation reference.
 - `reference/PolyMorphic Systems POLY 88.md` and `reference/PolyMorphic Systems 8080 CPU.md`, the machine around it.
-- `machines/poly88.toml`, the machine. It has this board and no processor yet.
+- `machines/poly88.toml`, the machine, and `docs/boards/polymorphic-cpu.md`, its processor board.
 - `docs/boards/vector-fwii.md` and `docs/boards/proctech-vdm1.md`, the nearest boards.

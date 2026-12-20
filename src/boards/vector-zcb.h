@@ -58,6 +58,10 @@ public:
     // the automatic wait state, which also falls on cycles that an off-board memory answers.
     bool wantsSnoop() const override { return true; }
     void snoop(const BusCycle& c) override;
+    bool latchesWrite(const BusCycle& c) const override {
+        uint16_t t;
+        return c.type == Cycle::MemWrite && onboard(c.addr, t) == Onboard::Ram;
+    }
 
     void reset(Reset r) override;
     void power() override;

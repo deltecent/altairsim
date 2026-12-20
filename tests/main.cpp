@@ -26,6 +26,7 @@
 #include "boards/sd-sbc.h"
 #include "boards/sd-vdb8024.h"
 #include "boards/vector-fwii.h"
+#include "boards/polymorphic-cpu.h"
 #include "boards/polymorphic-vti.h"
 #include "boards/vector-bitstreamer.h"
 #include "boards/vector-zcb.h"
@@ -164,6 +165,7 @@ const struct {
     {"vdb8024", test_vdb8024},
     {"vgfwii", test_fwii},
     {"polyvti", test_vti},
+    {"polycpu", test_polycpu},
     {"vgdmdc", test_dualmode},
     {"vgmdc", test_micropolis},
     {"vgbsii", test_bitstreamer2},
@@ -227,6 +229,7 @@ int main(int argc, char** argv) {
     altair::SolBoard::setResolver(altair::resolveEndpoint);
     altair::Vdb8024Board::setResolver(altair::resolveEndpoint);
     altair::FwiiBoard::setResolver(altair::resolveEndpoint);
+    altair::PolyCpuBoard::setResolver(altair::resolveEndpoint);
     altair::VtiBoard::setResolver(altair::resolveEndpoint);
     altair::PmmiBoard::setResolver(altair::resolveEndpoint);
     altair::StrapSerialBoard::setResolver(altair::resolveEndpoint);

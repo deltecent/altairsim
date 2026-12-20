@@ -131,6 +131,7 @@ Type the part before the bracket.
 |---|---|
 | `8080` | MITS 88-CPU: 8080A CPU board |
 | `8085` | Generic 8085 CPU board |
+| `polycpu` | PolyMorphic processor board: 8080, ROM, RAM, 8251, interrupts |
 | `vgzcb` | Vector Graphic ZCB: Z-80 single board computer |
 | `z80` | Generic Z80 CPU board |
 
@@ -253,7 +254,7 @@ Type the part before the bracket.
 | `northstar` | North Star MDS-A single-density floppy: the controller at E800 and its boot PROM. You supply the disk. |
 | `northstardd` | North Star MDS-A-D double-density floppy: the controller at E800 and its boot PROM. You supply the disk. |
 | `original` | The Altair as it actually left Albuquerque. |
-| `poly88` | A PolyMorphic Systems POLY 88, not complete: the video and keyboard board, and no processor yet. |
+| `poly88` | A PolyMorphic Systems POLY 88: 8080 with monitor 4.0, 56K of RAM, and the video board. |
 | `ps2` | The machine MITS Programming System II ran on: basic8k's cards, but not basic8k's bootstrap. |
 | `ps2int` | MITS Programming System II, WITH INTERRUPTS. `ps2` with A9 down and an 88-VI/RTC in it. |
 | `rombasic` | MITS Extended ROM BASIC 16K -- Extended BASIC that runs directly out of ROM. |

@@ -76,6 +76,10 @@ public:
     void serialize(StateWriter& w) const override;
     void deserialize(StateReader& r) override;
 
+protected:
+    // For a board that is this processor and more (polymorphic-cpu.h).
+    Cpu8080& core() { return *core_; }
+
 private:
     void publishPolicy();
 

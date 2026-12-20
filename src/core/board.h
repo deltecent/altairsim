@@ -230,6 +230,15 @@ public:
     // whose answer here changes calls decodeChanged(), as for decodes().
     virtual bool readsOnBoard(const BusCycle&) const { return false; }
 
+    // DO MY OWN CHIPS TAKE THIS MEMORY WRITE IN snoop(), WITHOUT A DECODE?
+    //
+    // The RAM on such a board takes the byte and the write still goes out to the
+    // bus, so the board does not decode it (two decodes would be contention). With
+    // no memory board under it, the bus would then count the byte as lost, and
+    // DEPOSIT would say so of a byte that landed. Asked only when no board decodes
+    // the write, and only of a board that snoops. Pure, like decodes().
+    virtual bool latchesWrite(const BusCycle&) const { return false; }
+
     // IS MY MEMORY DECODE THE SAME FOR EVERY ADDRESS IN A 256-BYTE PAGE?
     //
     // Nearly always yes: S-100 memory decoding comes off the HIGH address lines,
@@ -406,6 +415,10 @@ public:
     // PURE AND SIDE-EFFECT-FREE, like assertsInt(), which is derived from exactly the
     // same state. A SHOW command must not perturb the machine it is describing.
     virtual int intWinner() const { return -1; }
+
+    // Which RST a board that watches the VI lines gives for VI`line`. An 88-VI gives
+    // RST n for VIn. The PolyMorphic processor board is wired the other way round.
+    virtual int viRst(int line) const { return line; }
 
     // "MY INTERRUPT PIN MAY HAVE MOVED." The exact analogue of decodeChanged(),
     // and for the same reason: the bus CACHES the wire -- it keeps a running

@@ -531,6 +531,7 @@ private:
 
     // The exact path. THIS IS THE DEFINITION OF CORRECTNESS; the tables above are
     // a cache OF it, and the verifier checks them AGAINST it.
+    bool    latchedOnBoard(const BusCycle& c) const;  // Board::latchesWrite, over the snoopers
     uint8_t memReadExact(uint16_t addr, uint8_t status = 0);
     void memWriteExact(uint16_t addr, uint8_t data, uint8_t status = 0);
     uint8_t ioReadExact(uint8_t port, uint8_t status = 0);

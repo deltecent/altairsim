@@ -270,14 +270,17 @@ INTERRUPTS
 
 `MASKED` is the row worth knowing about: the line is **still being pulled**, and the 88-VI's current-level register is refusing it. That is exactly what a service routine does to itself on entry (so that its own level cannot interrupt it), and in every other view it is indistinguishable from a lost interrupt.
 
+A board other than an 88-VI can watch the lines. The second row of the report is then `VI`, with the id of that board. On the PolyMorphic `polycpu`, the order is reversed: `VI7` is the highest and gives `RST 0`. The `VECTOR` column shows the vectors of the board that is in the machine.
+
 ### It tells you when your machine is wrong
 
-Like `SHOW BUS CONTENTION`, this view has opinions, because the two ways of mis-wiring interrupts both produce a machine that runs, looks right, and never interrupts:
+Like `SHOW BUS CONTENTION`, this view has opinions, because each of these ways of mis-wiring interrupts produces a machine that runs, looks right, and never interrupts:
 
 - **A `vi*` strap with no 88-VI in the machine.** Nothing watches the VI lines, so the card pulls its wire and the wire goes nowhere. *This simulator shipped that bug for months:* a `vi3` strap parsed, validated, saved, and drove nothing.
 - **An `int` strap *with* an 88-VI present.** The manual forbids it outright — *"A system designed to use the 88-VI may not have any I/O board strapped for single level interrupt"* — and it fails as a wrong vector rather than an error.
+- **An `int` strap with a processor board that does not connect pin 73**, which is the `polycpu`. The interrupt goes nowhere.
 
-Both are reported by name under `WARNINGS`, along with a pin 73 that is asserted while the CPU has interrupts disabled.
+Each one is reported by name under `WARNINGS`, along with a pin 73 that is asserted while the CPU has interrupts disabled.
 
 **Straps are found generically.** Every interrupt jumper in the machine — the 2SIO's (one per channel), the 88-SIO's two, the disk controller's, the 88-VI's own RTC — comes from one constructor, so a board added next year appears in this view for free, with no list to maintain anywhere. A bare `SHOW BUS` prints a short `INTERRUPTS` summary of the same thing.
 

@@ -110,6 +110,8 @@ void test_roms() {
         // sdmonv21 is the SD (VDB-8024 video console, ports 00/01) sibling of msmonr21;
         // same E000 window and size, a different console driver -- and a different CRC.
         {"sdmonv21", 0xE000, 0xE7FF, 2048, 0x4B101B4Bu, true},
+        // PolyMorphic monitor 4.0 for the POLY 88, the first of the three 1K sockets.
+        {"polymon40", 0x0000, 0x03FF, 1024, 0x0BAA1A4Cu, true},
         // Vector Graphic Monitor 4.3, a binary image with no listing. A .BIN has no address of
         // its own, so the range starts at 0000; the machine file mounts it at E000.
         {"vgmon43", 0x0000, 0x0FFF, 4096, 0x29A0FCEEu, true},
