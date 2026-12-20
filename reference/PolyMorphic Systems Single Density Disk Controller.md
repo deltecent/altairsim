@@ -16,7 +16,8 @@ The chips have their own files: [Motorola 6852](Motorola%206852.md) and [Intel 8
 The later controllers are in
 [Double Density Disk Controllers](PolyMorphic%20Systems%20Double%20Density%20Disk%20Controllers.md).
 
-**Not emulated.**
+**Emulated** as the `polysd` board (`docs/boards/polymorphic-sd.md`), on the `poly8813` machine. The disk
+image holds the data bytes alone, and the board makes the sync, the header and the checksum of section 7.
 
 ---
 
@@ -166,6 +167,9 @@ Values 04h to 0Fh at port 2B set or reset one bit of port C, from INTE B (04 off
 - **Step.** STEP goes on and off at once, and the ROM then waits for three sector times.
 - **Track 0.** At the first use of a drive, the ROM steps in 35 times. It then steps out until PB4 = 1.
 - **Not ready.** With no sector interrupts, the 60 Hz clock ends the wait. The error code is 0106h.
+- **No disk at the start.** The ROM prints `(Error 0306)`, and not 0106. The routine that reads the
+  directory changes the code. The *System 88 User's Manual* gives its meaning: "I can't read the
+  directory-no disk or door open".
 
 | Error code | Meaning |
 |---|---|
@@ -180,7 +184,8 @@ Values 04h to 0Fh at port 2B set or reset one bit of port C, from INTE B (04 off
 
 ## 7. The sector, as the ROM writes and reads it
 
-**⚠ Open.** This comes from `DISK75.ASM`. Bootmod 1.2, a modern ROM, reads the same sync characters, two
+**⚠ Open.** This comes from `DISK75.ASM`. Exec 96 boots, reads and writes with this format on the
+`polysd` board, but the board was made from the same source. Bootmod 1.2, a modern ROM, reads the same sync characters, two
 header bytes, data and checksum ([Polex](Polex.md) §11). No PolyMorphic document for the format was checked. A
 disk image in hand (`EXEC961.PM`, 89,600 bytes = 35 × 10 × 256) holds the data bytes alone.
 

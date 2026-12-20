@@ -31,6 +31,7 @@ what is actually in one.
 | `northstardd` | North Star MDS-A-D double-density floppy: the controller at E800 and its boot PROM. You supply the disk. |
 | `original` | The Altair as it actually left Albuquerque. |
 | `poly88` | A PolyMorphic Systems POLY 88: 8080 with monitor 4.0, 56K of RAM, and the video board. |
+| `poly8813` | A PolyMorphic Systems 8813: 8080 with disk ROMs 7.5, 56K of RAM, and three 5.25" drives. |
 | `ps2` | The machine MITS Programming System II ran on: basic8k's cards, but not basic8k's bootstrap. |
 | `ps2int` | MITS Programming System II, WITH INTERRUPTS. `ps2` with A9 down and an 88-VI/RTC in it. |
 | `rombasic` | MITS Extended ROM BASIC 16K -- Extended BASIC that runs directly out of ROM. |

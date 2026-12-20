@@ -462,8 +462,8 @@ add_library(altair_core STATIC
   src/chips/intel8251.cpp
   # The Intel 8255A PPI, modes 0 and 1. The Vector Graphic ZCB carries one (src/chips/intel8255.h).
   src/chips/intel8255.cpp
-  # The Motorola MC6852 synchronous serial adapter, for a disk controller that uses one as
-  # its data path (src/chips/mc6852.h). No board has it yet.
+  # The Motorola MC6852 synchronous serial adapter, the data path of the PolyMorphic
+  # single-density disk controller (src/chips/mc6852.h).
   src/chips/mc6852.cpp
   src/chips/wd17xx.cpp
   # The NEC uPD765A (Intel 8272) -- the CompuPro Disk 1A's FDC (src/chips/upd765.h).
@@ -628,6 +628,9 @@ add_library(altair_core STATIC
   # The PolyMorphic processor board: an 8080 with its ROM, RAM, 8251, interrupt encoder, line
   # clock and single step on one board. See polymorphic-cpu.h.
   src/boards/polymorphic-cpu.cpp
+  # PolyMorphic single-density disk controller: a 6852, an 8255 and three 5.25" drives at
+  # ports 20-2F. See polymorphic-sd.h.
+  src/boards/polymorphic-sd.cpp
   # The Vector Graphic Dual-Mode Disk Controller, floppy half: a 512-byte buffer RAM behind
   # four ports, and 275-byte hard-sector slots. See vector-dualmode.h.
   src/boards/vector-dualmode.cpp
@@ -907,6 +910,7 @@ add_executable(altair_tests
   tests/test_fwii.cpp
   tests/test_vti.cpp
   tests/test_polycpu.cpp
+  tests/test_polysd.cpp
   tests/test_dualmode.cpp
   tests/test_micropolis.cpp
   tests/test_bitstreamer2.cpp

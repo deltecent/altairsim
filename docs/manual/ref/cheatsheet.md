@@ -162,6 +162,7 @@ Type the part before the bracket.
 | `mds` | MITS 88-MDS: 5.25" minidisk controller |
 | `mdsa` | North Star MDS-A: single-density 5.25" floppy controller |
 | `mdsad` | North Star MDS-A-D: double-density 5.25" floppy controller |
+| `polysd` | PolyMorphic single-density disk: 5.25" controller, 3 drives |
 | `tarbell` | Tarbell #1011: single-density floppy controller |
 | `tarbelldd` | Tarbell #2022: double-density floppy controller |
 | `versafloppy` | SD Systems VersaFloppy I/II: WD177x floppy controller |
@@ -255,6 +256,7 @@ Type the part before the bracket.
 | `northstardd` | North Star MDS-A-D double-density floppy: the controller at E800 and its boot PROM. You supply the disk. |
 | `original` | The Altair as it actually left Albuquerque. |
 | `poly88` | A PolyMorphic Systems POLY 88: 8080 with monitor 4.0, 56K of RAM, and the video board. |
+| `poly8813` | A PolyMorphic Systems 8813: 8080 with disk ROMs 7.5, 56K of RAM, and three 5.25" drives. |
 | `ps2` | The machine MITS Programming System II ran on: basic8k's cards, but not basic8k's bootstrap. |
 | `ps2int` | MITS Programming System II, WITH INTERRUPTS. `ps2` with A9 down and an 88-VI/RTC in it. |
 | `rombasic` | MITS Extended ROM BASIC 16K -- Extended BASIC that runs directly out of ROM. |

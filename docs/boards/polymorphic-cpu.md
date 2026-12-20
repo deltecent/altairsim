@@ -30,6 +30,7 @@ Solder pads set the options. One jumper selects `0000`, `8000` or `E000` for the
 | Monitor 4.0, source and listing | `roms/POLYMON40/` | What a guest does with the board |
 | Polex 3.11, source and listing | `roms/POLEX311/` | What a guest does with `memory_disable` and `phantom` |
 | Bootmod 1.2, source and listing | `roms/BOOTMOD/` | What a guest does with the third socket |
+| Disk ROMs 7.5, source and listing | `roms/POLYDISK75-2/` | What a guest does with VI5 and all three sockets |
 | Helper Monitor 1.2, source and listing | `roms/HELPRMON/` | What a guest does with the `printer` unit and its own routine for VI3 |
 | Intel 8251 data sheet | `reference/Intel 8251 USART.md` | The serial chip |
 
@@ -83,7 +84,7 @@ The mode word of the 8251 selects the factor. Synchronous mode uses the ×1 colu
 |---|---|---|
 | VI7 | RST 0, `0000` | The same address as a reset |
 | VI6 | RST 1, `0008` | |
-| VI5 | RST 2, `0010` | |
+| VI5 | RST 2, `0010` | The sector interrupt of the `polysd` board |
 | VI4 | RST 3, `0018` | |
 | VI3 | RST 4, `0020` | The 8251, through jumper K |
 | VI2 | RST 5, `0028` | The keyboard of the `polyvti` board |
@@ -175,6 +176,8 @@ The tests run Bootmod 1.2 from the third socket, with Polex in the second. `BO` 
 
 The tests run the Helper Monitor 1.2 from the second socket, with the default settings and 56K of RAM. They use its `K`, `D`, `N`, `B`, `H`, `G` and `L` commands. `H` and `L` read the `printer` unit. `BASIC.CAS` was loaded by hand with `L`, and BASIC starts.
 
+`tests/test_polysd.cpp` runs the version 7.5 disk ROMs from the second and third sockets, with a `polysd` board and the `polyvti` at `1800`. Exec starts and reads and writes its disk.
+
 Nothing here was compared with a real POLY 88.
 
 ## References
@@ -186,5 +189,6 @@ Nothing here was compared with a real POLY 88.
 - `roms/BOOTMOD/README.md`, the disk boot module for Polex.
 - `roms/HELPRMON/README.md`, the Helper Monitor and its commands.
 - `machines/poly88.toml`, the machine. It also has 56K of RAM, which the POLY 88 was not supplied with.
+- `machines/poly8813.toml`, the machine with disks, and `docs/boards/polymorphic-sd.md`, its disk controller.
 - `docs/boards/polymorphic-vti.md`, the screen and the keyboard.
 - `docs/boards/vector-zcb.md`, the nearest board.

@@ -1,0 +1,75 @@
+# A PolyMorphic Systems 8813: 8080 with disk ROMs 7.5, 56K of RAM, and three 5.25" drives.
+#
+#     altairsim poly8813
+#
+# It is also the 8810, and a POLY 88 with disk software. They have the same boards in a different
+# cabinet, and fewer drives.
+#
+# The machine starts with no disk, so the ROM shows (Error 0306): no disk, or an open drive door.
+# Mount a system disk in drive 1, then start from the reset:
+#
+#     MOUNT sd0:drive0 "system.pm"
+#     RESET
+#     RUN 0
+#
+# The guest calls the drives 1, 2 and 3. They are drive0, drive1 and drive2 here.
+#
+# THE SCREEN IS AT 1800, NOT F800. The disk software needs it there, and the keyboard is then at
+# port 18. The disk ROM gives these addresses to monitor 4.0, which is the same ROM as in poly88.
+#
+# See reference/PolyMorphic Systems Single Density Disk Controller.md, docs/boards/polymorphic-sd.md,
+# docs/boards/polymorphic-cpu.md and docs/boards/polymorphic-vti.md.
+
+[machine]
+name    = "poly8813"
+startup = ["RUN"]          # from the reset at 0000, which is the monitor ROM
+
+# The machine is run from its video window, so a window that can take the keyboard takes it.
+[display]
+focus    = true
+keyboard = "console"
+
+# THE PROCESSOR BOARD. Its crystal is 16.5888 MHz, divided by 9. The monitor calls the disk ROM at
+# 0400 after a reset. The two disk ROMs are version 7.5, one program in two parts.
+[[board]]
+type     = "polycpu"
+id       = "cpu0"
+clock_hz = 1843200
+
+  [[board.socket]]
+  at    = 0000
+  mount = "builtin:polymon40"
+
+  [[board.socket]]
+  at    = 0400
+  mount = "builtin:polydisk75-2"
+
+  [[board.socket]]
+  at    = 0800
+  mount = "builtin:polydisk75-1"
+
+# 56K OF RAM, 2000-FFFF, the most that the System 88 Users Manual gives. There is none at
+# 1000-1FFF, because the screen is there.
+[[board]]
+type = "memory"
+id   = "mem0"
+
+  [[board.region]]
+  type = "ram"
+  at   = 2000
+  size = "56K"
+
+# THE VIDEO TERMINAL INTERFACE, with its 1K of screen RAM at 1800 and JMP2 on VI2.
+[[board]]
+type      = "polyvti"
+id        = "vti0"
+base      = 1800
+interrupt = "vi2"
+
+  [board.unit.keyboard]
+  connect = "console"
+
+# THE DISK CONTROLLER, at ports 20-2F and on VI5. Both are fixed on the board.
+[[board]]
+type = "polysd"
+id   = "sd0"
