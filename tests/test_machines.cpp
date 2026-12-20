@@ -189,6 +189,8 @@ void test_machines() {
 
     Machine mp;
     CHECK(loadMachine(*poly, mp, err), "poly88 loads");
+    CHECK(mp.startup.size() == 1 && mp.startup[0] == "RUN",
+          "and starts its monitor ROM when altairsim starts");
     Board* vti = mp.find("vti0");
     CHECK(vti != nullptr && vti->type() == "polyvti", "its screen is the PolyMorphic VTI");
     if (vti) {

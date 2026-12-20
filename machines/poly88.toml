@@ -16,7 +16,13 @@
 # docs/boards/polymorphic-vti.md.
 
 [machine]
-name = "poly88"
+name    = "poly88"
+startup = ["RUN"]          # from the reset at 0000, which is the monitor ROM
+
+# The machine is run from its video window, so a window that can take the keyboard takes it.
+[display]
+focus    = true
+keyboard = "console"
 
 # THE PROCESSOR BOARD. Its crystal is 16.5888 MHz, divided by 9. The line clock is on VI1 and
 # the 8251 on VI3, as monitor 4.0 needs. The other two ROM sockets are empty and read FF.
