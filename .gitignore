@@ -107,6 +107,10 @@ disks/**
 !disks/mits-88mds/cpm22/BIOS.ASM
 !disks/mits-88mds/cpm22/BOOT.ASM
 !disks/tarbell-sd/cpm22/buffered/BIOS (1).ASM
+# SD2DD: the guest program that makes a double density Exec disk. tests/test_polydd.cpp runs the HEX.
+!disks/polymorphic-dd/exec/SD2DD.ASM
+!disks/polymorphic-dd/exec/SD2DD.HEX
+!disks/polymorphic-dd/exec/SD2DD.PRN
 
 # tests/media/ is the simulator's own test media -- every image in it is there because a test
 # reads it, so it is committed on purpose. examples/ is never a simulator fixture -- an example

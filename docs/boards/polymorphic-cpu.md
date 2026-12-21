@@ -31,7 +31,7 @@ Solder pads set the options. One jumper selects `0000`, `8000` or `E000` for the
 | Polex 3.11, source and listing | `roms/POLEX311/` | What a guest does with `memory_disable` and `phantom` |
 | Bootmod 1.2, source and listing | `roms/BOOTMOD/` | What a guest does with the third socket |
 | Disk ROMs 7.5, source and listing | `roms/POLYDISK75-2/` | What a guest does with VI5 and all three sockets |
-| ROMs 8.1, source and listing | `roms/POLYMON81/`, `roms/POLYDISK81-2/`, `roms/POLYDISK81-1/` | The set for the double-density controllers, which are not emulated |
+| ROMs 8.1, source and listing | `roms/POLYMON81/`, `roms/POLYDISK81-2/`, `roms/POLYDISK81-1/` | The set for the double-density controllers. It boots from the 5.25" one, `polydd` |
 | Helper Monitor 1.2, source and listing | `roms/HELPRMON/` | What a guest does with the `printer` unit and its own routine for VI3 |
 | Intel 8251 data sheet | `reference/Intel 8251 USART.md` | The serial chip |
 
@@ -191,5 +191,6 @@ Nothing here was compared with a real POLY 88.
 - `roms/HELPRMON/README.md`, the Helper Monitor and its commands.
 - `machines/poly88.toml`, the machine. It also has 56K of RAM, which the POLY 88 was not supplied with.
 - `machines/poly8813.toml`, the machine with disks, and `docs/boards/polymorphic-sd.md`, its disk controller.
+- `machines/poly8813dd.toml`, the machine with the 8.1 ROMs, and `docs/boards/polymorphic-dd.md`, its disk controller.
 - `docs/boards/polymorphic-vti.md`, the screen and the keyboard.
 - `docs/boards/vector-zcb.md`, the nearest board.

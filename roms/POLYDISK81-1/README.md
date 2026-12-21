@@ -14,7 +14,8 @@ It holds the disk routine. Drives 4 to 7 use the 8" double-density controller, w
 registers at `1FE0`–`1FEF` and its data at `1000`. Drives 1 to 3 use the 5.25" controller at
 `1C00`–`1DFF`.
 
-**The set does not boot here**, because altairsim does not emulate a double-density controller yet.
+**The set boots Exec from the 5.25" controller, `polydd`**, in the built-in `poly8813dd` machine. altairsim does not
+emulate the 8" controller.
 
 ## Source
 

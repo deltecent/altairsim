@@ -268,17 +268,19 @@ altairsim also mounts these 5¼-inch images. The size of the file selects the fo
 | PolyMorphic, single density | 89,600 | `polysd` |
 | North Star, double density | 179,200 | `mdsad` |
 | North Star, double density, two sides | 358,400 | `mdsad` |
+| PolyMorphic, double density | 358,400 | `polydd` |
 | Vector Graphic (Micropolis), one side | 338,800 | `vgmdc`, `vgdmdc` |
 | Vector Graphic (Micropolis), two sides | 677,600 | `vgmdc`, `vgdmdc` |
 
 SIMH's `MDSAD` device uses the same North Star sector sizes, 256 and 512 bytes. SIMH's `MFDC`
 device uses the same 275-byte Micropolis sector, the `.vgi` format.
 
-A North Star image and a PolyMorphic image have the same size, so each board mounts both. The guest
-reads only the disks that were made for its controller.
+A North Star image and a PolyMorphic image have the same size, in single density and also in double
+density, so each board mounts both. The guest reads only the disks that were made for its controller.
 
 The built-in machines `northstar` and `northstardd` have the North Star controllers. The built-in
-machine `poly8813` has the PolyMorphic controller. The built-in
+machine `poly8813` has the PolyMorphic single-density controller, and `poly8813dd` has the
+double-density one. The built-in
 machines `vg3sb` and `vg3vip` have Vector Graphic controllers. You supply the disk image.
 
 ### Files only, and ImageDisk files

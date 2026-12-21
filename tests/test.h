@@ -128,6 +128,7 @@ void test_fwii();
 void test_vti();
 void test_polycpu();
 void test_polysd();
+void test_polydd();
 void test_dualmode();
 void test_micropolis();
 void test_bitstreamer2();

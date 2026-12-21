@@ -1,9 +1,10 @@
-# A PolyMorphic Systems 8813: 8080 with disk ROMs 7.5, 56K of RAM, and three 5.25" drives.
+# A PolyMorphic Systems 8813 with single density: 8080 with disk ROMs 7.5, 56K of RAM, and three 5.25" drives.
 #
 #     altairsim poly8813
 #
 # It is also the 8810, and a POLY 88 with disk software. They have the same boards in a different
-# cabinet, and fewer drives.
+# cabinet, and fewer drives. The poly8813dd machine is the 8813 with double density, with the
+# version 8.1 ROMs.
 #
 # The machine starts with no disk, so the ROM shows (Error 0306): no disk, or an open drive door.
 # Mount a system disk in drive 1, then start from the reset:

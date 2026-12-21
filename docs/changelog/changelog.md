@@ -84,7 +84,17 @@ starts as it does at power-on.
 
 **New built-in ROMs: the PolyMorphic System 88 ROMs version 8.1**, `polymon81`, `polydisk81-2` and
 `polydisk81-1`, with source that PolyMorphic's MACRO-88 assembler builds to the same bytes. They are
-for the double-density disk controllers, which altairsim does not emulate yet, so they do not boot.
+for the double-density disk controllers. They boot Exec from the new `polydd` board.
+
+**New board: the PolyMorphic Systems 5¼-inch double-density disk controller, `polydd`.** It has three
+two-sided drives with 35 cylinders and 10 hard sectors, and the host works through its memory at `1C00` to
+`1EFF`. The real board has its own Z80. altairsim does not run that Z80. It does what the board's ROM
+does with each command. A disk image holds the 358,400 bytes of data. `FAULT` works on its disks.
+
+**New machine: `poly8813dd`, a PolyMorphic 8813 with the double-density controller.** It has the version
+8.1 ROMs, 56K of RAM, the screen at `1800` and the `polydd` board. It boots Exec from a disk image that
+you supply. The *User Manual* shows how to make one from the single-density `EXEC961.PM`. The
+description of `poly8813` now says that it has the single-density controller.
 
 ## 1.4.1
 

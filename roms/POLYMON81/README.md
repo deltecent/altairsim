@@ -13,8 +13,8 @@ Monitor 8.1 is [monitor 4.0](../POLYMON40/README.md) without the cassette tape l
 loader are zeros. It adds an interrupt routine for a clock on VI6 that reads ports `F4`, `F8` and `FC`.
 The bytes of each 8.1 PROM add to `FF` (an 8-bit sum). The last byte adjusts the sum.
 
-**The set does not boot here.** The 8.1 disk ROMs need a double-density disk controller, and altairsim
-does not emulate one yet.
+**The set boots Exec from the 5.25" double-density controller, `polydd`.** The built-in `poly8813dd`
+machine has this set and that board. altairsim does not emulate the 8" double-density controller.
 
 ## Source
 

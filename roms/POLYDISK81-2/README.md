@@ -15,7 +15,8 @@ It is 1K of 8080 code for the second ROM socket of the
 - A double-density disk controller: the 5.25" controller for drives 1 to 3, or the 8" controller for
   drives 4 to 7. Version 8.1 does not support the single-density controller, `polysd`.
 
-**The set does not boot here**, because altairsim does not emulate a double-density controller yet.
+**The set boots Exec from the 5.25" controller, `polydd`**, in the built-in `poly8813dd` machine. altairsim does not
+emulate the 8" controller.
 
 ## What it does
 

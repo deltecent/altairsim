@@ -168,6 +168,7 @@ const struct {
     {"polyvti", test_vti},
     {"polycpu", test_polycpu},
     {"polysd", test_polysd},
+    {"polydd", test_polydd},
     {"vgdmdc", test_dualmode},
     {"vgmdc", test_micropolis},
     {"vgbsii", test_bitstreamer2},

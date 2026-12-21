@@ -205,7 +205,7 @@ const char* boardCategory(const std::string& n) {
     if (n == "dcdd" || n == "mds" || n == "fdcplus" || n == "hdsk" || n == "versafloppy" ||
         n == "tarbell" || n == "tarbelldd" || n == "jadedd" || n == "disk1" || n == "disk1a" || n == "mdriveh" || n == "16fdc" ||
         n == "64fdc" || n == "icom" || n == "dualsd" || n == "dualide" || n == "mdsa" || n == "mdsad" || n == "vgdmdc" || n == "vgmdc" ||
-        n == "polysd") return "Disk";
+        n == "polysd" || n == "polydd") return "Disk";
     if (n == "2sio" || n == "sio" || n == "sbc" || n == "pmmi" ||
         n == "turnkey" || n == "gsio" || n == "io4" || n == "interfacer1" || n == "propio" || n == "vgbsii" || n == "vgbs") return "Serial";
     if (n == "acr" || n == "uio") return "Tape";

@@ -1,0 +1,353 @@
+
+
+                ;==============================================================
+                ;SD2DD: copy a System 88 disk from the single density drive 1
+                ;to the 5.25" double density drive 1.
+                ;
+                ;It runs under the version 7.5 disk PROMs, with a single
+                ;density controller and a 5.25" double density controller in
+                ;the same machine. It reads the 350 sectors of the single
+                ;density disk with the PROM's DIO, and writes them to sectors
+                ;0-349 of the double density disk. It writes zeros to sectors
+                ;350-1399. It reads back each group of sectors that it writes,
+                ;and compares them with what it wrote.
+                ;
+                ;The double density disk must be formatted. SD2DD does not
+                ;format it.
+                ;
+                ;Start it at 3200H. At the end it prints a message and goes
+                ;back to Exec. An error goes to Exec as an error code:
+                ;  0101-01FF from the double density controller
+                ;  0107      no double density controller
+                ;  0108      bad checksum in a page from the controller
+                ;  other     from the single density DIO
+                ;A sector that reads back different prints its group's first
+                ;sector number.
+                ;
+                ;The double density routines follow DIO5 in the version 8.1
+                ;PROM 035115. It assembles with DRI ASM and with MACRO-88.
+                ;==============================================================
+                
+                ;Version 7.5 PROM entry points
+ 03D1 =         DEOUT	EQU	03D1H		;print DE in hex on the screen
+ 0403 =         WARM	EQU	0403H		;warm start: back to Exec
+ 0406 =         DIO	EQU	0406H		;do disk I/O
+ 040C =         MSG	EQU	040CH		;print the string at HL, 0 at the end
+ 040F =         ERR	EQU	040FH		;report the error code in DE
+ 2D90 =         DONT	EQU	2D90H		;not zero: no interrupt characters
+                
+                ;5.25" double density controller control area
+ 1C00 =         D5ADDR	EQU	1C00H		;first sector, or disk size
+ 1C02 =         D5UNIT	EQU	1C02H		;drive, 1-3
+ 1C03 =         D5PAGS	EQU	1C03H		;number of pages (sectors)
+ 1C04 =         D5STAT	EQU	1C04H		;command, state or error
+ 1C05 =         D5PSW	EQU	1C05H		;0 = PAGE0, not 0 = PAGE1
+ 1CFE =         PAGE0	EQU	1CFEH		;256 data bytes and a checksum
+ 1DFF =         PAGE1	EQU	1DFFH		;256 data bytes and a checksum
+                
+                ;Controller states
+ 00CF =         WORKNG	EQU	0CFH		;command taken, next page can go
+ 00F8 =         WSTART	EQU	0F8H		;begin a write
+ 00F9 =         RSTART	EQU	0F9H		;begin a read
+ 00FB =         PWRITE	EQU	0FBH		;write this page
+ 00FC =         PREAD	EQU	0FCH		;read the next page
+ 00FD =         BOOTNG	EQU	0FDH		;controller self test
+ 00FE =         ERRACK	EQU	0FEH		;host saw the error
+                
+ 015E =         SDSECS	EQU	350		;sectors on a single density disk
+ 0578 =         DDSECS	EQU	1400		;sectors on a double density disk
+ 0019 =         GROUP	EQU	25		;sectors moved at one time
+ 1900 =         GRPLEN	EQU	GROUP*256	;bytes in one group
+ 000D =         CR	EQU	0DH
+                
+ 3200           	ORG	3200H
+                
+ 3200 31D134    START:	LXI	SP,STACK
+ 3203 21F533    	LXI	H,HELLO
+ 3206 CD0C04    	CALL	MSG
+ 3209 CDAD32    	CALL	DDRDY		;is the controller ready?
+ 320C DAA632    	JC	FAIL
+ 320F 210000    	LXI	H,0		;first sector
+ 3212 228E34    	SHLD	LSN
+                
+                ;Get the next group: from the single density disk, or zeros
+ 3215 2A8E34    NEXT:	LHLD	LSN
+ 3218 11A2FE    	LXI	D,-SDSECS	;past the single density disk?
+ 321B 19        	DAD	D
+ 321C DA3332    	JC	ZERO		;y: zeros
+ 321F 2A8E34    	LHLD	LSN		;disk address
+ 3222 11D134    	LXI	D,BUF		;memory address
+ 3225 010101    	LXI	B,0101H		;read, unit 1
+ 3228 3E19      	MVI	A,GROUP
+ 322A CD0604    	CALL	DIO
+ 322D DAA632    	JC	FAIL
+ 3230 C34232    	JMP	COPY
+ 3233 21D134    ZERO:	LXI	H,BUF
+ 3236 010019    	LXI	B,GRPLEN
+ 3239 3600      ZERO1:	MVI	M,0
+ 323B 23        	INX	H
+ 323C 0B        	DCX	B
+ 323D 78        	MOV	A,B
+ 323E B1        	ORA	C
+ 323F C23932    	JNZ	ZERO1
+                
+                ;Write the group, read it back and compare
+ 3242 2A8E34    COPY:	LHLD	LSN
+ 3245 11D134    	LXI	D,BUF
+ 3248 CDE432    	CALL	DDWR
+ 324B DAA632    	JC	FAIL
+ 324E 2A8E34    	LHLD	LSN
+ 3251 11D14D    	LXI	D,BACK
+ 3254 CD5533    	CALL	DDRD
+ 3257 DAA632    	JC	FAIL
+ 325A 21D134    	LXI	H,BUF
+ 325D 11D14D    	LXI	D,BACK
+ 3260 010019    	LXI	B,GRPLEN
+ 3263 1A        SAME:	LDAX	D
+ 3264 BE        	CMP	M
+ 3265 C29032    	JNZ	DIFF
+ 3268 23        	INX	H
+ 3269 13        	INX	D
+ 326A 0B        	DCX	B
+ 326B 78        	MOV	A,B
+ 326C B1        	ORA	C
+ 326D C26332    	JNZ	SAME
+ 3270 212E34    	LXI	H,DOT		;one dot for each group
+ 3273 CD0C04    	CALL	MSG
+ 3276 2A8E34    	LHLD	LSN		;next group
+ 3279 111900    	LXI	D,GROUP
+ 327C 19        	DAD	D
+ 327D 228E34    	SHLD	LSN
+ 3280 1188FA    	LXI	D,-DDSECS	;all done?
+ 3283 19        	DAD	D
+ 3284 D21532    	JNC	NEXT		;n: next group
+ 3287 213034    	LXI	H,OK
+ 328A CD0C04    	CALL	MSG
+ 328D C30304    	JMP	WARM
+                
+ 3290 215934    DIFF:	LXI	H,BAD
+ 3293 CD0C04    	CALL	MSG
+ 3296 2A8E34    	LHLD	LSN
+ 3299 EB        	XCHG
+ 329A CDD103    	CALL	DEOUT
+ 329D 218C34    	LXI	H,CRMSG
+ 32A0 CD0C04    	CALL	MSG
+ 32A3 C30304    	JMP	WARM
+                
+ 32A6 AF        FAIL:	XRA	A		;interrupt characters on again
+ 32A7 32902D    	STA	DONT
+ 32AA C30F04    	JMP	ERR		;DE = error code
+                
+                ;--------------------------------------------------------------
+                ;DDRDY: wait for the controller to finish its self test.
+                ;Carry and DE = error code if it is not there or not ready.
+                ;--------------------------------------------------------------
+ 32AD 01FFFF    DDRDY:	LXI	B,0FFFFH	;time limit for the self test
+ 32B0 3A041C    DDRDY1:	LDA	D5STAT
+ 32B3 B7        	ORA	A		;DONE?
+ 32B4 C8        	RZ			;y: ready
+ 32B5 FEFF      	CPI	0FFH		;FFH: empty memory
+ 32B7 CAC532    	JZ	NOCONT
+ 32BA FEFD      	CPI	BOOTNG		;self test?
+ 32BC C2D933    	JNZ	AERR		;n: an error from before
+ 32BF 0B        	DCX	B
+ 32C0 78        	MOV	A,B
+ 32C1 B1        	ORA	C
+ 32C2 C2B032    	JNZ	DDRDY1
+ 32C5 110701    NOCONT:	LXI	D,0107H		;0107: no controller
+ 32C8 37        	STC
+ 32C9 C9        	RET
+                
+                ;--------------------------------------------------------------
+                ;DDSET: pass disk address HL and GROUP pages of unit 1 to the
+                ;controller. DE = memory address.
+                ;--------------------------------------------------------------
+ 32CA 22001C    DDSET:	SHLD	D5ADDR
+ 32CD 3E01      	MVI	A,1
+ 32CF 32021C    	STA	D5UNIT
+ 32D2 3E19      	MVI	A,GROUP
+ 32D4 32031C    	STA	D5PAGS
+ 32D7 329034    	STA	LEFT
+ 32DA 3EFF      	MVI	A,0FFH		;no interrupt characters
+ 32DC 32902D    	STA	DONT
+ 32DF AF        	XRA	A		;the double buffer always
+ 32E0 32051C    	STA	D5PSW		;..starts with PAGE0
+ 32E3 C9        	RET
+                
+                ;--------------------------------------------------------------
+                ;DDWR: write GROUP pages from memory DE to the disk at HL.
+                ;Carry and DE = error code on an error.
+                ;--------------------------------------------------------------
+ 32E4 CDCA32    DDWR:	CALL	DDSET
+ 32E7 21041C    	LXI	H,D5STAT
+ 32EA 36F8      	MVI	M,WSTART	;send DiskAdd, Unit, Pages
+ 32EC 7E        DDWR0:	MOV	A,M
+ 32ED FEF8      	CPI	WSTART		;wait for the answer
+ 32EF CAEC32    	JZ	DDWR0
+ 32F2 B7        	ORA	A		;it must be DONE
+ 32F3 C2D933    	JNZ	AERR
+ 32F6 CD3F33    	CALL	FILL		;fill the first page
+ 32F9 21041C    	LXI	H,D5STAT
+ 32FC 36FB      	MVI	M,PWRITE	;send the first page
+ 32FE 219034    DDWR1:	LXI	H,LEFT		;are we done?
+ 3301 35        	DCR	M
+ 3302 CA1A33    	JZ	DDWR4		;y: wait out the last page
+ 3305 CD2F33    	CALL	DDWR2		;wait for WORKING
+ 3308 D8        	RC
+ 3309 21051C    	LXI	H,D5PSW		;we own PageSwitch now,
+ 330C 7E        	MOV	A,M
+ 330D 2F        	CMA			;..so toggle it
+ 330E 77        	MOV	M,A
+ 330F CD3F33    	CALL	FILL		;fill that page
+ 3312 21041C    	LXI	H,D5STAT
+ 3315 36FB      	MVI	M,PWRITE	;send that page
+ 3317 C3FE32    	JMP	DDWR1
+ 331A 3A041C    DDWR4:	LDA	D5STAT		;wait for DONE after the last page
+ 331D FEFB      	CPI	PWRITE
+ 331F CA1A33    	JZ	DDWR4
+ 3322 FECF      	CPI	WORKNG
+ 3324 CA1A33    	JZ	DDWR4
+ 3327 B7        	ORA	A
+ 3328 C2D933    	JNZ	AERR		;we must get DONE
+ 332B 32902D    	STA	DONT
+ 332E C9        	RET
+ 332F 3A041C    DDWR2:	LDA	D5STAT		;wait for the page to be taken
+ 3332 FEFB      	CPI	PWRITE
+ 3334 CA2F33    	JZ	DDWR2
+ 3337 FECF      	CPI	WORKNG
+ 3339 C8        	RZ			;WORKING or DONE are good
+ 333A B7        	ORA	A
+ 333B C8        	RZ
+ 333C C3D933    	JMP	AERR
+                
+                ;Move the next page from DE to the PageSwitch buffer, with its
+                ;checksum.
+ 333F 3A051C    FILL:	LDA	D5PSW		;which page buffer?
+ 3342 B7        	ORA	A
+ 3343 21FF1D    	LXI	H,PAGE1
+ 3346 C24C33    	JNZ	FILL1
+ 3349 21FE1C    	LXI	H,PAGE0
+ 334C EB        FILL1:	XCHG
+ 334D CDCA33    	CALL	MOVE		;move [HL] to [DE], B = sum
+ 3350 EB        	XCHG
+ 3351 78        	MOV	A,B		;the checksum is the complement
+ 3352 2F        	CMA
+ 3353 77        	MOV	M,A		;..of the sum
+ 3354 C9        	RET
+                
+                ;--------------------------------------------------------------
+                ;DDRD: read GROUP pages from the disk at HL to memory DE.
+                ;Carry and DE = error code on an error.
+                ;--------------------------------------------------------------
+ 3355 CDCA32    DDRD:	CALL	DDSET
+ 3358 21041C    	LXI	H,D5STAT
+ 335B 36F9      	MVI	M,RSTART	;send DiskAdd, Unit, Pages
+ 335D 7E        DDRD0:	MOV	A,M
+ 335E FEF9      	CPI	RSTART		;wait for the answer
+ 3360 CA5D33    	JZ	DDRD0
+ 3363 B7        	ORA	A
+ 3364 C2D933    	JNZ	AERR		;it must be DONE
+ 3367 36FC      	MVI	M,PREAD		;read the first page
+ 3369 CDA133    	CALL	DDRD2		;wait for the page
+ 336C D8        	RC
+ 336D 21051C    DDRD1:	LXI	H,D5PSW		;toggle PageSwitch
+ 3370 7E        	MOV	A,M
+ 3371 2F        	CMA
+ 3372 77        	MOV	M,A
+ 3373 219034    	LXI	H,LEFT		;only one page left?
+ 3376 35        	DCR	M
+ 3377 CA8A33    	JZ	DDRD4		;y: go get it
+ 337A 3EFC      	MVI	A,PREAD		;start the next read
+ 337C 32041C    	STA	D5STAT
+ 337F CDA133    	CALL	DDRD2		;wait for WORKING
+ 3382 D8        	RC
+ 3383 CDB133    	CALL	EMPTY		;move a middle page
+ 3386 D8        	RC
+ 3387 C36D33    	JMP	DDRD1
+ 338A 3A041C    DDRD4:	LDA	D5STAT		;wait for DONE for the last page
+ 338D FEFC      	CPI	PREAD
+ 338F CA8A33    	JZ	DDRD4
+ 3392 FECF      	CPI	WORKNG
+ 3394 CA8A33    	JZ	DDRD4
+ 3397 B7        	ORA	A
+ 3398 C2D933    	JNZ	AERR		;we must get DONE
+ 339B 32902D    	STA	DONT
+ 339E C3B133    	JMP	EMPTY		;move the last page
+ 33A1 3A041C    DDRD2:	LDA	D5STAT		;wait for the page
+ 33A4 FEFC      	CPI	PREAD
+ 33A6 CAA133    	JZ	DDRD2
+ 33A9 FECF      	CPI	WORKNG
+ 33AB C8        	RZ
+ 33AC B7        	ORA	A
+ 33AD C2D933    	JNZ	AERR
+ 33B0 C9        	RET
+                
+                ;Move a page from the buffer that the controller filled before
+                ;to DE, and check its checksum.
+ 33B1 3A051C    EMPTY:	LDA	D5PSW		;which page buffer?
+ 33B4 B7        	ORA	A
+ 33B5 21FF1D    	LXI	H,PAGE1
+ 33B8 CABE33    	JZ	EMPTY1		;opposite sense due to read-ahead
+ 33BB 21FE1C    	LXI	H,PAGE0
+ 33BE CDCA33    EMPTY1:	CALL	MOVE		;move [HL] to [DE], B = sum
+ 33C1 7E        	MOV	A,M		;NOT checksum from the buffer
+ 33C2 2F        	CMA
+ 33C3 B8        	CMP	B		;must equal the sum of the data
+ 33C4 C8        	RZ			;good: carry clear
+ 33C5 110801    	LXI	D,0108H		;0108: checksum error
+ 33C8 37        	STC
+ 33C9 C9        	RET
+                
+                ;--------------------------------------------------------------
+                ;MOVE: move 256 bytes from [HL] to [DE]. B = 8-bit sum of the
+                ;bytes. HL and DE point past the bytes on exit.
+                ;--------------------------------------------------------------
+ 33CA 0600      MOVE:	MVI	B,0		;sum
+ 33CC 0E00      	MVI	C,0		;256 bytes
+ 33CE 7E        MOVE1:	MOV	A,M
+ 33CF 12        	STAX	D
+ 33D0 80        	ADD	B
+ 33D1 47        	MOV	B,A
+ 33D2 23        	INX	H
+ 33D3 13        	INX	D
+ 33D4 0D        	DCR	C
+ 33D5 C2CE33    	JNZ	MOVE1
+ 33D8 C9        	RET
+                
+                ;--------------------------------------------------------------
+                ;AERR: get an error acknowledge from the controller.
+                ;On entry A = error code. On exit DE = 01xx and carry set.
+                ;--------------------------------------------------------------
+ 33D9 5F        AERR:	MOV	E,A		;E = error code
+ 33DA 1601      	MVI	D,01H		;D = 01
+ 33DC 21041C    	LXI	H,D5STAT	;controller state
+ 33DF 01FFFF    	LXI	B,0FFFFH	;time limit
+ 33E2 7E        AERR1:	MOV	A,M		;controller state
+ 33E3 B7        	ORA	A		;back to DONE?
+ 33E4 37        	STC			;carry: error
+ 33E5 C8        	RZ			;y: return the error
+ 33E6 FED0      	CPI	0D0H		;controller owns the byte?
+ 33E8 D2ED33    	JNC	AERR2		;y: do not touch it
+ 33EB 36FE      	MVI	M,ERRACK	;n: acknowledge the error
+ 33ED 0B        AERR2:	DCX	B		;until the time is up
+ 33EE 78        	MOV	A,B
+ 33EF B1        	ORA	C
+ 33F0 C2E233    	JNZ	AERR1
+ 33F3 37        	STC
+ 33F4 C9        	RET
+                
+ 33F5 5344324444HELLO:	DB	'SD2DD: single density drive 1 to double density drive 1'
+ 342C 0D00      	DB	CR,0
+ 342E 2E00      DOT:	DB	'.',0
+ 3430 0D446F6E65OK:	DB	CR,'Done: 1400 sectors written and checked',CR,0
+ 3459 0D52656164BAD:	DB	CR,'Read back is not the same in the group at sector ',0
+ 348C 0D00      CRMSG:	DB	CR,0
+                
+ 348E           LSN:	DS	2		;first sector of the group
+ 3490           LEFT:	DS	1		;pages left to move
+ 3491           	DS	64		;stack
+                STACK:
+ 34D1           BUF:	DS	GRPLEN		;the group to write
+ 4DD1           BACK:	DS	GRPLEN		;the group read back
+                
+ 66D1           	END	START
