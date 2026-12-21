@@ -1,16 +1,29 @@
 # Quick start
 
-**Boot CP/M with one command.** From the folder you unzipped this into:
+## Get the package
+
+Download the package for your computer from https://altairsim.com:
+
+| Computer | File |
+|---|---|
+| Mac with Apple silicon (M1 or later) | `altairsim-X.Y.Z-macos-arm64.tar.gz` |
+| Mac with an Intel processor | `altairsim-X.Y.Z-macos-x86_64.tar.gz` |
+| Linux on x86-64 | `altairsim-X.Y.Z-linux-x86_64.tar.gz` |
+| Windows 10 or later on x86-64 | `altairsim-X.Y.Z-windows-x86_64.zip` |
+
+`X.Y.Z` is the version number. You do not install anything. The file holds one folder with the
+same name as the file. Unpack the file, and run the program in that folder.
+
+**macOS and Linux.** Open a terminal in the folder that has the download. Type these two
+commands, with the name of the file that you downloaded:
 
 ```
-$ ./altairsim examples/cpm/cpm22-buffered.toml
+$ tar -xzf altairsim-X.Y.Z-macos-arm64.tar.gz
+$ cd altairsim-X.Y.Z-macos-arm64
 ```
 
-On **Windows**, the path is spelled with backslashes and the program is `altairsim.exe`:
-
-```
-> altairsim.exe examples\cpm\cpm22-buffered.toml
-```
+On a Mac, a double-click on the file in Finder also unpacks it. If your browser unpacked the
+file already, type only the `cd` command.
 
 On **macOS**, start the program from a terminal, not with a double-click. Finder opens a plain
 executable as a document, and macOS refuses that even when the package is signed and notarized.
@@ -22,6 +35,78 @@ $ xattr -dr com.apple.quarantine ./altairsim
 ```
 
 If macOS shows a message about the program, press **Done**, not **Move to Trash**.
+
+**Windows.**
+
+1. Right-click the `.zip` file, and select **Extract All**.
+2. Open the folder `altairsim-X.Y.Z-windows-x86_64` that has `altairsim.exe` in it. **Extract
+   All** can put this folder in a second folder with the same name.
+3. Click the address bar of the folder window.
+4. Type `cmd`, and press Enter. A Command Prompt opens in the folder.
+
+The commands on this page are for the Command Prompt. In PowerShell, type `.\altairsim.exe` in
+place of `altairsim.exe`.
+
+## Run it from any folder
+
+This step is optional. The program is one file, and it needs no other file from the package.
+Copy the program to a folder on your `PATH`, and you can type `altairsim` in any folder.
+
+On **macOS** and **Linux**, there are two folders to choose from. Type the commands in the
+package folder.
+
+- **`/usr/local/bin`** is for every user on the computer, and needs an administrator password:
+
+  ```
+  $ sudo mkdir -p /usr/local/bin
+  $ sudo cp altairsim /usr/local/bin/
+  $ altairsim --version
+  ```
+
+  `/usr/local/bin` is on the `PATH` of macOS and of most Linux systems. A new Mac does not have
+  this folder, so the `mkdir` command makes it.
+
+- **`~/.local/bin`** is for your account only, and does not need `sudo`:
+
+  ```
+  $ mkdir -p ~/.local/bin
+  $ cp altairsim ~/.local/bin/
+  ```
+
+  Many Linux systems, such as Ubuntu and Fedora, put `~/.local/bin` on the `PATH`. On Ubuntu,
+  log out and log in again after you make the folder. macOS does not put this folder on the
+  `PATH`. On a Mac, type this command once, and then open a new terminal:
+
+  ```
+  $ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
+  ```
+
+  Type `altairsim --version` to check that the shell finds the program.
+
+On **Windows**:
+
+1. Copy `altairsim.exe` to a folder that you keep, for example `C:\altairsim`.
+2. Open **Edit environment variables for your account** from the Start menu.
+3. Select `Path`, and click **Edit**.
+4. Click **New**, and type the name of the folder.
+5. Click **OK** in each window.
+6. Open a new Command Prompt, and type `altairsim --version`.
+
+The examples stay in the package folder. Give their path when you start one.
+
+## Boot CP/M
+
+**Boot CP/M with one command.** In the package folder, type:
+
+```
+$ ./altairsim examples/cpm/cpm22-buffered.toml
+```
+
+On **Windows**, the path is spelled with backslashes and the program is `altairsim.exe`:
+
+```
+> altairsim.exe examples\cpm\cpm22-buffered.toml
+```
 
 That is the whole of it. The machine file boots itself — you do not type a `BOOT` command,
 because an Altair had none — and a few seconds later you are in CP/M:
@@ -88,11 +173,11 @@ rule covers all of it:
   *beside itself* — and if you type `MOUNT dsk0:drive1 cpm22b23-56k.dsk` you get that same file,
   from that same folder.
 
-For example, from the folder you unzipped into:
+For example, from the package folder:
 
 ```
 $ pwd
-/home/you/altairsim
+/home/you/altairsim-X.Y.Z-linux-x86_64
 $ ./altairsim examples/cpm/cpm22-buffered.toml
 ```
 
@@ -109,10 +194,10 @@ directory — and the hostbridge sandbox, the one folder kept separate:
 - **the base directory** — the machine's own folder; what a machine file mounts and what you type both resolve against it;
 - **the sandbox root** — the one folder the hostbridge file-transfer board may reach, and cannot escape.
 
-The leading `./` means *the `altairsim` in this folder* — a fresh unzip is not on your `PATH`, so
-you point at it. Copy the program into a directory on your `PATH` (`/usr/local/bin` on macOS or
-Linux) and you can drop the `./` and type just `altairsim` from anywhere, including from inside an
-example folder: `cd examples/cpm && altairsim cpm22-buffered.toml`.
+The leading `./` means *the `altairsim` in this folder*. A new package folder is not on your
+`PATH`, so you point at it. After you do the steps in [Run it from any folder](#run-it-from-any-folder),
+you can type `altairsim` without the `./` in any folder. For example, in an example folder:
+`cd examples/cpm && altairsim cpm22-buffered.toml`.
 
 ## No disk? Boot a tape instead
 

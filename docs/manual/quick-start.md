@@ -3,7 +3,8 @@
 This chapter boots CP/M 2.2 on a 64K Altair with an 8″ floppy disk. It also shows you the three
 commands that you use every time: `Ctrl-E`, `RUN` and `QUIT`.
 
-Type the commands in the folder where you unzipped the package.
+Type the commands in the package folder. [Get the package](#get-the-package) tells you where to
+download the package and how to unpack it.
 
 ## Boot CP/M
 
