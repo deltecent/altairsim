@@ -118,6 +118,7 @@ void Hd63484::abort() {
     xferRead_ = false;
     rpending_.clear();
     stopped_  = false;
+    silenced_ = false;
     busy_      = false;               // the command being paid for is gone with the rest
     pendingSr_ = 0;
     sr_ = kCED | kWFR | kWFE;
@@ -348,6 +349,10 @@ int Hd63484::paramsFor(uint16_t op) const {
 }
 
 void Hd63484::commandWord(uint16_t w) {
+    // After an AREA stop the chip takes no more words -- commands, parameters, WPR, RPR --
+    // until ABT: the write FIFO still accepts them and SR stays $23 (measured, board B).
+    if (silenced_) return;
+
     // A DWT/DMOD in progress under program control: the words are frame-memory data.
     if (xferLeft_ > 0 && !xferRead_) {
         const uint8_t  before = sr_;
@@ -381,8 +386,8 @@ void Hd63484::commandWord(uint16_t w) {
     params_.push_back(w);
     if (params_.size() == 1) {
         uint16_t top = (uint16_t)(cmd_ & 0xFF00);
-        if ((cmd_ & ~0x000F) == 0x1800)        // WPTN: in 8-bit mode n counts BYTES (manual WPTN-1)
-            paramsWanted_ = 1 + (int)(w / 2);
+        if ((cmd_ & ~0x000F) == 0x1800)        // WPTN: n counts WORDS, on the 8-bit bus too --
+            paramsWanted_ = 1 + (int)w;        // the real chip and WPTN-2's example; WPTN-1's "x 2" is wrong
         else if (top == 0x9800 || top == 0x9C00 || top == 0xA000 || top == 0xA400)
             paramsWanted_ = 1 + 2 * (int)w;    // polyline/polygon: n points
     }
@@ -650,7 +655,11 @@ void Hd63484::execute() {
     }
     case 0xC800: case 0xC900: {                // PAINT (E in bit 8)
         paint((op & 0x0100) != 0);
-        endDraw();
+        if (stopped_) {
+            cpx_ = stopX_;
+            cpy_ = stopY_;
+        }
+        endRead();                             // CED once the host has every handed-out seed
         return;
     }
     default:
@@ -829,11 +838,18 @@ uint64_t Hd63484::opCycles(uint16_t op, const std::vector<uint16_t>& prm, uint64
     }
 }
 
+int Hd63484::lineCycles() const {
+    const int hc  = ((regWord(0x82) >> 8) & 0xFF) + 1;
+    const int hsw = regWord(0x82) & 0x1F;
+    const int fp  = hc - hsw - hds() - hdw();           // the cycles after ~DISP1 rises
+    return fp < 5 ? hc + (5 - fp) : hc;
+}
+
 // Which slots of the frame the display leaves free for drawing (the rules in the header).
 void Hd63484::buildTimeline() {
     timelineStale_ = false;
     const uint16_t omr = regWord(0x04);
-    const int      H   = ((regWord(0x82) >> 8) & 0xFF) + 1;
+    const int      H   = lineCycles();
     const int      V   = regWord(0x86) & 0x0FFF;
     timelineAll_ = !(omr & 0x4000) || V == 0;           // not started, or no frame
     slotFree_.clear();
@@ -847,6 +863,10 @@ void Hd63484::buildTimeline() {
     const bool ram  = (omr & 0x0080) != 0;              // static RAM: the refresh period draws
     const bool acp  = (omr & 0x2000) != 0;              // drawing priority
     const bool dual = (omr & 0x0008) != 0;              // interleaved (or superimposed)
+    const int  acm  = dual ? 2 : 1;
+    // The display fetches, where the silicon makes them (firstFetch/fetches in the header).
+    const int  b0 = firstFetch(hds(), acm), bN = fetches(hdw(), acm) * acm;
+    const int  w0 = firstFetch(hws(), acm), wN = fetches(hww(), acm) * acm;
 
     slotsPerRaster_ = H;
     slotFree_.assign((size_t)H * (size_t)V, 0);
@@ -864,12 +884,12 @@ void Hd63484::buildTimeline() {
                 f = false;                              // the attribute output cycle
             } else {
                 const int k    = h - hsw;               // memory cycles from HSYNC's rise
-                const bool inB = bg && k >= hds() && k < hds() + hdw();
-                const bool inW = win && k >= hws() && k < hws() + hww();
+                const bool inB = bg && k >= b0 && k < b0 + bN;
+                const bool inW = win && k >= w0 && k < w0 + wN;
                 if ((!inB && !inW) || acp) {
                     f = true;
                 } else if (dual) {                      // the drawing phase of each display cycle
-                    f = (!inB || ((k - hds()) & 1)) && (!inW || ((k - hws()) & 1));
+                    f = (!inB || ((k - b0) & 1)) && (!inW || ((k - w0) & 1));
                 } else {
                     f = false;
                 }
@@ -998,10 +1018,12 @@ bool Hd63484::areaAllows(int x, int y) {
     const bool watchOutside = !(area & 4);        // 0xx: the area is where drawing may go
     const bool crossed = watchOutside ? !inside : inside;
     switch (area & 3) {
-    case 1:                                       // stop: ARD and CED, no more pixels
+    case 1:                                       // stop: CED, no more pixels, no more words
+        // The manual says ARD too; the silicon sets none (board B: SR $03, then $23), and
+        // then drops every word until ABT.
         if (crossed) {
-            sr_ |= kARD;
-            stopped_ = true;
+            stopped_  = true;
+            silenced_ = true;
             stopX_   = (int16_t)x;
             stopY_   = (int16_t)y;
             return false;
@@ -1239,10 +1261,14 @@ void Hd63484::patternAt(int dx, int dy, uint8_t ppx0, uint8_t pzcx0, uint8_t ppy
 // field, as a drawing color is.
 //
 // It paints spans "parallel to the X axis (left to right)" from CP's line out to the lines
-// above and below (PAINT-3), 4-connected. The chip's four-entry seed stack overflows into
-// the read FIFO for the host to re-issue; THIS ONE HAS NO LIMIT, so one PAINT fills the
-// whole area and RFR is never set -- a driver that follows the manual's re-issue loop
-// (Figure C34-6) simply finds nothing to re-issue. Visited pixels are kept by their
+// above and below (PAINT-3), 4-connected. It keeps at most FOUR seeds of its own; each one
+// past that goes to the read FIFO as three words, X, Y and the pattern pointer it would
+// have painted with (packed as RPR 05 reads it), for the host to re-issue as WPR 05,
+// AMOVE X Y, PAINT (Figure C34-6). PAINT ends -- CED -- only when the host has read every
+// one, and the command stream waits behind it until then; a host that never reads hangs,
+// as on the chip (board B: SR $0F, then e.g. (646, 146, $4000)). The chip paints on as
+// the host makes room; this one paints its part at once and queues its overflow, so the
+// pixels and the words are the same, only the moment each pixel appears is not. Visited pixels are kept by their
 // PHYSICAL location, so a fill that escapes a leaking outline wraps round the frame memory
 // as the chip's would and still ends. AREA suppress modes (x1x) bound the fill like an
 // edge; the stop modes (x01) end it at the first crossing. CP ends at the end point
@@ -1277,6 +1303,13 @@ void Hd63484::paint(bool e) {
 
     const int     x0 = cpx_, y0 = cpy_;
     const uint8_t ppx0 = ppx_, pzcx0 = pzcx_, ppy0 = ppy_, pzcy0 = pzcy_;
+    constexpr size_t kSeeds = 4;                // the chip's own seed stack
+    const auto       handOut = [&](int x, int y) {
+        patternAt(x - x0, y - y0, ppx0, pzcx0, ppy0, pzcy0);
+        queueRead((uint16_t)x);
+        queueRead((uint16_t)y);
+        queueRead((uint16_t)((ppy_ << 12) | (pzcy_ << 8) | (ppx_ << 4) | pzcx_));
+    };
     std::vector<std::pair<int, int>> seeds{{x0, y0}};
     while (!seeds.empty()) {
         auto [x, y] = seeds.back();
@@ -1301,7 +1334,12 @@ void Hd63484::paint(bool e) {
             bool run = false;
             for (int xi = xl; xi <= xr; ++xi) {
                 const bool f = fillable(xi, ny);
-                if (f && !run) seeds.push_back({xi, ny});
+                if (f && !run) {
+                    if (seeds.size() < kSeeds)
+                        seeds.push_back({xi, ny});
+                    else
+                        handOut(xi, ny);
+                }
                 run = f;
             }
         }
@@ -1587,6 +1625,7 @@ void Hd63484::serialize(StateWriter& w) const {
     w.boolean(busy_);
     w.u64(busyUntil_);
     w.u8(pendingSr_);
+    w.boolean(silenced_);
 }
 
 void Hd63484::deserialize(StateReader& r) {
@@ -1634,13 +1673,17 @@ void Hd63484::deserialize(StateReader& r) {
     xferSy_ = r.boolean() ? -1 : 1;
     stopX_  = (int16_t)r.u16();
     stopY_  = (int16_t)r.u16();
+    // Every word serialize() wrote: PAINT's seed handout can owe more than RPTN's 65535
+    // (three words a seed, for as long as the host does not read). The bound is the data
+    // left, so a damaged count fails the read (r.ok()) instead of looping.
     uint32_t nr = r.u32();
     rpending_.clear();
-    for (uint32_t i = 0; i < nr && i < 65536; ++i) rpending_.push_back(r.u16());
+    for (uint32_t i = 0; i < nr && r.remaining() >= 2; ++i) rpending_.push_back(r.u16());
     now_       = r.u64();
     busy_      = r.boolean();
     busyUntil_ = r.u64();
     pendingSr_ = r.u8();
+    silenced_ = r.boolean();
     timelineStale_ = true;
     if (wfifoN_ < 0 || wfifoN_ > kFifoBytes) wfifoN_ = 0;
     if (rfifoN_ < 0 || rfifoN_ > kFifoBytes) rfifoN_ = 0;

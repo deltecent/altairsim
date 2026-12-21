@@ -131,14 +131,15 @@
 // 12) per started group of 8 words, and the table's constant when the command starts.
 //
 // WHERE IT IS PAID. A cost of N 2CLK needs ceil(N/2) drawing SLOTS; a slot is one memory
-// cycle (two 2CLK). A raster is HC+1 slots from HSYNC falling, a frame VC rasters from
-// VSYNC falling, and a slot is free for drawing by these rules:
+// cycle (two 2CLK). A raster is lineCycles() slots from HSYNC falling (HC+1, or more when
+// the front porch is short), a frame VC rasters from VSYNC falling, and a slot is free for
+// drawing by these rules:
 //   - the last slot of HSYNC low (the attribute output cycle): never;
 //   - the other HSYNC-low slots (the DRAM refresh period): only with OMR RAM = 1;
-//   - the display period -- the background's HDS..HDS+HDW on a lit raster, the window's
-//     HWS..HWS+HWW on a window raster: none in single access with ACP = 0 (display
-//     priority), all with ACP = 1, and every second slot (the drawing phase) in the dual
-//     access modes;
+//   - the display period -- the background's fetches on a lit raster, the window's on a
+//     window raster, where the silicon makes them (firstFetch/fetches): none in single
+//     access with ACP = 0 (display priority), all with ACP = 1, and every second slot (the
+//     drawing phase) in the dual access modes;
 //   - every other slot of the retrace: always.
 // A chip that is not started (OMR STR = 0), or whose HC/VC describe no frame, has every
 // slot free. The frame's phase is simply 2CLK time / 2 modulo the frame, from power-on.
@@ -271,6 +272,21 @@ public:
     int vws() const { return (reg(0x94) & 0x0FFF) + 1; }        // window start
     int vww() const { return reg(0x96) & 0x0FFF; }              // window width
 
+    // THE DISPLAY FETCHES AS THE SILICON MAKES THEM -- measured on a real chip (CADzilla
+    // board B, 2026-11-04, scope on ~DISP1 and the shift-register load), not the manual's
+    // reading of HDS/HDW. ~DISP1 is low for HDW+1 cycles from HDS+1, as the manual says, but
+    // the chip makes one display fetch MORE than that, and the first comes before ~DISP1
+    // falls (Figure 2.1(d)): single access, HDW+2 fetches from one cycle before; interleaved,
+    // one every second cycle from two cycles before, (HDW+1)/2 + 1 of them. A fetch's 16
+    // pixels leave the shift register one memory cycle after it. `start` and `width` are
+    // hds()/hdw() (or hws()/hww()), `acm` the access mode (1 or 2).
+    static int firstFetch(int start, int acm) { return start - acm; }   // memory cycle from HSYNC's rise
+    static int fetches(int width, int acm) { return width / acm + 1; }
+    // The memory cycles in a raster: HC+1, unless that leaves the front porch -- the cycles
+    // after ~DISP1 rises -- under 5, when the chip stretches the line until it is 5
+    // (measured: HC = 80, 83 and 85 at HSW 8, HDS 9, HDW 63 all gave 87; HC = 90 gave 91).
+    int lineCycles() const;
+
     // Has anything the picture depends on changed since last asked? Consuming.
     bool takeDirty() {
         bool d = dirty_;
@@ -340,6 +356,9 @@ private:
     bool     areaAllows(int x, int y);                          // false = suppressed/stopped
     bool     stopped_ = false;                                  // AREA 001/101 fired...
     int16_t  stopX_ = 0, stopY_ = 0;                            // ...at this point, where CP ends
+    // After a stop the chip drops every word it takes from the write FIFO until CCR ABT
+    // (measured, board B). Unlike stopped_, a new command does not clear it.
+    bool     silenced_ = false;
     void     wordAddress(int x, int y, uint32_t& addr, int& shift) const;
     uint16_t colorFor(bool& draw) const;
     uint16_t applyOpm(uint16_t data, uint16_t color, uint32_t addr, int shift, int bpp) const;

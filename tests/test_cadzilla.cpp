@@ -75,16 +75,24 @@ struct Rig {
     void mode_reg(uint8_t v) { m.bus.ioWrite(kMode, v); }
 
     // Program the ACRTC for the monitor mode the board is strapped to, the way the board's
-    // documentation says to: 8 bpp, GAI +8, the mode's timing in memory cycles (doubled in
-    // interleaved mode), the picture starting exactly where the porch ends, one raster per
-    // MW words, SAR1 = 0. The origin goes on the BOTTOM raster so +Y is up on the screen.
-    void programMode(bool interleaved = false) {
-        const auto& md  = cad->currentMode();
-        const int   acm = interleaved ? 2 : 1;
-        const int   mw  = md.width / 2;                       // words per raster at 8 bpp
+    // documentation says to: 8 bpp, GAI +8, the mode's timing in memory cycles (16 pixels
+    // single, 8 interleaved), the picture starting exactly where the porch ends -- by the
+    // fetch rules the silicon follows (HDS = porch/cycle + ACM - 2, HDW = (words - 1) x ACM
+    // - 1) -- one raster per MW words, SAR1 = 0. The origin goes on the BOTTOM raster so +Y
+    // is up on the screen. With no argument, the access mode of the board's own tables.
+    void programMode() { programMode(cad->currentMode().interleaved); }
+    void programMode(bool interleaved) {
+        const auto& md   = cad->currentMode();
+        const int   acm  = interleaved ? 2 : 1;
+        const int   ppmc = 16 / acm;                          // pixels a memory cycle is worth
+        const int   mw   = md.width / 2;                      // words per raster at 8 bpp
+        CHECK(md.hbp % ppmc == 0 && md.hsw % ppmc == 0 && md.htotal() % ppmc == 0,
+              "the mode's porches are whole memory cycles in this access mode");
+        const int hds = md.hbp / ppmc + acm - 2;
+        const int hdw = (md.width / 16 - 1) * acm - 1;
         reg(0x02, 0x0300);                                    // CCR: GBM = 011 (8 bpp), ABT clear
-        reg(0x82, (uint16_t)(((md.hc() * acm - 1) << 8) | (md.hsw * acm)));           // HC, HSW
-        reg(0x84, (uint16_t)(((md.hbp * acm - 1) << 8) | (md.width / 16 * acm - 1)));  // HDS, HDW
+        reg(0x82, (uint16_t)(((md.htotal() / ppmc - 1) << 8) | (md.hsw / ppmc)));     // HC, HSW
+        reg(0x84, (uint16_t)((hds << 8) | hdw));                                       // HDS, HDW
         reg(0x86, (uint16_t)md.vc());                                                  // VC
         reg(0x88, (uint16_t)(((md.vbp - 1) << 8) | md.vsw));                           // VDS, VSW
         reg(0x8A, (uint16_t)md.height);                                                // SP1
@@ -98,7 +106,7 @@ struct Rig {
         mode_reg(interleaved ? 0x04 : 0x00);
         const uint32_t org = (uint32_t)(md.height - 1) * (uint32_t)mw;
         cmd(0x0400, {(uint16_t)(0x4000 | ((org >> 12) & 0xFF)), (uint16_t)((org & 0xFFF) << 4)});
-        cmd(0x1800, {2, 0xFFFF});                             // pattern row 0 all ones
+        cmd(0x1800, {1, 0xFFFF});                             // pattern row 0 all ones
         cmd(0x0806, {0x0000});                                // PRC: PSX = PSY = 0
         cmd(0x0807, {0x00F0});                                // PEX = 15, PEY = 0
         cmd(0x0805, {0x0000});                                // PPX = PPY = 0
@@ -363,20 +371,20 @@ void test_cadzilla() {
     {
         Rig g;
         std::string err;
-        CHECK(setProperty(*g.cad, "mode", "640x480", err), "the mode strap takes 640x480");
+        CHECK(setProperty(*g.cad, "mode", "800x600", err), "the mode strap takes 800x600");
         g.programMode();
         g.color(1);
-        g.cmd(0x8000, {0, 479});
-        g.cmd(0x8800, {640, 479});                 // the whole top raster in 1
+        g.cmd(0x8000, {0, 599});
+        g.cmd(0x8800, {800, 599});                 // the whole top raster in 1
         g.cad->pump();
-        CHECK(g.px(0, 0) == 1 && g.px(639, 0) == 1 && g.px(0, 1) == 0, "flush with the frame");
+        CHECK(g.px(0, 0) == 1 && g.px(799, 0) == 1 && g.px(0, 1) == 0, "flush with the frame");
 
         // HDS one memory cycle later than the back porch: the picture shifts 16 pixels right
         // and its last cycle falls off the right edge -- the blanking on the left is black.
         const uint16_t hdr = g.cad->acrtc().reg(0x84);
         g.reg(0x84, (uint16_t)(hdr + 0x0100));
         g.cad->pump();
-        CHECK(g.px(15, 0) == 0 && g.px(16, 0) == 1 && g.px(639, 0) == 1, "shifted right by one cycle");
+        CHECK(g.px(15, 0) == 0 && g.px(16, 0) == 1 && g.px(799, 0) == 1, "shifted right by one cycle");
         CHECK(g.cad->programmedX() == 16, "and SHOW says so");
         g.reg(0x84, (uint16_t)(hdr - 0x0100));     // one cycle EARLY: the first cycle is clipped
         g.cad->pump();
@@ -390,8 +398,8 @@ void test_cadzilla() {
         CHECK(g.px(0, 0) == 0 && g.px(0, 1) == 1 && g.cad->programmedY() == 1, "shifted down one raster");
         g.reg(0x88, vdr);
 
-        // A picture narrower than the monitor: HDW halved leaves the right half black.
-        g.reg(0x84, (uint16_t)((hdr & 0xFF00) | 19));   // 20 cycles = 320 px
+        // A picture narrower than the monitor: HDW = 18 is 20 fetches (HDW + 2) = 320 px.
+        g.reg(0x84, (uint16_t)((hdr & 0xFF00) | 18));
         g.cad->pump();
         CHECK(g.px(319, 0) == 1 && g.px(320, 0) == 0 && g.cad->programmedWidth() == 320, "320 wide, then blanking");
     }
@@ -400,7 +408,7 @@ void test_cadzilla() {
     {
         Rig g;
         std::string err;
-        CHECK(setProperty(*g.cad, "mode", "640x480", err), "the mode strap takes 640x480");
+        CHECK(setProperty(*g.cad, "mode", "800x600", err), "the mode strap takes 800x600");
         g.programMode();
         // Distinct bytes in the top raster's first 16 words (SAR1 = 0: memory raster 0 is the
         // top of the screen; the ORG sits on the bottom one).
@@ -423,7 +431,7 @@ void test_cadzilla() {
         g.reg(0x02, 0x0200);                       // GBM = 010: 4 bpp
         CHECK(g.cad->wiring() == "CCR GBM is 4 bpp, the board is wired for 8", "a wrong GBM is named too");
         g.cmd(0x0801, {0xFFFF});                   // CL1 = $FFFF: F in every 4-bit field
-        g.cmd(0x8000, {1, 479});
+        g.cmd(0x8000, {1, 599});
         g.cmd(0xCC00);                             // the drawing engine believes 4 bpp: dot 1 is bits 4-7
         g.cad->pump();
         CHECK(g.px(0, 0) == 0xF0, "so the byte the shift register sees has the high nibble lit: scrambled, faithfully");
@@ -435,10 +443,11 @@ void test_cadzilla() {
         g.reg(0x04, 0x4038);                        // OMR ACM = interleaved; MODE AMODE still single
         CHECK(g.cad->wiring() == "OMR ACM is interleaved, MODE AMODE says single",
               "the two straps disagreeing is named");
-        CHECK(g.cad->programmedWidth() == 640, "and the picture still runs on MODE's single, unmoved");
+        CHECK(g.cad->programmedWidth() == 800, "and the picture still runs on MODE's single, unmoved");
         g.mode_reg(0x04);                           // bring MODE AMODE into agreement: interleaved
         CHECK(g.cad->wiring() == "ok", "agreeing again clears it");
-        CHECK(g.cad->programmedWidth() == 320, "and now the SAME HDW register reads as half the pixels");
+        CHECK(g.cad->programmedWidth() == 400,
+              "and now the SAME HDW register (48) reads as 49/2 + 1 = 25 fetches, half the pixels");
         g.mode_reg(0x00);
         g.reg(0x04, 0x4030);
 
@@ -498,8 +507,8 @@ void test_cadzilla() {
         std::string err;
         CHECK(setProperty(*g.cad, "mode", "1024x768", err), "the mode strap takes 1024x768");
         g.programMode(true);
-        CHECK((g.cad->acrtc().reg(0x84) & 0xFF) == 127 && g.cad->acrtc().accessMode() == 2,
-              "HDW = 127: 128 memory cycles of 8 pixels, ACM interleaved");
+        CHECK((g.cad->acrtc().reg(0x84) & 0xFF) == 125 && g.cad->acrtc().accessMode() == 2,
+              "HDW = 125: 2 x (64 - 1) - 1, so (HDW+1)/2 + 1 = 64 fetches, ACM interleaved");
         g.color(1);
         g.cmd(0x8000, {0, 63});
         g.cmd(0x9000, {960, 767});                 // corners on the 64-pixel sampling grid
@@ -558,13 +567,55 @@ void test_cadzilla() {
         }
     }
 
+    SECTION("cadzilla -- the measured register tables give a full picture at (0,0) in every mode");
+    {
+        // The CADzilla libraries' tables (czgfx 1.5, cz88gfx 1.6, cz86gfx), verified on a
+        // monitor with board B: MODE, OMR running, HSR, HDR, VSR, VDR. On the silicon a
+        // picture is HDW+2 fetches wide (interleaved, (HDW+1)/2 + 1), so these tables, not
+        // the manual's HDW = W-1, fill the frame.
+        struct Table { const char* mode; uint8_t modeReg; uint16_t omr, hsr, hdr, vsr, vdr; int w, h; };
+        const Table tables[] = {
+            {"1024x768", 0x03, 0xC0B0, 0x5306, 0x083E, 0x0326, 0x1C06, 1024, 768},
+            {"800x600",  0x00, 0xC0B0, 0x4107, 0x0430, 0x0274, 0x1604, 800, 600},
+            {"640x480",  0x07, 0xC0B8, 0x630C, 0x034D, 0x020D, 0x2002, 640, 480},
+        };
+        for (const Table& t : tables) {
+            Rig g;
+            std::string err;
+            CHECK(setProperty(*g.cad, "mode", t.mode, err), "the strap takes the mode");
+            g.mode_reg(t.modeReg);
+            g.reg(0x02, 0x0300);
+            g.reg(0x82, t.hsr);
+            g.reg(0x84, t.hdr);
+            g.reg(0x86, t.vsr);
+            g.reg(0x88, t.vdr);
+            g.reg(0x8A, (uint16_t)t.h);
+            g.reg(0xCA, (uint16_t)(t.w / 2));
+            g.reg(0xCC, 0x0000);
+            g.reg(0xCE, 0x0000);
+            g.reg(0x04, t.omr);
+            g.reg(0x06, 0x4000);
+            const std::string m = t.mode;
+            CHECK(g.cad->wiring() == "ok", (m + ": the wiring agrees").c_str());
+            CHECK(g.cad->programmedWidth() == t.w && g.cad->programmedHeight() == t.h,
+                  (m + ": the picture is the mode's full size").c_str());
+            CHECK(g.cad->programmedX() == 0 && g.cad->programmedY() == 0, (m + ": at (0,0)").c_str());
+            // The first word of raster 0 at x 0, its last word at the right edge.
+            g.cad->acrtc().pokeWord(0, 0x0101);
+            g.cad->acrtc().pokeWord((uint32_t)(t.w / 2 - 1), 0x0202);
+            g.cad->pump();
+            CHECK(g.px(0, 0) == 1 && g.px(t.w - 1, 0) == 2, (m + ": first and last pixels on screen").c_str());
+        }
+    }
+
     SECTION("cadzilla -- the window screen lands in the frame at HWS/VWS");
     {
         Rig g;
         g.programMode();
-        // A 16 x 2 window one display cycle in and three rasters down, on screen 3 at $70000.
+        // A 32 x 2 window one display cycle in and three rasters down, on screen 3 at $70000.
+        // HWW = 0 is one cycle of ~DISP2, and the chip fetches one more: two, 32 pixels.
         const auto& md = g.cad->currentMode();
-        g.reg(0x92, (uint16_t)((md.hbp << 8) | 0));              // HWS = hbp: one cycle after the display start; HWW = 1 cycle
+        g.reg(0x92, (uint16_t)(((md.hbp / 16) << 8) | 0));       // HWS: one cycle after the display start; HWW = 0
         g.reg(0x94, (uint16_t)(md.vbp + 3 - 1));                  // VWS: raster 3 of the picture
         g.reg(0x96, 2);                                           // VWW
         g.reg(0xDA, 8);                                           // MWR3 = 8 words
@@ -573,8 +624,8 @@ void test_cadzilla() {
         g.reg(0x06, 0x4300);                                      // SE1 + SE3 = 11
         for (uint32_t i = 0; i < 16; ++i) g.cad->acrtc().pokeWord(0x70000 + i, 0x0505);
         g.cad->pump();
-        CHECK(g.px(15, 3) == 0 && g.px(16, 3) == 5 && g.px(31, 3) == 5 && g.px(32, 3) == 0,
-              "raster 3: the window's 16 pixels at x = 16..31");
+        CHECK(g.px(15, 3) == 0 && g.px(16, 3) == 5 && g.px(47, 3) == 5 && g.px(48, 3) == 0,
+              "raster 3: the window's two fetches, 32 pixels at x = 16..47");
         CHECK(g.px(16, 4) == 5 && g.px(16, 2) == 0 && g.px(16, 5) == 0, "two rasters tall, from raster 3");
     }
 
@@ -597,11 +648,11 @@ void test_cadzilla() {
         CHECK(clean, "no frame-memory bank is enabled on a CHR access: the frame memory is untouched");
         CHECK(g.cad->overlayWord(0x10000 + o) == 0, "OLSEL 0: the lower half only");
 
-        g.mode_reg(0x10);                          // OLSEL: A16 on drawing cycles
+        g.mode_reg(0x14);                          // OLSEL: A16 on drawing cycles (AMODE kept)
         g.dot(321, 127);
         CHECK(g.cad->overlayWord(0x10000 + o) == 0x0002 && g.cad->overlayWord(o) == 0x8001,
               "OLSEL 1: the same drawing address reaches the upper half");
-        g.mode_reg(0x00);
+        g.mode_reg(0x04);
 
         g.frameScreen();
         g.color(1);
@@ -618,8 +669,10 @@ void test_cadzilla() {
         const std::string how = il ? " (interleaved)" : " (single)";
         std::string       msg;
         auto              say = [&](const char* t) { return (msg = t + how).c_str(); };
-        CHECK(setProperty(*g.cad, "mode", "640x480", err), "the mode strap takes 640x480");
+        // 640x480's picture starts 24 px in, a whole cycle only interleaved: single runs 800x600.
+        CHECK(setProperty(*g.cad, "mode", il ? "640x480" : "800x600", err), "the mode strap");
         g.programMode(il);
+        const int fy = g.cad->currentMode().height - 1 - 127;   // frame row of drawing row 127
         const uint8_t amode = il ? 0x04 : 0x00;
         g.lut(1, 0xFF, 0, 0);                      // 1 = red
         g.ovlColor(1, 0xFF, 0, 0xFF);              // the overlay colors the board never selects...
@@ -634,19 +687,19 @@ void test_cadzilla() {
         g.frameScreen();
 
         g.cad->pump();
-        CHECK(g.px(320, 352) == 1 && g.cad->busPixel(320, 352) == 0x0001, say("OLEN 0: OL1..0 stay 0"));
-        CHECK(g.rgb(320, 352).r == 0xFF && g.rgb(320, 352).g == 0, say("and the palette shows: red"));
+        CHECK(g.px(320, fy) == 1 && g.cad->busPixel(320, fy) == 0x0001, say("OLEN 0: OL1..0 stay 0"));
+        CHECK(g.rgb(320, fy).r == 0xFF && g.rgb(320, fy).g == 0, say("and the palette shows: red"));
 
         g.mode_reg((uint8_t)(amode | 0x08));       // OLEN
         g.cad->pump();
-        CHECK(g.cad->busPixel(320, 352) == 0x0201 && g.cad->busPixel(335, 352) == 0x0201,
+        CHECK(g.cad->busPixel(320, fy) == 0x0201 && g.cad->busPixel(335, fy) == 0x0201,
               say("OLEN 1: the set bits drive OL1 -- OL1..0 = 10, P7..0 still the frame's"));
-        CHECK(g.cad->busPixel(319, 352) == 0x0001 && g.cad->busPixel(321, 352) == 0x0001 &&
-                  g.cad->busPixel(336, 352) == 0x0001,
+        CHECK(g.cad->busPixel(319, fy) == 0x0001 && g.cad->busPixel(321, fy) == 0x0001 &&
+                  g.cad->busPixel(336, fy) == 0x0001,
               say("bit 0 is the fetch's leftmost pixel, bit 15 its rightmost, and nothing else is lit"));
-        const Color c = g.rgb(320, 352);
+        const Color c = g.rgb(320, fy);
         CHECK(c.r == 0 && c.g == 0xFF && c.b == 0xFF, say("the Bt453 shows overlay color 2 over the palette"));
-        CHECK(g.rgb(321, 352).r == 0xFF && g.rgb(321, 352).b == 0, say("its neighbor is the palette's red"));
+        CHECK(g.rgb(321, fy).r == 0xFF && g.rgb(321, fy).b == 0, say("its neighbor is the palette's red"));
         CHECK(g.cad->wiring() == "ok", say("wired as the board is"));
     }
 
@@ -659,9 +712,9 @@ void test_cadzilla() {
         g.ovlColor(2, 0xFF, 0xFF, 0xFF);
         g.overlayScreen();
         g.org(0, 0);                               // overlay word 0, dot 0: Y counts down from here
-        g.mode_reg(0x10);                          // OLSEL 1: draw word $10000
+        g.mode_reg(0x14);                          // OLSEL 1: draw word $10000 (AMODE kept)
         g.dot(0, 0);
-        g.mode_reg(0x08);                          // OLEN, OLSEL 0
+        g.mode_reg(0x0C);                          // OLEN, OLSEL 0
         g.dot(1, 0);                               // word 0, bit 1
         CHECK(g.cad->overlayWord(0x10000) == 0x0001 && g.cad->overlayWord(0) == 0x0002, "both halves drawn");
         g.frameScreen();
@@ -722,7 +775,7 @@ void test_cadzilla() {
         g.overlayScreen();
         g.dot(32, 479);                            // the top raster, x 32: overlay word 2, bit 0
         g.frameScreen();
-        g.mode_reg(0x18);                          // OLEN, OLSEL
+        g.mode_reg(0x1C);                          // OLEN, OLSEL (AMODE kept)
         CHECK(g.cad->wiring() == "ok", "screen 0 is CHR but not displayed: ok");
         g.reg(0x06, 0x7000);                       // DCR: SE1, and the upper screen enabled too
         CHECK(g.cad->wiring() == "MWR0 CHR is set on a displayed screen, the board has no character display path",
@@ -929,28 +982,28 @@ draw_rate = "real"
     {
         std::string err;
         {
-            Rig g;                                // 1024x768: 65 MHz / 8 = 8.125 MHz; CPU Hz 2 MHz
+            Rig g;                                // 1024x768: 64 MHz / 8 = 8 MHz; CPU Hz 2 MHz
             CHECK(setProperty(*g.cad, "draw_rate", "real", err), "real");
-            CHECK(g.cad->twoClkHz() == 8125000, "1024x768 single access: 8.125 MHz");
-            g.cmd(0xCC00);                        // DOT: 8 2CLK = 1.97 T-states -> the 2nd
+            CHECK(g.cad->twoClkHz() == 8000000, "1024x768 single access: 8 MHz");
+            g.cmd(0xCC00);                        // DOT: 8 2CLK = 2 T-states
             g.m.clock.advance(1);
             CHECK((g.sr() & 0x20) == 0, "a DOT is not done one T-state later");
             g.m.clock.advance(1);
             CHECK((g.sr() & 0x20) != 0, "and done two T-states later");
 
-            g.cmd(0x5800, {0, 15, 15});           // CLR: 652 2CLK = 160.5 T-states
-            g.m.clock.advance(160);
-            CHECK((g.cad->acrtc().status() & 0x20) == 0, "a 16 x 16 CLR is not done after 160 T-states");
+            g.cmd(0x5800, {0, 15, 15});           // CLR: 652 2CLK = 163 T-states
+            g.m.clock.advance(162);
+            CHECK((g.cad->acrtc().status() & 0x20) == 0, "a 16 x 16 CLR is not done after 162 T-states");
             g.m.clock.advance(1);
             CHECK((g.cad->acrtc().status() & 0x20) != 0,
-                  "and done at 161 -- with no bus cycle: the deadline brought it in");
+                  "and done at 163 -- with no bus cycle: the deadline brought it in");
 
             // A guest polls SR every few T-states, and each poll carries T-states into 2CLK:
-            // the fraction (4.0625 2CLK a T-state here) must travel, or every poll loses some.
+            // the carry (4 2CLK a T-state here; 1024x768 was 4.0625 at 65 MHz) must travel.
             g.cmd(0x5800, {0, 15, 15});
             const uint64_t t0 = g.m.clock.now();
             while ((g.sr() & 0x20) == 0 && g.m.clock.now() - t0 < 1000) g.m.clock.advance(1);
-            CHECK(g.m.clock.now() - t0 == 161, "polled every T-state, the CLR still takes 161");
+            CHECK(g.m.clock.now() - t0 == 163, "polled every T-state, the CLR still takes 163");
         }
         {
             Rig g;
@@ -968,12 +1021,12 @@ draw_rate = "real"
             Rig g;                                // AMODE moves mid-command: the rest at the new rate
             CHECK(setProperty(*g.cad, "draw_rate", "real", err), "real");
             g.cmd(0x5800, {0, 15, 15});
-            g.m.clock.advance(80);                // 80 T x 8.125 MHz / 2 MHz = 325 2CLK paid
-            g.mode_reg(0x04);                     // now 16.25 MHz: 327 left = 40.2 T
-            g.m.clock.advance(40);
-            CHECK((g.cad->acrtc().status() & 0x20) == 0, "not done 40 T-states after the switch");
+            g.m.clock.advance(80);                // 80 T x 8 MHz / 2 MHz = 320 2CLK paid
+            g.mode_reg(0x04);                     // now 16 MHz: 332 left = 41.5 T
+            g.m.clock.advance(41);
+            CHECK((g.cad->acrtc().status() & 0x20) == 0, "not done 41 T-states after the switch");
             g.m.clock.advance(1);
-            CHECK((g.cad->acrtc().status() & 0x20) != 0, "done at 41: the time before it counted at the old rate");
+            CHECK((g.cad->acrtc().status() & 0x20) != 0, "done at 42: the time before it counted at the old rate");
         }
     }
 
@@ -992,9 +1045,9 @@ draw_rate = "real"
             }
             return t;
         };
-        CHECK(clrDone(0) == 161 && clrDone(2000000) == 161,
-              "flat out (clock_hz = 0) and 2 MHz: the same 161 T-states -- the guest cannot tell them apart");
-        CHECK(clrDone(4000000) == 321, "a 4 MHz CPU runs twice the instructions in the ACRTC's same 80 us");
+        CHECK(clrDone(0) == 163 && clrDone(2000000) == 163,
+              "flat out (clock_hz = 0) and 2 MHz: the same 163 T-states -- the guest cannot tell them apart");
+        CHECK(clrDone(4000000) == 326, "a 4 MHz CPU runs twice the instructions in the ACRTC's same 81.5 us");
     }
 
     SECTION("cadzilla -- draw_rate=real: the end raises IRQ* on its own, and survives a snapshot");
@@ -1006,7 +1059,7 @@ draw_rate = "real"
         g.reg(0x02, 0x0020);                      // CCR: CED interrupt enabled
         g.cmd(0x5800, {0, 15, 15});
         CHECK(!g.cad->assertsInt(), "no interrupt while the CLR is drawn");
-        g.m.clock.advance(161);                   // the CPU halted: not one bus cycle
+        g.m.clock.advance(163);                   // the CPU halted: not one bus cycle
         CHECK(g.cad->assertsInt(), "the command's end raises IRQ* with nobody touching the board");
 
         g.cmd(0x5800, {0, 15, 15});               // (reading SR is no acknowledge: CED is simply clear)
@@ -1019,10 +1072,10 @@ draw_rate = "real"
         StateReader r(w.data());
         h.cad->deserialize(r);
         CHECK(r.ok() && h.cad->acrtc().busy(), "the CLR in flight travelled");
-        h.m.clock.advance(60);
-        CHECK((h.cad->acrtc().status() & 0x20) == 0, "not done 160 T-states in");
+        h.m.clock.advance(62);
+        CHECK((h.cad->acrtc().status() & 0x20) == 0, "not done 162 T-states in");
         h.m.clock.advance(1);
-        CHECK((h.cad->acrtc().status() & 0x20) != 0, "the restored board re-armed its end: done at 161");
+        CHECK((h.cad->acrtc().status() & 0x20) != 0, "the restored board re-armed its end: done at 163");
         g.adopt();
     }
 }
