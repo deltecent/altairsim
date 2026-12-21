@@ -631,6 +631,9 @@ add_library(altair_core STATIC
   # PolyMorphic single-density disk controller: a 6852, an 8255 and three 5.25" drives at
   # ports 20-2F. See polymorphic-sd.h.
   src/boards/polymorphic-sd.cpp
+  # PolyMorphic 5.25" double density controller: shared memory at 1C00-1EFF and a model of its
+  # Z80 program. See polymorphic-dd.h.
+  src/boards/polymorphic-dd.cpp
   # The Vector Graphic Dual-Mode Disk Controller, floppy half: a 512-byte buffer RAM behind
   # four ports, and 275-byte hard-sector slots. See vector-dualmode.h.
   src/boards/vector-dualmode.cpp
@@ -912,6 +915,7 @@ add_executable(altair_tests
   tests/test_vti.cpp
   tests/test_polycpu.cpp
   tests/test_polysd.cpp
+  tests/test_polydd.cpp
   tests/test_dualmode.cpp
   tests/test_micropolis.cpp
   tests/test_bitstreamer2.cpp

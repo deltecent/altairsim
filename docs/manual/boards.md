@@ -234,6 +234,7 @@ The boards are in groups, in the same order as the sections below.
 | `vgdmdc` | Vector Graphic Dual-Mode: four 5.25-inch 16-hard-sector floppy drives |
 | `vgmdc` | Vector Graphic Micropolis: four 5.25-inch 16-hard-sector floppy drives in memory, with its own boot PROM. Boots Vector CP/M |
 | `polysd` | PolyMorphic Systems single density: three 5¼″ floppy drives with 10 hard sectors. Boots System 88 Exec |
+| `polydd` | PolyMorphic Systems 5¼″ double density: three two-sided drives with 10 hard sectors. Boots System 88 Exec with the version 8.1 ROMs |
 
 **Video and display**
 
@@ -2004,6 +2005,77 @@ keeps the data. The monitor then prints one message for that disk.
 The Bootmod ROM also reads this controller, with the command `BO P`. The section on `polycpu` shows how to
 use that ROM.
 
+The 8813 was also sold with a double-density controller. The section on `polydd` describes it, and the
+built-in `poly8813dd` machine has it.
+
+### `polydd`: PolyMorphic Systems 5¼-inch double-density disk controller
+
+**Three two-sided 5¼-inch drives for the PolyMorphic 8813 and the 8810.** The real board has its own Z80
+and ROM. The host sees only 768 bytes of the board's memory, at `1C00` to `1EFF`. It writes a command
+there, and the board writes the answer there. The board has no ports, no interrupt and no settings.
+
+altairsim does not run the board's Z80. It does what the board's ROM does with each command. Because of
+this, a host program that sends its own Z80 code to the board gets error `0A`.
+
+**The built-in `poly8813dd` machine has this board.** Its `polycpu` board has monitor 8.1 and the disk
+ROMs of version 8.1. These ROMs do not read the single-density board, `polysd`. The `polyvti` board is
+at `1800`, and 56K of RAM starts at `2000`. The drives start empty. With no disk, the screen shows
+`(Error 0306)` after about 20 seconds.
+
+The units are `drive0` to `drive2`. PolyMorphic's software calls them 1 to 3.
+
+A disk image has 358,400 bytes: 35 cylinders, 2 sides, and 20 sectors of 256 bytes on each track. It
+holds only the data, in the order of the sector numbers. The board makes the checksum. An image of
+358,400 bytes is a formatted disk. A shorter file of whole sectors also mounts, and it grows as the guest
+writes to it. A sector past its end reads as error `02`.
+
+The sectors of a single-density disk are the first 350 sectors of a double-density disk. Make a
+double-density Exec disk from `EXEC961.PM`, the system disk in the section on `polysd`:
+
+1. Copy `EXEC961.PM` to `EXEC961DD.PM`.
+2. Add zeros to the end of `EXEC961DD.PM` until it has 358,400 bytes. On macOS or Linux, type
+   `head -c 268800 /dev/zero >> EXEC961DD.PM`. On Windows, type
+   `fsutil file seteof EXEC961DD.PM 358400`.
+
+Boot Exec from the new disk. Save this machine file as `exec-dd.toml`, in the folder that has the disk:
+
+```toml
+[machine]
+name = "exec-dd"
+base = "poly8813dd"
+
+[[board]]
+id = "dd0"
+
+  [[board.drive]]
+  unit  = 0
+  mount = "EXEC961DD.PM"
+```
+
+1. Type `altairsim exec-dd.toml`. After a few seconds, the screen shows this:
+
+   ```
+   (Exec 96 11/23/82- Top of RAM is FFFF)
+   $
+   ```
+
+2. Type `LIST` and press Enter at the `$` prompt. The list starts with these lines. The disk now
+   has 1400 sectors:
+
+   ```
+   Disk 820292 G has 32 files on it.
+   347 sectors in use, 5 deleted, 1053 sectors free.
+   ```
+
+The machine runs at 1.8432 MHz. Add `clock_hz = 0` to `cpu0`, as in the section on `polysd`, to run it
+as fast as your computer can.
+
+To change the disk while the machine runs:
+
+1. Press `Ctrl-E` to go to the monitor.
+2. Type `MOUNT dd0:drive0 "other.pm"`.
+3. Type `RESET`, and then `RUN 0`. The ROM boots the new disk.
+
 ### `dcdd`: MITS 88-DCDD
 
 The **8″ hard-sector floppy controller**. It has up to sixteen drives, and three ports at `08`,
@@ -3424,7 +3496,8 @@ screen as bytes.
 
 The built-in `poly88` machine also has this board, with the `polycpu` processor board and
 PolyMorphic's monitor. *The processor boards* shows how to use it. The built-in `poly8813` machine has
-the board at `1800`, with the `polysd` disk controller.
+the board at `1800`, with the `polysd` disk controller. The built-in `poly8813dd` machine has it at
+`1800`, with the `polydd` disk controller.
 
 ### `sol`: Processor Technology Sol-PC
 

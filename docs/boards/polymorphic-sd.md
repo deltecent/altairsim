@@ -16,7 +16,7 @@ The board has no processor, no ROM and no controller chip. The 8080 moves every 
 
 It connects to three Shugart SA400 drives. A disk has 35 tracks of 10 hard sectors on one side, in FM at 125 kHz. The board has no jumpers and no switches.
 
-PolyMorphic later made two double-density controllers with a Z80A. They are different boards, and they are not modeled.
+PolyMorphic later made two double-density controllers with a Z80A. They are different boards. The 5.25" one is `polydd` (`docs/boards/polymorphic-dd.md`). The 8" one is not modeled.
 
 ## Sources
 
@@ -124,7 +124,7 @@ The units are `drive0` to `drive2`. The guest calls them 1 to 3.
 - **With port A set as an input, no drive is selected.** This is the state after power-on. The real lines are then open, and their level is not known.
 - **The bits are not modeled.** The 6852 compares whole characters. A guest cannot find the sync in the middle of a character.
 - **`SHOW BUS IRQ` does not name the board.** The `STRAPPED` column lists interrupt properties, and this board has none. The `NOW` column shows the line correctly.
-- **The double-density controllers are not modeled.**
+- **The double-density controllers are other boards.** The 5.25" one is `polydd`. The 8" one is not modeled.
 
 ## Verification
 

@@ -108,7 +108,8 @@ which the next section is about. The machines chapter gives the full detail.
 **The `poly88` machine has no disk.** It is a PolyMorphic POLY 88 with 56K of RAM and its monitor in ROM. It
 loads programs from a tape file. The boards chapter shows how, in the section on `polycpu`. The `poly8813`
 machine is a PolyMorphic 8813, with three disk drives. It needs a system disk. The section on `polysd`
-shows how to boot one.
+shows how to boot one. The `poly8813dd` machine is the 8813 with the double-density controller. The
+section on `polydd` shows how to make its disk.
 
 ## The examples, media included
 

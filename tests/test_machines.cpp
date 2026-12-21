@@ -247,6 +247,38 @@ void test_machines() {
             CHECK(psd->findUnit(name, u), "with three drives");
         }
 
+    // ---- poly8813dd ----
+    const BuiltinMachine* p8813dd = findMachine("poly8813dd");
+    CHECK(p8813dd != nullptr, "the System 88 with double density is a built-in machine");
+    if (!p8813dd) return;
+
+    Machine mdd;
+    CHECK(loadMachine(*p8813dd, mdd, err), "poly8813dd loads");
+    CHECK(mdd.startup.size() == 1 && mdd.startup[0] == "RUN", "and starts its ROM");
+    CHECK(mdd.clock.hz() == 1843200, "at 1.8432 MHz");
+    CHECK(mdd.bus.memRead(0x0000) == 0x31 && mdd.bus.memRead(0x0400) == 0xC3 &&
+              mdd.bus.memRead(0x0BF5) == 0x52,
+          "with monitor 8.1 and both 8.1 disk ROMs");
+    CHECK(mdd.find("sd0") == nullptr, "it has no single-density controller");
+    Board* pdd = mdd.find("dd0");
+    CHECK(pdd != nullptr && pdd->type() == "polydd", "its controller is the double-density one");
+    mdd.bus.memWrite(0x1800, 0xC8);
+    CHECK(mdd.bus.memRead(0x1800) == 0xC8 && !mdd.bus.lastUnclaimed(), "the screen at 1800");
+    mdd.bus.memWrite(0x1D00, 0x5A);
+    CHECK(mdd.bus.memRead(0x1D00) == 0x5A && !mdd.bus.lastUnclaimed(),
+          "the controller's memory at 1C00-1EFF");
+    (void)mdd.bus.memRead(0x1FE0);
+    CHECK(mdd.bus.lastUnclaimed(), "nothing at 1FE0, where the ROM looks for the 8-inch board");
+    mdd.bus.memWrite(0x2000, 0xA5);
+    mdd.bus.memWrite(0xFFFF, 0x3C);
+    CHECK(mdd.bus.memRead(0x2000) == 0xA5 && mdd.bus.memRead(0xFFFF) == 0x3C,
+          "and 56K of RAM from 2000");
+    if (pdd)
+        for (const char* name : {"drive0", "drive1", "drive2"}) {
+            UnitDef u;
+            CHECK(pdd->findUnit(name, u), "with three drives");
+        }
+
     // Case, and the absence of a machine, both answer honestly.
     CHECK(findMachine("DEFAULT") != nullptr, "a machine name is not case-sensitive");
     CHECK(findMachine("sol20") != nullptr, "the Sol-20 is a built-in machine");

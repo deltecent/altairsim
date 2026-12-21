@@ -1,0 +1,79 @@
+# A PolyMorphic Systems 8813 with double density: 8080 with ROMs 8.1, 56K of RAM, and three 5.25" drives.
+#
+#     altairsim poly8813dd
+#
+# It is the 8813 with the 5.25" double density disk controller and the version 8.1 ROMs. The
+# poly8813 machine is the single density 8813, with the version 7.5 ROMs.
+#
+# The machine starts with no disk, so the ROM shows an error. Mount a double density system disk
+# in drive 1, then start from the reset:
+#
+#     MOUNT dd0:drive0 "system-dd.pm"
+#     RESET
+#     RUN 0
+#
+# A double density disk holds 1400 sectors of 256 bytes. To make one from a single density disk,
+# run SD2DD on the poly8813 machine. It is in disks/polymorphic-dd/exec.
+#
+# The guest calls the drives 1, 2 and 3. They are drive0, drive1 and drive2 here.
+#
+# The 8.1 ROMs have no single density code. They read and write disks only through this
+# controller.
+#
+# See reference/PolyMorphic Systems Double Density Disk Controllers.md, docs/boards/polymorphic-dd.md,
+# docs/boards/polymorphic-cpu.md and docs/boards/polymorphic-vti.md.
+
+[machine]
+name    = "poly8813dd"
+startup = ["RUN"]          # from the reset at 0000, which is the monitor ROM
+
+# The machine is run from its video window, so a window that can take the keyboard takes it.
+[display]
+focus    = true
+keyboard = "console"
+
+# THE PROCESSOR BOARD. Its crystal is 16.5888 MHz, divided by 9. The monitor calls the disk ROM at
+# 0400 after a reset. The two disk ROMs are version 8.1, one program in two parts.
+[[board]]
+type     = "polycpu"
+id       = "cpu0"
+clock_hz = 1843200
+
+  [[board.socket]]
+  at    = 0000
+  mount = "builtin:polymon81"
+
+  [[board.socket]]
+  at    = 0400
+  mount = "builtin:polydisk81-2"
+
+  [[board.socket]]
+  at    = 0800
+  mount = "builtin:polydisk81-1"
+
+# 56K OF RAM, 2000-FFFF, the most that the System 88 Users Manual gives. There is none at
+# 1000-1FFF, because the screen and the disk controller are there.
+[[board]]
+type = "memory"
+id   = "mem0"
+
+  [[board.region]]
+  type = "ram"
+  at   = 2000
+  size = "56K"
+
+# THE VIDEO TERMINAL INTERFACE, with its 1K of screen RAM at 1800 and JMP2 on VI2.
+[[board]]
+type      = "polyvti"
+id        = "vti0"
+base      = 1800
+interrupt = "vi2"
+
+  [board.unit.keyboard]
+  connect = "console"
+
+# THE 5.25" DOUBLE DENSITY DISK CONTROLLER. The host reaches it through its memory at 1C00-1EFF,
+# which is fixed on the board.
+[[board]]
+type = "polydd"
+id   = "dd0"

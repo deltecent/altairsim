@@ -12,14 +12,17 @@ Sources, all from deramp.com:
 - [PROMS82.ASM](#): a modern reconstruction of the version 8.2 system PROMs. It drives the 8" board.
 - [System 88 Confidence Manual](#): error codes, and the 5.25" assembly drawing 005272 rev B, 1979.
 - [System Programmers Guide.pdf](#) ("SPG"), 1981, and [System 88 Users Manual.pdf](#).
+- [035095 (5.25in).hex](#): a dump of the **5.25"** controller ROM, with Mike Douglas's disassembly and his
+  notes on it ([Interface Notes.md](#), [Disk Organization.txt](#)), 2026. Section 13.
+- [Signetics 2652 MPCC](Signetics%202652%20MPCC.md): the data sheet of IC43.
 
 The PolyMorphic System 88 had two double density disk controllers. Both are S-100 boards with their own
 Z80A processor, 2K ROM and dynamic RAM. The host does not control the drive. It puts a command and data
 in the board's RAM, and the Z80 does the work. The **88/MS** controller runs 8" drives. The **DSDD**
 controller runs the 5.25" drives of the double density 8813 and 8810.
 
-**Not emulated.** ⚠ **The ROM of each controller is missing.** This file therefore has the hardware and
-the host interface. It does not have the format of a track. Section 12 lists what is needed.
+**The 5.25" board is emulated as `polydd`**, as a model of what ROM 035095 does with each command. The Z80 is not run. The 8" board is not emulated. The 5.25" ROM (035095) is read in section 13: its clock, ports, track format and
+self-test. The 8" ROM (035035, two versions) is not read here. Section 12 lists what is still missing.
 
 ---
 
@@ -36,6 +39,8 @@ the host interface. It does not have the format of a track. Section 12 lists wha
 | Drive numbers | 4–7 | 1–3 |
 | Disk size in 256-byte sectors | 2464 one side, 4928 two sides | 1400 |
 | Bit rate | 500,000 a second | 250,000 a second |
+| Z80 clock | 4 MHz (Schematic) | **2 MHz** (from the ROM's timing, §13.2) |
+| Controller ROM | 035035 | 035095 (§13) |
 | I/O ports on the bus | none | none |
 | Interrupts to the host | none | none |
 
@@ -170,8 +175,21 @@ The ROM can therefore move a sector with no status loop. The wait has **no time 
 no byte comes, the Z80 stops until a reset. A Z80 in a wait state does not give up its bus, so a host
 access in that time also waits, with `PRDY` low.
 
-⚠ The register names of the other ports are not in these sources. They are in the 2652 data sheet, which
-was not read. The Confidence Manual calls the chip "SDLC". The mode that the ROM selects is not known.
+The ports are the 2652's registers in byte mode ([Signetics 2652 MPCC](Signetics%202652%20MPCC.md) §2):
+
+| Port | Register | Use by the 5.25" ROM (§13) |
+|---|---|---|
+| 0 | RDSRL | received byte (waits for `RXDA`) |
+| 1 | RDSRH | receiver status. Bit 7 (RERR) = 1: the CRC-16 was good. |
+| 2 | TDSRL | byte to send (waits for `TXBE`) |
+| 3 | TDSRH | 01h = TSOM (send SYNCs), 00h = send data, 02h = TEOM (send the CRC) |
+| 4 | PCSARL | the SYNC character: 0Bh |
+| 5 | PCSARH | 43h: BCP, CRC-16 preset to 0, no SYNC strip |
+| 6 | PCRL | not used (the register does not exist) |
+| 7 | PCRH | 00h: 8-bit characters |
+
+Both ROMs write ports 7, 4 and 5 with these values at power-up. The Confidence Manual calls the chip
+"SDLC", but the ROMs use BCP mode.
 
 ### Sector pulse
 
@@ -290,7 +308,11 @@ The checksum is the complement of the 8-bit sum of the 256 bytes. A page of 257 
 an error.
 
 ⚠ The Confidence Manual (p. 30) says that the bad byte is at 1C06h. The equates put it at 1C08h.
-`DISK-TEST.TX` agrees with the equates on the three counts that follow it, so 1C08h is the better value.
+`DISK-TEST.TX` agrees with the equates on the three counts that follow it.
+**ROM 035095 settles it for that ROM, and it agrees with the Confidence Manual:** it puts the bad RAM bits
+in **1C06h** (0051h), sets **1C07h = 0Ah** as the read retries and **1C08h = 02h** as the seek retries
+(00DAh–00E1h). The equates in the table above are one byte off for 1C06h–1C08h. They may be for another
+ROM version. The ROM also uses 1C0Dh–1C12h and 1C13h–1C1Ch (§13.3).
 
 ### Status byte
 
@@ -379,8 +401,8 @@ Only the end-of-disk test uses the result. An emulation must run the code as it 
   *User's Manual* says that this controller "buffers tracks".
 - ⚠ The *User's Manual* gives three capacities for the 5.25" disk: 357,400, 358,400 and 358,600 bytes.
   1400 sectors × 256 = 358,400.
-- Unknown without the ROM: the order of the sectors, the order of the two sides, the preamble, the sync
-  character, the CRC, and which side bit is side 0.
+- For the 5.25" disk, the order of the sectors and sides, the sync, the header and the CRC are in §13.5.
+  For the 8" disk they are still unknown.
 
 ## 10. Drive connector J1 (8" board)
 
@@ -421,16 +443,173 @@ is wrong.
 
 ## 12. What is missing
 
-An emulation that runs the real controller program needs these:
+The ROM dumps and the 2652 data sheet are found (§13 and [Signetics 2652 MPCC](Signetics%202652%20MPCC.md)).
+Still missing:
 
-1. A dump of each **2716 ROM** (IC33), 8" and 5.25", with the label numbers.
-2. A disk image of each size, and how it was made: with or without the preamble and the CRC.
-3. The three drawings that change the board for 5.25" drives, or the changes read from a real board.
+1. A disk image of either size. No 5.25" double density disk is known to exist.
+2. The three drawings that change the board for 5.25" drives. §13 reads what the ROM needs from them, but
+   bit 5 of the latch and the loop path of the self-test stay inferred (§13.6, §13.7).
+3. A measurement of the 5.25" board's Z80 clock. §13.2 gets 2 MHz from arithmetic only.
 4. The *Theory of Operation* manuals of the two controllers. SPG p. 123 names them.
-5. The 2652 data sheet.
+5. A reading of the 8" ROM 035035, and why its two dumps differ.
 
-A simpler emulation could answer the commands of §6 and §7 with no Z80. It needs only a disk image in
-host sector order. It cannot run `Cache.ZO`, and it cannot show a fault in a real board.
+## 13. The 5.25" controller program (ROM 035095)
+
+Addresses in this section are in the ROM, from Mike Douglas's disassembly. Each fact was checked in the
+listing here unless it is credited to his notes.
+
+### 13.1 The ROM
+
+| Item | Value |
+|---|---|
+| Part | 035095, 2K at Z80 0000h–07FFh |
+| Check | 8-bit sum of the 2048 bytes = FFh. The ROM tests this at power-up (0019h–002Eh); error 80h if not. |
+| CRC32 of the 2048 bytes | 4E806F68 |
+| Host interface | §7. The host side is the 8.1 PROM 035115 (units 1–3). |
+
+### 13.2 The Z80 clock is 2 MHz
+
+The Schematic (drawing 106271, sheet 3) is the 8" board: Y1 4 MHz → IC54 (74S124) → IC47 → φ, with no divider.
+The 5.25" board's ROM needs a slower clock. Three timing loops agree on 2 MHz:
+
+| Loop | T-states | At 2 MHz | At 4 MHz |
+|---|---|---|---|
+| 0775h, "HL milliseconds": 124 × 16 + 28 a pass | 2012 | **1.006 ms** | 0.503 ms |
+| 05BFh/0580h: a gap shorter than 570 passes of the 52-T-state loop at 0586h is the index | 29,640 | **14.8 ms** | 7.4 ms |
+| 05BFh: no pulse in 950 passes = error 06h (no disk) | 49,400 | 24.7 ms | 12.4 ms |
+
+A 5.25" hard-sectored disk at 300 rpm has a hole each 20 ms, and the index hole half-way between two
+sector holes, 10 ms from each. The index test must fall between 10 and 20 ms, and the no-disk limit must
+be longer than 20 ms. Only 1.48–2.47 MHz meets both, and 4 MHz ÷ 2 is the simple value in that range. The
+motor-on delays in the drive tables (03E8h = 1000, 00FAh = 250) are counts of the 0775h loop, and they are
+round numbers of milliseconds at 2 MHz.
+
+⚠ This is arithmetic, not a measurement. A wrong clock in this range can still boot.
+
+### 13.3 Memory
+
+| Z80 address | Use |
+|---|---|
+| 0000–07FF | ROM |
+| 0800 | control latch (§13.6). The ROM keeps a copy at 1B12h. |
+| 0C00 | status port (§13.5) |
+| 1B00–1B12 | variables: retry counts, track, sectors, unit, the latch copy |
+| below 1C00 | stack (SP = 1C00h) |
+| 1C00–1C12 | control area, shared with the host (§7). 1C0D–1C12 = the drive table (§13.5). |
+| 1C13–1C1C | state of the 10 physical sectors in the track buffer: 00 empty, 0F changed, FF valid |
+| 1CFE–1EFF | the two host pages (§7) |
+| 1D00 | command F7h jumps here: code that the host put in the pages |
+| 1F00–3313 | track buffer: 10 × 514 bytes, physical sector *p* at 1F00h + *p* × 514 |
+
+The power-up RAM test (0031h–0063h) writes and reads 1FFFh bytes from 1C05h, to 3C03h, in two passes
+with opposite patterns. RAM must therefore reach at least 3C03h. The bad bits go to 1C06h, and the error is
+82h.
+
+### 13.4 Power-up and the main loop
+
+1. 1C04h ← FDh. Latch ← DFh. SP ← 1C00h. 2652: port 7 ← 00h, port 4 ← 0Bh, port 5 ← 43h.
+2. ROM sum (error 80h), RAM test (error 82h), loop test (error 8Ah, §13.7).
+3. Retries 1C07h ← 0Ah, seek retries 1C08h ← 02h, soft error counts cleared. The drive table is chosen by
+   the status port (§13.5) and copied to 1C0Dh. 1C04h ← 00h.
+4. **Main loop (0107h):** look at 1C04h. FEh becomes 00h. A value of D0h or more is a command (0137h). Else
+   wait 1 ms and count down from 5000. At zero (about **5 s** with no command), 0630h runs if the motor is
+   on: it calls 034Bh, which sets the 10 entries of 1C13h–1C1Ch to 00h (empty). It writes nothing: a write
+   command writes each track before it answers (0427h is called inside the transfer, 025Ah). Mike Douglas's
+   notes call 034Bh a write-back; the listing does not agree. When status bit 6 = 1 it
+   then steps the head of each of units 1–3 **in**, to cylinder tracks-per-side (35, one past the data).
+   Last, latch bits 7, 6 and 1 ← 1: no unit (drive select 4) and motor off. 0780h steps the heads back out
+   when the motor next turns on. ⚠ A drive must therefore have at least 36 cylinders.
+5. **After a power-up error (009Bh):** 1C04h holds the error code. The Z80 looks only for F6h (restart at
+   0000h) and F7h (call 1D00h, then 1C04h ← 00h).
+
+| Command (0137h) | Action |
+|---|---|
+| F7h | jump to 1D00h |
+| FAh | 1C00h–1C01h ← the disk size (056Eh): tracks × 20, × 2 when status bit 6 = 1. 1C04h ← 00h. |
+| F8h, F9h | write, read. Error 01h if the unit is 0 or 4 or more, if the count is 0, or if the request runs past the end of the disk. |
+
+### 13.5 The disk, the drive table and the status port
+
+**Sector order (055Dh, 06E7h, 0357h), as Mike Douglas's notes give it:** logical track *T* = LSN ÷ 20,
+logical sector *s* = LSN mod 20. If *T* < tracks-per-side (1C10h), the cylinder is *T* and latch bit 2 = 1
+(side 0). Else the cylinder is *T* − tracks-per-side and bit 2 = 0 (side 1). Physical sector *p* = *s* ÷ 2,
+the *p*-th hole after the index. *s* even is the first 257 bytes of the 514, *s* odd the second.
+
+**One physical sector, written at 048Ch:**
+
+| Part | Bytes |
+|---|---|
+| SYNC characters (from TSOM) | 0Bh, two or more |
+| header | *p*, NOT *p*, *T*, NOT *T* |
+| gap | 00h, 00h, 00h |
+| data | 514: two records of 256 bytes + the host's checksum byte |
+| CRC-16, preset 0 | 2 bytes, over the header, gap and data (made by TEOM) |
+| then | SYNC fill until the write gate goes off |
+
+*T* in the header is the logical track, 0–69, not the cylinder. A sector read from the wrong side fails
+the track check. Writes go to the sectors in hole order (1:1).
+
+**Read (03A6h, 03D0h):** port 4 ← 0Bh, wait for the next hole, latch bit 4 ← 0. Wait up to 255 polls
+for status bit 7 (RxA). Read the 4 header bytes: *p* < 0Ah, NOT *p* and NOT *T* must match, else error 02h.
+*T* must equal the wanted track, else error 0Bh (0423h). Read and ignore the 3 gap bytes. Read 514 bytes
+with `INIR` into the track buffer, then port 1: **bit 7 = 0 is error 03h** (CRC). Any header that comes is
+taken; the order does not matter.
+
+**Drive tables (00E4h–0105h), 6 bytes, copied to 1C0Dh:**
+
+| Address | Chosen when (status port) | Bytes | Tracks a side |
+|---|---|---|---|
+| 07ECh | bit 5 = 0 | 1E 4B 0A 4D, DC05h | 77 |
+| 07DAh | bit 5 = 1, bit 6 = 0 | 19 4B 0A 23, 03E8h | 35 |
+| 07E0h | bit 5 = 1, bit 6 = 1, bit 1 = 0 | 19 32 0F 23, 03E8h | 35 |
+| 07E6h | bit 5 = 1, bit 6 = 1, bit 1 = 1 | 05 23 0F 23, 00FAh | 35 |
+
+1C10h is the tracks a side, and 1C11h–1C12h the motor-on delay in ms (0780h). The first three bytes are
+probably the step, head settle and seek settle times (Mike Douglas's reading; 0741h uses 1C0Dh as a delay).
+
+**The status port as 035095 reads it** (compare §4, the 8" table):
+
+| Bit | 035095 use | 8" Schematic |
+|---|---|---|
+| 0 | 0 = at track 0 (0693h, 06A9h) | `TRACK 00-` |
+| 1 | drive table choice only | `INDEX-` |
+| 2 | not read | `READY-` |
+| 3 | the holes: sector and index pulses on one line (0586h) | `SECTOR-` |
+| 4 | 0 = write protected, error 05h (0427h) | `WRITE PROTECT-` |
+| 5 | 0 = 8" table, 1 = 5.25" tables | `DISK CHANGE-` |
+| 6 | **1 = two sides**: size × 2 (0578h); also 0639h, 0763h, 0791h | `TWO SIDED-`, 1 = one side |
+| 7 | RxA, before a header (03E7h) and in the loop test | `RXA` |
+
+⚠ Bit 6 has the opposite sense from the 8" table. A 5.25" drive has no `TWO SIDED-` line, so the modified
+board probably holds the bit high. The 5.25" double-sided board must read 1 in bits 5 and 6. Which value
+bit 1 has on a real board is not known.
+
+### 13.6 The control latch as 035095 writes it
+
+| Bit | Use | Where |
+|---|---|---|
+| 0 | write gate, 0 = write | 060Eh, 0615h |
+| 1 | motor, 0 = on. 0780h waits the motor-on delay when it turns the motor on. | 0780h, 0763h |
+| 2 | side and step direction: 1 = side 0 and step out | 0622h, 0629h |
+| 3 | step: 0 then 1 is one pulse | 05FDh, 0604h |
+| 4 | `MM`, set to 0 before each read and write | 05ECh, 05F6h |
+| 5 | pulsed 1 then 0 each time a hole is found | 05DDh |
+| 6–7 | unit − 1, bit 6 = the low bit | 0756h |
+
+Power-up value DFh. ⚠ Bit 5 is `DRVEN-` on the 8" board. The 5.25" ROM never holds it at 1. What the
+pulse does on the modified board is not known. It may reset the sector pulse circuit.
+
+### 13.7 The loop test at power-up (0065h–0099h)
+
+Latch ← CEh (write gate on, `MM` = 0, bit 5 = 0), pulse bit 5, wait 2 ms. TSOM on, then off with no data, so
+the 2652 sends SYNC fill (IDLE = 0). Wait up to 256 polls for RxA. The next two bytes from port 0 must both
+be 0Bh. Otherwise the error is 8Ah.
+
+⚠ By the 8" table (§4) the receiver hears the drive in this state, not the board's own data. The 8" ROM 035035
+runs the same test with latch 3Fh, which has `DRVEN-` = 1, as that table needs. The 5.25" board must
+connect the transmitter to the receiver in another way. **Inferred rule that fits every path in 035095:**
+while the write gate is on (bit 0 = 0), the receiver hears the transmitter. A real write never reads at
+the same time, so the rule changes nothing else.
 
 ## Quirks worth carrying
 
@@ -445,3 +624,9 @@ host sector order. It cannot run `Cache.ZO`, and it cannot show a fault in a rea
   cache cannot have it. The board selects the drive and sets `DTYPE`, and the host ignores the error.
 - **Write protect is opposite on the two sizes.** A tab protects a 5.25" disk. A tab lets you write on an
   8" disk (*User's Manual* p. 202).
+- **The 5.25" Z80 never stops.** When idle it runs a 1 ms delay loop and looks at 1C04h after each one
+  (§13.4). After 5 s it empties its track buffer and parks the heads. No written data waits for this: each
+  write reaches the disk before the board answers.
+- ⚠ **Port 1 bit 7 = 1 means good.** With CRC-16 the 2652's RERR bit is set for a good CRC (§13.5).
+- ⚠ **Status bit 6 is 1 for two sides on the 5.25" board**, the opposite of the 8" `TWO SIDED-` (§13.5).
+- **The 5.25" header has the logical track (0–69), not the cylinder.** The side is in the track number.
