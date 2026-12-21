@@ -1,4 +1,4 @@
-# A PolyMorphic Systems 8813 with double density: 8080 with ROMs 8.1, 56K of RAM, and three 5.25" drives.
+# A PolyMorphic Systems 8813 with double density: 8080 with disk ROMs 8.1, 56K of RAM, and three 5.25" drives.
 #
 #     altairsim poly8813dd
 #
@@ -77,3 +77,13 @@ interrupt = "vi2"
 [[board]]
 type = "polydd"
 id   = "dd0"
+
+# THE HOST BRIDGE, at port B0 -- our own board, not a PolyMorphic one. It moves a file between the
+# host and an Exec disk with R, W and HDIR from hostbridge/exec/, and SIMCLK sets the crystal.
+# B0-B1 is free here: the processor board has 00-0F and the VTI keyboard 18-19. The disk
+# controller uses no port. hostdir = "" is the shell's working directory.
+[[board]]
+type    = "hostbridge"
+id      = "hb0"
+port    = B0
+hostdir = ""

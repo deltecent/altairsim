@@ -8,7 +8,7 @@
 # test never saw it.
 #
 # The banked SD Systems CP/M 3 master ships HELP.COM with an attribute bit set, so this boots it,
-# runs the COMMITTED cpm/hostbridge/W.COM (not whatever copy is on the disk) as `W HELP.COM`, and
+# runs the COMMITTED hostbridge/cpm/W.COM (not whatever copy is on the disk) as `W HELP.COM`, and
 # checks the host got a file called exactly HELP.COM.
 #
 # Getting W.COM into the TPA of a BANKED machine: at the A> prompt the system bank is selected,
@@ -51,7 +51,7 @@ call(run         "{\"input\":\"C\\r\",\"until\":\"A>\",\"timeout_ms\":60000}")
 call(breakpoints "{\"action\":\"add\",\"kind\":\"pc\",\"lo\":256}")
 call(run         "{\"input\":\"HEXCOM\\r\",\"timeout_ms\":60000}")
 call(breakpoints "{\"action\":\"clear\"}")
-call(mem_load    "{\"path\":\"${SRC}/cpm/hostbridge/W.COM\",\"at\":256,\"format\":\"BIN\"}")
+call(mem_load    "{\"path\":\"${SRC}/hostbridge/cpm/W.COM\",\"at\":256,\"format\":\"BIN\"}")
 call(mem_deposit "{\"addr\":92,\"bytes\":\"${fcb}\"}")
 call(mem_deposit "{\"addr\":128,\"bytes\":\"${tail}\"}")
 call(run         "{\"until\":\"A>\",\"timeout_ms\":60000}")

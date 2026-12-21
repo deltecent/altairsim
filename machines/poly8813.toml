@@ -74,3 +74,13 @@ interrupt = "vi2"
 [[board]]
 type = "polysd"
 id   = "sd0"
+
+# THE HOST BRIDGE, at port B0 -- our own board, not a PolyMorphic one. It moves a file between the
+# host and an Exec disk with R, W and HDIR from hostbridge/exec/, and SIMCLK sets the crystal.
+# B0-B1 is free here: the processor board has 00-0F, the VTI keyboard 18-19 and the single
+# density controller 20-2F. hostdir = "" is the shell's working directory.
+[[board]]
+type    = "hostbridge"
+id      = "hb0"
+port    = B0
+hostdir = ""

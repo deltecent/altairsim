@@ -27,7 +27,7 @@
 // precisely the mistake we refused to inherit. B0-BF and D0-DF are the only empty
 // 16-port holes in either catalog. (Patrick called it before the grep did.)
 //
-// THE GUEST UTILITIES ARE R.COM, W.COM AND HDIR.COM (cpm/hostbridge/*.ASM). The
+// THE GUEST UTILITIES ARE R.COM, W.COM AND HDIR.COM (hostbridge/cpm/*.ASM). The
 // names are AltairZ80's, because the muscle memory is worth keeping; the code and
 // the protocol are ours. AltairZ80's own R.COM and W.COM will not run here, and
 // that has not changed.

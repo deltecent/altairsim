@@ -1,0 +1,251 @@
+
+
+                ;-----------------------------------------------------------------------
+                ; SIMCLK.GO: show or set the processor clock rate, under PolyMorphic
+                ; Exec.
+                ;
+                ;	SIMCLK			show the rate
+                ;	SIMCLK 1843200		run the processor at 1.8432 MHz
+                ;	SIMCLK 0		run the processor flat out
+                ;
+                ; Part of the altairsim Host Bridge. Assemble it with DRI ASM:
+                ;
+                ;	ASM SIMCLK		-> SIMCLK.HEX, which loads at 3200H
+                ;
+                ; Revisions:
+                ;	1.0  2026-12-21  First version, from the CP/M SIMCLK 1.0.
+                ;
+                ; The rate is in Hz, as decimal digits. The CPU board checks the range,
+                ; as it does for SET cpu0 CLOCK_HZ=n at the monitor. SIMCLK prints the
+                ; board's own error text when the CPU board refuses the rate.
+                ;
+                ; The version 7.5 disk PROMs time the disk with the processor, so the
+                ; single density disk works only at 1843200 Hz and flat out.
+                ;
+                ; SIMCLK uses the console and ports B0H and B1H only.
+                ;-----------------------------------------------------------------------
+                
+ 3200           	ORG	3200H		; where Exec loads and starts a .GO file
+                
+                ;---- Exec and the disk PROMs -----------------------------------------
+ 0C24 =         CONOUT	EQU	0C24H		; A = the character. CR starts a new line.
+ 2DC7 =         CMPTR	EQU	2DC7H		; -> the command line after the command
+                				; name. It ends in CR.
+                
+ 0020 =         IDMAX	EQU	32		; room for the board's signature
+ 0014 =         RTMAX	EQU	20		; room for a rate in decimal
+ 000D =         CR	EQU	0DH
+                
+                ;---- The Host Bridge (hostbridge/cpm/HB.INC has the full list) -------
+ 00B0 =         HBCMD	EQU	0B0H		; OUT = command   IN = status
+ 00B1 =         HBDATA	EQU	0B1H		; data, both ways
+                
+ 0001 =         RDY	EQU	01H		; clear while the machine applies a rate
+ 0010 =         HERR	EQU	10H		; the last operation failed
+                
+ 0000 =         CIDENT	EQU	0
+ 0007 =         CERROR	EQU	7
+ 0008 =         CRESET	EQU	8
+ 000A =         CSETCK	EQU	0AH		; then the rate in Hz and a NUL
+ 000B =         CGETCK	EQU	0BH		; -> the rate as decimal text and a NUL
+                
+                ;=======================================================================
+                ; MAIN
+                ;=======================================================================
+ 3200 C30632    	JMP	START		; Exec's entry
+ 3203 C30632    	JMP	START		; Exec's re-entry
+                
+                ; SIMCLK runs on Exec's stack. EXIT puts SP back from anywhere, and then
+                ; a RET goes back to Exec.
+ 3206 210000    START:	LXI	H,0
+ 3209 39        	DAD	SP
+ 320A 22A133    	SHLD	SAVSP
+                
+ 320D 3E08      	MVI	A,CRESET	; one byte puts the board in a known
+ 320F D3B0      	OUT	HBCMD		; state
+                
+ 3211 CD9A32    	CALL	IDENT		; exits if there is no board
+                
+ 3214 2AC72D    	LHLD	CMPTR
+ 3217 7E        SK1:	MOV	A,M		; skip the spaces
+ 3218 FE20      	CPI	' '
+ 321A C22132    	JNZ	SK2
+ 321D 23        	INX	H
+ 321E C31732    	JMP	SK1
+ 3221 FE0D      SK2:	CPI	CR
+ 3223 CA5232    	JZ	SHOWRT		; no argument: show the rate
+                
+                ;---- set the rate -----------------------------------------------------
+                ; The digits go to the board as they are on the command line. The board
+                ; checks them, so SIMCLK has no buffer to overflow.
+ 3226 3E0A      	MVI	A,CSETCK
+ 3228 D3B0      	OUT	HBCMD
+ 322A 7E        SET1:	MOV	A,M
+ 322B FE20      	CPI	' '
+ 322D CA3B32    	JZ	SET2		; the end of the word
+ 3230 FE0D      	CPI	CR
+ 3232 CA3B32    	JZ	SET2
+ 3235 D3B1      	OUT	HBDATA
+ 3237 23        	INX	H
+ 3238 C32A32    	JMP	SET1
+ 323B AF        SET2:	XRA	A
+ 323C D3B1      	OUT	HBDATA		; the NUL commits the request
+                
+                ; Wait for RDY. The machine applies the rate within a few thousand
+                ; instructions. Send no command before RDY is set: any command drops a
+                ; request that the machine has not applied yet.
+ 323E DBB0      SET3:	IN	HBCMD
+ 3240 E601      	ANI	RDY
+ 3242 CA3E32    	JZ	SET3
+                
+ 3245 DBB0      	IN	HBCMD
+ 3247 E610      	ANI	HERR
+ 3249 CA5232    	JZ	SHOWRT		; the rate is set
+ 324C CDD932    	CALL	REPERR		; bad digits, or the CPU board refused it
+ 324F C39532    	JMP	EXIT
+                
+                ;---- show the rate ----------------------------------------------------
+ 3252 3E0B      SHOWRT: MVI	A,CGETCK
+ 3254 D3B0      	OUT	HBCMD
+ 3256 DBB0      	IN	HBCMD
+ 3258 E610      	ANI	HERR
+ 325A CA6332    	JZ	SHW1
+ 325D CDD932    	CALL	REPERR		; an older altairsim: no such command
+ 3260 C39532    	JMP	EXIT
+                
+ 3263 21A333    SHW1:	LXI	H,RATE
+ 3266 0614      	MVI	B,RTMAX
+ 3268 CDCC32    	CALL	RECVZ
+                
+ 326B 218933    	LXI	H,MPFX
+ 326E CD0233    	CALL	PSTR
+                
+ 3271 21A333    	LXI	H,RATE		; "0" is flat out
+ 3274 7E        	MOV	A,M
+ 3275 FE30      	CPI	'0'
+ 3277 C28932    	JNZ	SHW2
+ 327A 23        	INX	H
+ 327B 7E        	MOV	A,M
+ 327C B7        	ORA	A
+ 327D C28932    	JNZ	SHW2
+ 3280 219233    	LXI	H,MFLAT
+ 3283 CD0233    	CALL	PSTR
+ 3286 C39532    	JMP	EXIT
+                
+ 3289 21A333    SHW2:	LXI	H,RATE
+ 328C CD0233    	CALL	PSTR
+ 328F 219C33    	LXI	H,MHZ
+ 3292 CD0233    	CALL	PSTR
+                				; fall into EXIT
+                
+ 3295 2AA133    EXIT:	LHLD	SAVSP
+ 3298 F9        	SPHL
+ 3299 C9        	RET			; back to Exec
+                
+                ;=======================================================================
+                ; THE HOST BRIDGE
+                ;=======================================================================
+                
+                ;-----------------------------------------------------------------------
+                ; IDENT: check that the board is there before anything else.
+                ;
+                ; An IN from a port that no board decodes reads 0FFH, and 0FFH has RDY
+                ; and HERR set. Without this check, SIMCLK would print a host error.
+                ;-----------------------------------------------------------------------
+ 329A 3E00      IDENT:	MVI	A,CIDENT
+ 329C D3B0      	OUT	HBCMD
+                
+ 329E 21B833    	LXI	H,IDBUF
+ 32A1 0620      	MVI	B,IDMAX
+ 32A3 DBB1      ID1:	IN	HBDATA
+ 32A5 77        	MOV	M,A
+ 32A6 B7        	ORA	A
+ 32A7 CAB132    	JZ	ID2		; the terminator
+ 32AA 23        	INX	H
+ 32AB 05        	DCR	B
+ 32AC C2A332    	JNZ	ID1
+ 32AF 3600      	MVI	M,0		; no terminator: 0FFH, so no board
+                
+ 32B1 21B833    ID2:	LXI	H,IDBUF
+ 32B4 110C33    	LXI	D,IDWANT
+ 32B7 1A        ID3:	LDAX	D
+ 32B8 B7        	ORA	A
+ 32B9 C8        	RZ			; all of IDWANT matched
+ 32BA BE        	CMP	M
+ 32BB C2C332    	JNZ	IDBAD
+ 32BE 23        	INX	H
+ 32BF 13        	INX	D
+ 32C0 C3B732    	JMP	ID3
+                
+ 32C3 212133    IDBAD:	LXI	H,MNOHB
+ 32C6 CD0233    	CALL	PSTR
+ 32C9 C39532    	JMP	EXIT
+                
+                ; RECVZ: read a string from the data port into HL. B = the room.
+ 32CC DBB1      RECVZ:	IN	HBDATA
+ 32CE 77        	MOV	M,A
+ 32CF B7        	ORA	A
+ 32D0 C8        	RZ
+ 32D1 23        	INX	H
+ 32D2 05        	DCR	B
+ 32D3 C2CC32    	JNZ	RECVZ
+ 32D6 3600      	MVI	M,0		; no room left: cut the string here
+ 32D8 C9        	RET
+                
+                ; REPERR: print the board's error message, in the host's words.
+ 32D9 3E07      REPERR: MVI	A,CERROR
+ 32DB D3B0      	OUT	HBCMD
+ 32DD DBB1      	IN	HBDATA		; the code byte: skip it
+ 32DF 218933    	LXI	H,MPFX
+ 32E2 CD0233    	CALL	PSTR
+ 32E5 DBB1      RPE1:	IN	HBDATA		; then the text, one character at a time
+ 32E7 B7        	ORA	A
+ 32E8 CAF132    	JZ	RPE2
+ 32EB CDF632    	CALL	PUTCH
+ 32EE C3E532    	JMP	RPE1
+ 32F1 3E0D      RPE2:	MVI	A,CR
+ 32F3 C3F632    	JMP	PUTCH
+                
+                ;=======================================================================
+                ; THE CONSOLE
+                ;=======================================================================
+                
+                ; PUTCH: print the character in A. Every register is kept.
+ 32F6 F5        PUTCH:	PUSH	PSW
+ 32F7 C5        	PUSH	B
+ 32F8 D5        	PUSH	D
+ 32F9 E5        	PUSH	H
+ 32FA CD240C    	CALL	CONOUT
+ 32FD E1        	POP	H
+ 32FE D1        	POP	D
+ 32FF C1        	POP	B
+ 3300 F1        	POP	PSW
+ 3301 C9        	RET
+                
+                ; PSTR: print the string at HL, up to its NUL.
+ 3302 7E        PSTR:	MOV	A,M
+ 3303 B7        	ORA	A
+ 3304 C8        	RZ
+ 3305 CDF632    	CALL	PUTCH
+ 3308 23        	INX	H
+ 3309 C30233    	JMP	PSTR
+                
+                ;=======================================================================
+                ; DATA
+                ;=======================================================================
+ 330C 414C544149IDWANT: DB	'ALTAIRSIM HOSTBRIDGE',0
+                
+ 3321 53494D434CMNOHB:	DB	'SIMCLK: no hostbridge board at port B0H.',CR
+ 334A 4164642061	DB	'Add a hostbridge board to the machine, or set its port'
+ 3380 20746F2042	DB	' to B0.',CR,0
+                
+ 3389 53494D434CMPFX:	DB	'SIMCLK: ',0
+ 3392 666C617420MFLAT:	DB	'flat out',CR,0
+ 339C 20487A0D00MHZ:	DB	' Hz',CR,0
+                
+                ;---- variables --------------------------------------------------------
+ 33A1           SAVSP:	DS	2		; Exec's SP at the start
+ 33A3           RATE:	DS	RTMAX+1		; the rate from the board, as text
+ 33B8           IDBUF:	DS	IDMAX+1
+                
+ 33D9           	END

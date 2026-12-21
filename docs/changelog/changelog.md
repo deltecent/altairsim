@@ -39,7 +39,7 @@ built-in disk ROMs `polydisk75-2` and `polydisk75-1`, version 7.5. The *User Man
 It runs at 1.8432 MHz, and with `clock_hz = 0` it boots as fast as the host can run it. Flat out, the
 line clock ticks in the same T-states as the disk. If the line clock followed the host's clock, the disk
 ROM would get too many sector pulses during its 60-tick wait for the motor. The ROM would then print
-`(Error 0306)`.
+`(Error 0306)`. The machine also has the `hostbridge` board, `hb0`, at port `B0`.
 
 **New built-in ROM: `polex311`, Polex 3.11 for the POLY 88.** It is a monitor extension by Martin Eberhard and
 Mike Douglas, for the second ROM socket of the `polycpu` board. It has a `>` prompt, with commands to show,
@@ -94,7 +94,8 @@ does with each command. A disk image holds the 358,400 bytes of data. `FAULT` wo
 **New machine: `poly8813dd`, a PolyMorphic 8813 with the double-density controller.** It has the version
 8.1 ROMs, 56K of RAM, the screen at `1800` and the `polydd` board. It boots Exec from a disk image that
 you supply. The *User Manual* shows how to make one from the single-density `EXEC961.PM`. The
-description of `poly8813` now says that it has the single-density controller.
+description of `poly8813` now says that it has the single-density controller. The machine also has the
+`hostbridge` board, `hb0`, at port `B0`.
 
 ## 1.4.1
 

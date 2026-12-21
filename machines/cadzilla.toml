@@ -97,7 +97,7 @@ port   = 08
 drives = 4
 
 # THE HOST BRIDGE, at port B0 -- moves a file in or out of a running guest (`R`/`W`/`HDIR`
-# from `cpm/hostbridge/*.ASM`, or just useful for staging a test program). See
+# from `hostbridge/cpm/*.ASM`, or just useful for staging a test program). See
 # `machines/default.toml` for the whole story; `hostdir = ""` is the shell's working directory.
 [[board]]
 type    = "hostbridge"

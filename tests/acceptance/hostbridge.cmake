@@ -129,7 +129,7 @@ set(keys "")
 if(MODE STREQUAL build)
   # FROM SOURCE. 64 KB through the console, and this is the whole cost of this mode.
   foreach(u R W HDIR SIMCLK)
-    pip("${SRC}/cpm/hostbridge/${u}.ASM" "${u}.ASM")
+    pip("${SRC}/hostbridge/cpm/${u}.ASM" "${u}.ASM")
     cmd("ASM ${u}")                     # -> .HEX and .PRN
     cmd("LOAD ${u}")                    # -> .COM
   endforeach()
@@ -163,7 +163,7 @@ else()
   # silently truncated PIP that LOADs into a subtly wrong .COM. Freeing each .HEX as we
   # finish with it holds the peak down. (With SIMCLK.HEX, the four are 15.6 KB.)
   foreach(u R W HDIR SIMCLK)
-    pip("${SRC}/cpm/hostbridge/${u}.HEX" "${u}.HEX")
+    pip("${SRC}/hostbridge/cpm/${u}.HEX" "${u}.HEX")
     cmd("LOAD ${u}")
     cmd("ERA ${u}.HEX")
   endforeach()
@@ -616,7 +616,7 @@ endif()
 # ---------------------------------------------------------------------------
 # THE COMMITTED ARTIFACTS ARE STILL THE ONES THE SOURCES BUILD.
 #
-# cpm/hostbridge/ carries R.COM, W.COM and HDIR.COM (and their .HEX and .PRN) so that a
+# hostbridge/cpm/ carries R.COM, W.COM and HDIR.COM (and their .HEX and .PRN) so that a
 # person who clones this repo has working utilities without pasting 28 KB of assembler into
 # PIP. They were produced exactly the way these were -- assembled in the machine, then W'd
 # out of it -- and they are the only build artifacts committed anywhere in the tree.
@@ -629,7 +629,7 @@ endif()
 #   build: the committed .ASM must still assemble to the committed .HEX, .PRN and .COM
 #
 # If either fires, nothing is wrong with the card. Rebuild the utilities and commit them:
-# cpm/hostbridge/README.md says how.
+# hostbridge/cpm/README.md says how.
 if(MODE STREQUAL build)
   set(artifacts COM HEX PRN)
 else()
@@ -638,13 +638,13 @@ endif()
 
 foreach(u R W HDIR SIMCLK)
   foreach(ext IN LISTS artifacts)
-    file(READ "${SRC}/cpm/hostbridge/${u}.${ext}" committed HEX)
+    file(READ "${SRC}/hostbridge/cpm/${u}.${ext}" committed HEX)
     file(READ "${work}/host/${u}.${ext}"          fresh     HEX)
     if(NOT committed STREQUAL fresh)
       message(FATAL_ERROR
-        "hostbridge(${MODE}): cpm/hostbridge/${u}.${ext} IS STALE.\n"
+        "hostbridge(${MODE}): hostbridge/cpm/${u}.${ext} IS STALE.\n"
         "  It is no longer what ${u}.ASM builds. Rebuild the utilities and commit them --\n"
-        "  cpm/hostbridge/README.md says how.")
+        "  hostbridge/cpm/README.md says how.")
     endif()
   endforeach()
 endforeach()

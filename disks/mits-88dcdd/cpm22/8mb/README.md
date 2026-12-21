@@ -108,5 +108,5 @@ decoration: the buffered floppy has 26K free and the three hex files are 12.5K, 
 three does not fit. The card bootstraps its own utilities.
 
 It then re-boots the image and has `W` write each `.COM` back out, byte-comparing them against
-`cpm/hostbridge/` — so a pass means they are on the disk, they *run* off the disk, and they are
+`hostbridge/cpm/` — so a pass means they are on the disk, they *run* off the disk, and they are
 the right bytes. It is idempotent; running it twice is running it once.

@@ -86,7 +86,7 @@ while IFS= read -r f; do
                 if [ "$level" = docs ]; then level=code; why="$f (non-core sources only)"; fi
                 continue
             fi ;;
-        src/boards/*|src/chips/*|src/cli/*|src/mcp/*|tests/*|machines/*|roms/*|tapes/*|disks/*|cpm/*|examples/*|tools/*|*/*.md)
+        src/boards/*|src/chips/*|src/cli/*|src/mcp/*|tests/*|machines/*|roms/*|tapes/*|disks/*|hostbridge/*|examples/*|tools/*|*/*.md)
             if [ "$level" = docs ]; then level=code; why="$f"; fi
             continue ;;
         *.md) continue ;;                 # a top-level .md (README, DESIGN) is documentation
