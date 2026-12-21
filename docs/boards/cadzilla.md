@@ -112,37 +112,52 @@ MODE, not OMR — that is what "the board's own fetch logic" means concretely.
 
 ### The monitor modes
 
-VESA timings in the board's units — memory cycles of 16 pixels (single access mode) and
-rasters. Where a VESA porch is not a whole number of cycles the board's timing rounds it and
-keeps the line total, as a timing PROM on the board would.
+The timing of the CADzilla's own register tables, as measured on a real board. The line
+totals and the vertical timing are the VESA ones. The horizontal sync and porches are the
+board's, in pixels. The back porch is where the monitor expects the picture to start after
+HSYNC. 1024x768 runs at 64 MHz, the oscillator on the board, not at the VESA 65 MHz.
 
-| `mode` | Pixel clock | H: sync / back porch / active / front porch (cycles) | V: sync / back porch / active / front porch (rasters) |
-|---|---|---|---|
-| `640x480` | 25.175 MHz | 6 / 3 / 40 / 1 = 50 | 2 / 33 / 480 / 10 = 525 |
-| `800x600` | 40.000 MHz | 8 / 6 / 50 / 2 = 66 | 4 / 23 / 600 / 1 = 628 |
-| `1024x768` | 65.000 MHz | 8 / 10 / 64 / 2 = 84 | 6 / 29 / 768 / 3 = 806 |
+| `mode` | Pixel clock | H: sync / back porch / active / front porch (pixels) | V: sync / back porch / active / front porch (rasters) | Access |
+|---|---|---|---|---|
+| `640x480` | 25.175 MHz | 96 / 24 / 640 / 40 = 800 | 2 / 33 / 480 / 10 = 525 | interleaved |
+| `800x600` | 40.000 MHz | 112 / 80 / 800 / 64 = 1056 | 4 / 23 / 600 / 1 = 628 | single |
+| `1024x768` | 64.000 MHz | 96 / 144 / 1024 / 80 = 1344 | 6 / 29 / 768 / 3 = 806 | single |
 
-The register values that put a full picture in each frame (single access mode; the manual's
-"set to N−1" already applied). For interleaved mode double `HC`, `HSW`, `HDS` and `HDW`
-(`HC = 2·total − 1`, `HSW = 2·sync`, `HDS = 2·back porch − 1`, `HDW = 2·active − 1`) and set
-ACM = `10`:
+**The chip makes one display fetch more than HDW says.** On the real HD63484, ~DISP is low for
+`HDW` + 1 memory cycles from `HDS` + 1 cycles after HSYNC, as the manual says. But the first
+display fetch comes one cycle *before* ~DISP falls, and there are `HDW` + 2 of them. In
+interleaved mode there is one fetch every second cycle, from two cycles before ~DISP falls:
+(`HDW` + 1) / 2 + 1 of them. The pixels of a fetch leave the shift register one memory cycle
+after it. So a picture W fetches wide (W = width / 16) needs `HDW = W − 2`, or
+`HDW = 2·(W − 1) − 1` interleaved, and not the manual's `W − 1`. The board follows the
+silicon. The register values that put a full picture in each frame:
 
-| `mode` | `HSR` r82 (HC, HSW) | `HDR` r84 (HDS, HDW) | `VSR` r86 (VC) | `VDR` r88 (VDS, VSW) | `SSW` r8A (SP1) | `MWR1` rCA |
-|---|---|---|---|---|---|---|
-| `640x480` | `$3106` (49, 6) | `$0227` (2, 39) | `$020D` (525) | `$2002` (32, 2) | `$01E0` (480) | `$0140` (320) |
-| `800x600` | `$4108` (65, 8) | `$0531` (5, 49) | `$0274` (628) | `$1604` (22, 4) | `$0258` (600) | `$0190` (400) |
-| `1024x768` | `$5308` (83, 8) | `$093F` (9, 63) | `$0326` (806) | `$1C06` (28, 6) | `$0300` (768) | `$0200` (512) |
+| `mode` | `MODE` | `OMR` | `HSR` r82 (HC, HSW) | `HDR` r84 (HDS, HDW) | `VSR` r86 (VC) | `VDR` r88 (VDS, VSW) | `SSW` r8A (SP1) | `MWR1` rCA |
+|---|---|---|---|---|---|---|---|---|
+| `640x480` | `$07` | `$C0B8` | `$630C` (99, 12) | `$034D` (3, 77) | `$020D` (525) | `$2002` (32, 2) | `$01E0` (480) | `$0140` (320) |
+| `800x600` | `$00` | `$C0B0` | `$4107` (65, 7) | `$0430` (4, 48) | `$0274` (628) | `$1604` (22, 4) | `$0258` (600) | `$0190` (400) |
+| `1024x768` | `$03` | `$C0B0` | `$5306` (83, 6) | `$083E` (8, 62) | `$0326` (806) | `$1C06` (28, 6) | `$0300` (768) | `$0200` (512) |
 
-Then `CCR = $0300` (8 bpp), `OMR = $4030` (STR, GAI +8; `$4038` interleaved), `DCR = $4000`
-(SE1), `SAR1 = 0`, and an `ORG` wherever the program wants its origin — on the bottom raster
-(`DPA = (height−1)·MW`) if it wants +Y to be up on the screen.
+These are the tables of the CADzilla libraries. The horizontal registers are in memory cycles:
+16 pixels in single access, 8 in interleaved. In general `HDS = back porch / cycle + ACM − 2`,
+with ACM 1 single and 2 interleaved. 640x480's back porch of 24 pixels is a whole number of
+cycles only in interleaved mode, so a single-access 640x480 picture cannot start flush with the
+left edge. Then `CCR = $0300` (8 bpp), `DCR = $4000` (SE1), `SAR1 = 0`, and an `ORG` wherever
+the program wants its origin — on the bottom raster (`DPA = (height−1)·MW`) if it wants +Y to
+be up on the screen.
 
-**Placement.** The ACRTC's display starts `HDS` memory cycles after HSYNC's rising edge; the
-monitor's picture starts a fixed number of cycles after the same edge — the mode's back porch.
-A picture programmed with `HDS = back porch − 1` fills the frame from the left edge; one cycle
-later it is 16 pixels to the right (8 in interleaved mode) with its last cycle off the edge, one
-cycle earlier it is clipped on the left. Vertically the same with `VDS` and the vertical back
-porch. `SHOW`'s `picture` line reports the programmed size and where its top-left corner lands.
+**Placement.** The picture starts one memory cycle after the first display fetch, so
+`HDS` + 1 − ACM cycles after HSYNC's rising edge. The monitor's picture starts at the mode's
+back porch. One cycle later the picture is 16 pixels to the right (8 in interleaved mode) with
+its last fetch off the edge; one cycle earlier it is clipped on the left. Vertically the same
+with `VDS` and the vertical back porch. `SHOW`'s `picture` line reports the programmed size
+and where its top-left corner lands.
+
+**The minimum front porch.** The cycles after ~DISP rises, `(HC + 1) − HSW − (HDS + 1) −
+(HDW + 1)`, are never fewer than 5: with a shorter front porch the chip makes the line longer
+until it is 5 (measured: `HC` = 80, 83 and 85 at `HSW` 8, `HDS` 9, `HDW` 63 all gave 87
+cycles; `HC` = 90 gave 91). The board's monitor keeps its own line, so the picture does not
+move; the drawing time (below) counts the longer line.
 
 ### Drawing time (`draw_rate`)
 
@@ -163,7 +178,7 @@ memory cycles are free:
 |---|---|
 | the last cycle of HSYNC low (the attribute output cycle) | never |
 | the rest of HSYNC low (the DRAM refresh period) | only with `OMR` RAM = 1 (static RAM mode — right for this board's SRAM) |
-| the display period (the background's HDS..HDS+HDW, the window's HWS..HWS+HWW) | single access, ACP = 0 (display priority): none. ACP = 1 (drawing priority): all. Interleaved: every second cycle |
+| the display fetches (the background's `HDW` + 2 from one cycle before `HDS`; the window's the same with `HWS`/`HWW`) | single access, ACP = 0 (display priority): none. ACP = 1 (drawing priority): all. Interleaved: the cycle between two fetches |
 | the rest of the retrace | always |
 
 So the same command is fastest in interleaved mode, or in single access mode with drawing
@@ -176,10 +191,10 @@ retrace. A chip that is not started (`OMR` STR = 0) draws in every cycle.
 |---|---|---|---|
 | `640x480` | 25.175 MHz | 3.147 MHz | 6.294 MHz |
 | `800x600` | 40.000 MHz | 5.000 MHz | 10.000 MHz |
-| `1024x768` | 65.000 MHz | 8.125 MHz | 16.250 MHz |
+| `1024x768` | 64.000 MHz | 8.000 MHz | 16.000 MHz |
 
-The design intends interleaved access at 640x480, and single access at 800x600 and 1024x768.
-Nothing enforces that: the board times what it is programmed to do.
+The board's tables use interleaved access at 640x480, and single access at 800x600 and
+1024x768. Nothing enforces that: the board times what it is programmed to do.
 
 **It is not the CPU's `clock_hz`.** `clock_hz = 0` (flat out) only stops the host from waiting;
 the guest cannot see it. The drawing time is emulated time, turned into T-states at the CPU's
@@ -233,7 +248,7 @@ allows the MODE register to occupy `+1`, leaving `+2` for 8 bit Data/FIFO access
 **Status register.** `WFE` write FIFO empty (up to 8 words may be written), `WFR` write FIFO
 not full (one word may), `RFR` read FIFO has a word, `RFF` read FIFO full, `CED` command end —
 the chip will take a new command (cleared when one is written), `ARD` area detect (set by the
-AREA modes, cleared by RPR or ABT), `CER` command error — an undefined opcode or a bad parameter
+AREA modes 011 and 111, cleared by RPR or ABT), `CER` command error — an undefined opcode or a bad parameter
 (cleared only by ABT). After RESET\* and
 after ABT: `$23`.
 
@@ -257,7 +272,7 @@ do not.
 | `$0400` | ORG | DPH, DPL | set the origin: screen number, word address, dot address; CP = (0,0) |
 | `$0800+RN` | WPR | D | write drawing-parameter register RN (CL0 `00`, CL1 `01`, CCMP `02`, EDG `03`, MASK `04`, PRC `05`–`07`, area `08`–`0B`, RWP `0C`–`0D`) |
 | `$0C00+RN` | RPR | — | read it into the read FIFO (DP `10`–`11` and CP `12`–`13` too); clears ARD |
-| `$1800+PRA` | WPTN | n, D1..Dn | write the pattern RAM from word PRA; **in 8-bit mode n counts bytes** |
+| `$1800+PRA` | WPTN | n, D1..Dn | write the pattern RAM from word PRA; **n counts words, in 8-bit mode also** |
 | `$1C00+PRA` | RPTN | n | read n pattern words into the read FIFO |
 | `$4400` / `$4800` / `$4C00+MM` | RD / WT / MOD | — / D / D | one word at RWP; RWP++ (MOD under MASK) |
 | `$5800` / `$5C00+MM` | CLR / SCLR | D, AX, AY | fill (AX+1)×(AY+1) words from RWP; RWPe = RWP's column on the last raster |
@@ -272,8 +287,9 @@ do not.
 The low byte of a graphic command is `AREA` (bits 7–5), `COL` (4–3), `OPM` (2–0): eight
 operation modes (replace, OR, AND, EOR, and replace if P = CCMP / P ≠ CCMP / P < CL / P > CL),
 four color modes (pattern bit selects CL0/CL1; CL1 or suppress; CL0 or suppress; pattern RAM
-direct), eight area modes (none; stop on exit with ARD+CED; suppress outside without / with ARD;
-and the same three for *inside*).
+direct), eight area modes (none; stop on exit; suppress outside without / with ARD;
+and the same three for *inside*). A stop sets CED and **no ARD**, and the chip then takes no
+more words until ABT (see *How faithful*).
 
 ## How it is simulated
 
@@ -303,10 +319,11 @@ and the same three for *inside*).
   (`busPixel`: P7..0, OL1..0 and BLANK), all BLANK to start. For every raster it asks the
   ACRTC which background raster (if any) and which window raster fall there
   (`Hd63484::backgroundRaster` / `windowRaster`, VDS and VWS against the mode's vertical back
-  porch) and, for each display cycle of `HDW`/`HWW`, reads the aligned eight-word row at the
-  ACRTC's address — advancing by `gaiWords()` per display cycle — and the overlay word that goes
-  with it when `OLEN` is set, and places sixteen pixels at the cycle's frame x (HDS/HWS against
-  the horizontal back porch), clipped to the frame. Then **the Bt453** turns each into a color
+  porch) and, for each display fetch the chip makes (`Hd63484::firstFetch` / `fetches`:
+  `HDW` + 2 from one cycle before ~DISP, or the interleaved count), reads the aligned
+  eight-word row at the ACRTC's address — advancing by `gaiWords()` per fetch — and the
+  overlay word that goes with it when `OLEN` is set, and places sixteen pixels one memory
+  cycle after the fetch (against the horizontal back porch), clipped to the frame. Then **the Bt453** turns each into a color
   (`Bt453::lookup`, Table 3; BLANK is black) in an `Rgb32` Surface. The palette RAM and the
   overlay registers stay separate, as in the part; the host is handed colors. Off (STR or SE1
   clear) the frame is all BLANK, black -- the monitor is there from power-on, signal or not,
@@ -326,8 +343,10 @@ and the same three for *inside*).
   FIFO access, and on reset, power-on and snapshot restore, so the S-100 interrupt line
   tracks the chip's own request the instant it can move.
 - **Snapshot**: both chips — registers, FIFOs, a command in flight, the drawing state, the
-  pattern RAM, **the whole frame memory** (no memory board holds it) and the LUT — plus the
-  board's own MODE register and **overlay SRAM**, since nothing else holds them either.
+  pattern RAM, **the whole frame memory** (no memory board holds it), the silence after an
+  AREA stop, PAINT seeds not yet read, and the LUT — plus the board's own MODE register and
+  **overlay SRAM**, since nothing else holds them either. A snapshot from before format 12
+  does not restore this board: it starts at power-on.
 
 ### Reset
 
@@ -352,14 +371,16 @@ and the same three for *inside*).
 | The **pattern pointer is live**: PPX/PZCX step once per pixel position a drawing visits (drawn, COL-suppressed or AREA-clipped alike) and are left where they stopped, so the edges of ARCT/APLL/APLG continue one dash pattern and RPR Pr05 reads the advanced pointer; PZCX/PZCY are the zoom counters' *starting* values (manual 5.10.2.6, 6.8.3) | a dashed polyline restarts its dash at every vertex, and a driver that reads Pr05 back to chain patterns gets its own last write |
 | A plane fill (AFRCT/RFRCT) starts **every row** from the PPX/PZCX it found and steps PPY once per row; it leaves PPY on the row after its last, so a fill drawn at the new CP continues the tiling. The row restart is inferred from PTN-4, not stated | stacked fills show a seam, or a tile skewed one bit per row |
 | AREA 001/101 leave **CP where the drawing crossed** the area boundary, not at Pe ("drawing is executed as long as the CP resides in the defined area", 6.6.3) | a driver that resumes from CP after a hit starts from the wrong place |
+| An AREA 001/101 stop sets **CED but not ARD**, though the manual says ARD (measured on a real board: SR `$03` while it draws, then `$23`). After the stop the chip **drops every word** it takes from the write FIFO — commands, parameters, WPR, RPR — until CCR ABT. The FIFO still takes them, so SR stays `$23` and RFR never sets. ABT leaves CP at the stop point and the parameter registers as they were | a driver that waits for ARD after a stop waits for ever; one that reads CP back with RPR after a stop waits for a word that never comes |
 | RWPe after CLR/DRD/DWT is RWP's column on the **last raster** (CLR-4: `$56`, AY = −6, MW `$10` → `$B6`) — MAME leaves it one raster further | a driver that clears in strips by chaining CLRs skips or overlaps a raster |
-| In 8-bit mode WPTN's *n* counts **bytes**, so it is twice the word count (WPTN-1) | half the pattern loads and the other half is parsed as the next command |
+| WPTN's *n* counts **words**, in 8-bit mode also. The real chip does this, and so does the WPTN-2 example (`180B 0002 2314 5713`). The note on WPTN-1 that *n* is the word count × 2 for the 8-bit interface is wrong | with *n* = 2 × the word count, WPTN takes the words of the next commands as pattern data |
 | A DRD "goes into an indefinite wait state after the last transfer" — CED never sets; ABT ends it (manual 6.5) | a driver waiting on CED after a DRD hangs on real silicon and would not here |
 | A read that does not fit the 8-word read FIFO (RPTN *n* > 8, RD or RPR onto a full FIFO) **waits for room** (RD-1), and the commands behind it wait in the write FIFO; CED sets when its last word is in | an RPTN of the whole pattern RAM returns half of it, and the command after it runs early |
 | **RWP is one register**; DN rides in its high word, so rewriting Pr0C to change screens keeps RWPL (5.10.2.8) | a driver that selects the screen after setting the address transfers to address 0 |
 | ELPS's *a* and *b* are **not the semi-axes**: they are the ratio *a* : *b* = dX² : dY² of the squared semi-axes, dX the X one (ELPS-2/3: 9 : 4 with dX = 9 is dY = 6). An arc's radius is CP's own distance from the center; RARC/REARC give both the center and Pe relative to CP | an ellipse comes out the wrong shape, or an arc round the wrong center |
 | A curve is drawn **in order** from its start — CCW, or CW when C = 1 — so the pattern runs along it and AREA 001/101 stop where it crosses; CRCL/ELPS start at (A + r, B), go once round, and leave CP at the center; arcs leave CP at Pe, **undrawn** (CRCL-1, AARC-1). Which pixels: the nearest to the curve in each column where it runs mostly horizontally and each row where it runs mostly vertically, so a circle is 8-way symmetric and C changes the order, never the pixels. The manual gives no rule for detecting Pe; an arc ends where Pe's ray crosses it, so a Pe slightly off the curve still ends it | a dashed circle's dashes run backwards, or an EOR-drawn circle leaves its start pixel lit |
 | PAINT's edge is EDG (E = 0) or everything but EDG (E = 1) — and **also any pixel already in CL0 or CL1** (PAINT-1), compared at each pixel's own field. It paints 4-connected spans left to right from CP's line and leaves CP just past the last span (Figure C34-4). Its pattern is anchored at CP, and the pointer is left as PAINT found it | a fill color that matches the background paints nothing; a pattern fill shows seams between spans |
+| PAINT keeps **four seeds** of its own. Each one past that goes to the read FIFO as three words: X, Y and the pattern pointer at that pixel (packed as RPR `05` reads it). PAINT ends — CED — only after the host has read them all, and the commands behind it wait until then. The host saves them and, for each, writes `WPR 05` PP, `AMOVE` X Y and `PAINT` again (PAINT-4, Figure C34-6). The manual and a real board agree (a real board stalls with SR `$0F`, and hands out entries such as (646, 146, `$4000`)) | a driver that waits only for CED hangs on any fill with more than a few pockets; one that reads the seeds but does not re-issue them leaves those pockets empty |
 | PTN's rows run along **SD × 45°** counter-clockwise from +X; successive rows step 90° further round, or 45° when **SL = 1** (Table C36-1, read from the scan). SL is bit 11 and SD bits 10-8 — the PTN-1 bit diagram is misdrawn, its examples (`$D8XX`, `$D1XX`) are not. A diagonal step moves one pixel in X and Y, so a diagonal PTN is gapped (PTN-9) | a rotated pattern comes out mirrored, or a slanted one sheared the wrong way |
 | AGCPY/RGCPY copy in **logical pixels** with CPY's S and DSD scans (Tables C37-1/C37-2), from (Xs, Ys) — relative to CP for RGCPY — to CP, so they turn a block 90° or mirror it; CP ends one line past the last (AGCPY-5: CP (4,2), S = 1, DX = 13 → (4,16)). COL is fixed at 00: the source pixel is the color data, OPM combines it with the destination, AREA judges the destination, and the pattern RAM is not used | a rotated copy comes out transposed the wrong way, or a driver chaining copies from CP lands them on top of each other |
 | CPY/SCPY scan the source by **S** (rows or columns, from the corner the signs of AX/AY name) and write the destination from RWP in **DSD**'s order — bit 2 columns, bit 1 leftward, bit 0 downward (Tables C14-1/C14-2, read from the scan) — so S ≠ DSD bit 2 transposes the block; RWPe ends **one line past** the last on the slow axis (CPY-6: `$B0` → `$70`), unlike CLR's | a rotated or mirrored copy comes out in the wrong orientation, or a chained copy overlaps its predecessor by a line |
@@ -384,10 +405,14 @@ and the same three for *inside*).
 - **Every command executes.** DRD/DWT/DMOD run only in the manual's "under program control"
   mode (no DMAC on the board). An undefined opcode sets **CER** and is dropped alone, so the
   words after it are read as commands.
-- **PAINT has no seed-stack limit.** The chip keeps four pending seeds and hands any more to the
-  host through the read FIFO, to be painted by re-issuing PAINT (PAINT-4); here one PAINT fills
-  the whole area and never sets RFR, so a driver following the manual's re-issue loop simply
-  finds nothing left to do.
+- **PAINT paints its part at once.** The chip paints on as the host reads the seeds it hands
+  out; here PAINT paints all it will paint when it starts, and queues the seeds. The pixels and
+  the words are the same; only the moment each pixel appears is not.
+- **Some real-chip hangs are not modeled.** On a real board ELPS and EARC with a parameter
+  past the bit limit, AARC with an end point outside the circle, and a PAINT with a color mode
+  other than COL `00` (the chip ends a fill only on CL0, CL1 and EDG, so the fill re-seeds
+  without end) all hang the chip. Here each of them ends. Where a hang starts is not measured
+  exactly, so the model does not guess.
 - **Scan-out**: graphic screens only (a CHR = 1 screen enabled for display is scanned as
   graphic, frame memory at its address — the board ignores CHR on a display cycle, as the
   hardware does, but the raster address the chip would put on MA16–19 is not modeled), the
@@ -412,10 +437,13 @@ and the same three for *inside*).
 ## Verification
 
 `tests/test_bt453.cpp` drives the DAC through Tables 1–2 of its data sheet.
-`tests/test_hd63484.cpp` (57 sections) drives the ACRTC through its two locations: reset state,
+`tests/test_hd63484.cpp` (61 sections) drives the ACRTC through its two locations: reset state,
 8-bit register access, FIFO/status transitions, every worked example the manual gives (WPR-2,
 RPR-2, WPTN-2, RPTN-2, ORG-3, CLR-3/4, ALINE-2, ARCT-2, AFRCT-1, DRD/DWT-2), the operation,
-color and area modes, scan-out geometry, the window overlay, a snapshot round trip, and the
+color and area modes (a stop with no ARD, the words dropped after it until ABT, the silence
+carried in a snapshot), PAINT's four-seed stack (a comb whose seeds come out as X, Y, PP, the
+stream stalled behind it, a snapshot mid-PAINT, and the host's re-issue loop filling it with a
+seamless pattern), the line stretched for a short front porch, scan-out geometry, the window overlay, a snapshot round trip, and the
 character address space (a CHR screen's drawing reaching the board's memory, by ORG's or RWP's
 screen, at the low 16 bits). Its
 **drawing-time** sections check every Table 3 formula, the FIFO backing up behind a busy
@@ -430,7 +458,8 @@ live status and RESET\* clearing it, the ports reaching the chips, and an **end-
 through the four DAC ports, a rectangle, a line and a dot drawn through the two ACRTC ports,
 the frame read back with `CHECK_FRAME_OPTS` sampled every 32nd pixel for a reader and
 `CHECK_FRAME_PIXELS` against an oracle for **every one of the 307,200 pixels**
-(`tests/framecheck.h`, on the RAMDAC's input), its colors resolved by the Bt453; the picture's placement by
+(`tests/framecheck.h`, on the RAMDAC's input), its colors resolved by the Bt453; **the measured register tables** of the three modes giving
+a full picture at (0, 0); the picture's placement by
 HDS/VDS (one cycle right, one cycle clipped, one raster down, a narrower picture); the wiring
 — GAI +1 fetching one aligned row eight times, a start address's low bits selecting nothing,
 BLANK black whatever entry 0 holds, a 4 bpp dot landing in the wrong nibble, and MODE AMODE

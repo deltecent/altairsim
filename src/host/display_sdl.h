@@ -67,8 +67,12 @@ public:
         return q;
     }
 
+    bool hasWindow() const override;  // a board's window is up (the --mcp idle tick asks)
+    bool needsService() const override { return hasWindow() || drainTicks_ > 0; }
     void closeWindow() override;      // close only the windows the operator clicked shut
     void closeAllWindows() override;  // close every window (CONFIG LOAD replaces the machine)
+    void closeUntilRun() override;    // DISPLAY CLOSE: every window, shut until the next run
+    void reopenClosed() override;     // the next run: open again what was closed until it
 
 private:
     // Everything one board's window owns. Held by value in windows_ (a std::map, so the node
@@ -118,6 +122,14 @@ private:
         // The operator clicked this window's close box while the machine was STOPPED, so the
         // monitor's idle hook should tear it down. closeWindow() acts on the flagged windows.
         bool pendingClose = false;
+
+        // Closed at the stopped prompt (closeWindow) or by DISPLAY CLOSE (closeUntilRun):
+        // acquire() opens nothing until the next run clears it (reopenClosed).
+        bool closedWhileStopped = false;
+
+        // The width the board last asked for (acquire's targetWidthPx), so reopenClosed() can
+        // build the window again at the size the board would ask for.
+        int targetWidthPx = 0;
     };
 
     bool ensureWindow(Window& win, int w, int h, int targetWidthPx);  // lazy: no SDL until 1st frame
@@ -162,6 +174,12 @@ private:
 
     bool inited_        = false;  // SDL_Init done -- once per PROCESS, not per window
     bool quitRequested_ = false;  // operator asked to stop the guest; see takeQuitRequest()
+
+    // Event-loop turns still owed after a window was destroyed (needsService). On macOS a
+    // destroyed window leaves the screen only when the event loop runs again. Ten turns are
+    // half a second at the --mcp idle tick, which is ample.
+    static constexpr int kDrainTicks = 10;
+    int                  drainTicks_ = 0;
 
     // Where the next window opens, so a machine's second video board does not land on top of
     // the first (issue #234). Tiled left-to-right across the usable desktop, wrapping to a new

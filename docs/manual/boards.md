@@ -3076,6 +3076,13 @@ gets the keyboard, and how the picture looks.
 what `STOP` does. The guest stops at an instruction boundary, and you get the monitor prompt,
 with the machine where it was. `RUN` continues in the same window. `QUIT` leaves the program.
 
+A window that you close at the monitor prompt stays closed until the next `RUN`. The monitor
+command `DISPLAY CLOSE` closes all of altairsim's windows in the same way. It does not change
+the guest.
+
+Under `--mcp`, the close box closes only its window, and the guest does not stop. The window
+stays closed until the next `run`, `start` or `step`.
+
 ### The window size: the `width` property
 
 Every video board, such as the VDM-1, the Dazzler or the PolyMorphic VTI, has a **`width`**
@@ -3194,12 +3201,24 @@ The ACRTC sends out an 8-bit value for each pixel. The Bt453 changes that value 
 its table. A guest sets its colors when it loads the table. A new table changes the colors of the
 picture with no redraw.
 
-**The monitor is part of the board.** The `mode` property sets a fixed-frequency VESA display:
-`640x480`, `800x600` or `1024x768` (the default). Set it in the machine file or with `SET`. The
-window always has the size of the mode, as the frame of a real monitor does. The timing
-registers of the ACRTC set where the picture is in that frame. A picture that starts where the
-back porch of the mode ends fills the frame. A picture that starts one cycle early or late moves,
-and its edge is cut off.
+**The monitor is part of the board.** The `mode` property sets a fixed-frequency display:
+`640x480`, `800x600` or `1024x768` (the default), with the timing of the real board. 1024x768
+uses a 64 MHz pixel clock. Set the mode in the machine file or with `SET`. The window always
+has the size of the mode, as the frame of a real monitor does. The timing registers of the
+ACRTC set where the picture is in that frame. A picture that starts where the back porch of the
+mode ends fills the frame. A picture that starts one cycle early or late moves, and its edge is
+cut off.
+
+The ACRTC does some things differently from its manual, and the board does what the real chip
+does:
+
+- The chip reads one more fetch than `HDW` says. A picture of W fetches needs `HDW` = W − 2
+  (single access). The tables of the CADzilla libraries are correct.
+- An AREA stop sets CED but not ARD. After a stop, the chip ignores all commands until the
+  guest sets ABT in CCR.
+- PAINT keeps four seeds. It gives each extra seed to the guest through the read FIFO as three
+  words: X, Y and the pattern pointer. PAINT ends only after the guest reads all of them. The
+  guest then paints from each seed again.
 
 The shift register of the board is wired for **8 bits per pixel and 8 words for each fetch**. A
 guest must set the ACRTC to 8 bits per pixel and an address increment of +8. Each fetch reads 8

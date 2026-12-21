@@ -12,6 +12,37 @@ register, the bit or the command that was wrong.
 
 ## Unreleased
 
+**The CADzilla board follows the measured board, not the HD63484 manual.** trgeuy measured a
+real board for pascal100, a simulator based on altairsim, and wrote these changes.
+
+- The ACRTC makes HDW+2 display fetches on each line, and the first fetch comes one cycle
+  before the display starts. Before, a 1024 by 768 picture was 16 pixels too narrow and 16
+  pixels too far left.
+- A front porch of fewer than 5 cycles is 5 cycles long.
+- The monitor modes use the board's own timing. For example, 1024 by 768 runs at 64 MHz.
+- An AREA stop sets CED and does not set ARD. The chip then ignores each word until ABT.
+- PAINT keeps 4 seeds. It gives each further seed to the host through the read FIFO, as X, Y
+  and PP, and CED waits until the host reads them.
+- The count of WPTN is in words on the 8-bit bus too. The manual says bytes, and the real chip
+  uses words. Before, WPTN with a count of 16 took only 8 words, and the chip read the other 8
+  words as commands.
+  `DRAWDEMO` on the demo disk now gives counts in words and uses the measured timing.
+
+**Snapshots are now version 12.** A snapshot holds the silence of the CADzilla board after an
+AREA stop. A version 11 file restores all of the machine except the CADzilla board, which
+starts at power-on.
+
+**Under `--mcp`, altairsim's windows answer the close box.** Before, the MCP server never
+serviced altairsim's windows. On macOS a video window showed a busy cursor, and its close box
+did nothing. Now the server services the windows while it waits and while it steps. The close
+box closes its own window, and the guest continues. The window opens again at the next `run`,
+`start` or `step`. trgeuy wrote this for pascal100.
+
+**New monitor command: `DISPLAY CLOSE`.** It closes all of altairsim's windows until the next
+`RUN`, and it does not change the guest. A window that you close at the monitor prompt also
+stays closed until the next `RUN`. `RUN` then shows the window again at once, with its last
+picture.
+
 **The Quick Start tells you where to get the package and how to unpack it.** `QUICK-START.pdf`
 and the *Running it* chapter of the *User Manual* now give the download address,
 https://altairsim.com, and the file for each computer. They also give the commands that unpack

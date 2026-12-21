@@ -34,7 +34,7 @@ out=$ex/cpm22b23-56k-drawdemo.dsk
 
 # The SHA-256 of the DRAWDEMO.COM that LOAD makes from DRAWDEMO.HEX. If the program is rebuilt,
 # commit the new .ASM and .HEX and change this line with them.
-EXPECT=2c31535afb916a859351cfb71bc62e5a87b383fb78842600dc9a78f1b18dad37
+EXPECT=e611caa83925f58f89f755fdffb7ae36159cc4dd75e9fa742be4d198bb8b4b42
 
 [ -x "$sim" ] || { echo "make-drawdemo-disk: no $sim -- build first." >&2; exit 1; }
 [ -f "$src" ] || { echo "make-drawdemo-disk: no $src" >&2; exit 1; }

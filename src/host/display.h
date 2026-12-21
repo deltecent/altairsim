@@ -305,6 +305,19 @@ public:
     // the screen, answers true.
     virtual bool isWindowed() const { return false; }
 
+    // IS A WINDOW ON THE SCREEN RIGHT NOW? Not the same question as isWindowed(): that one
+    // asks whether this host CAN open a window, this one whether a board has drawn one that
+    // is still up. The --mcp server asks it to decide whether it must wake between requests
+    // to service the window (mcp/server.cpp) -- a session with no window open sleeps on its
+    // request queue as it always did. The base, and NullDisplay, never have one.
+    virtual bool hasWindow() const { return false; }
+
+    // MUST THE HOST'S EVENT LOOP BE TURNED, WITH NOTHING RUNNING? While a window is up, yes
+    // (hasWindow). And for a short time after one is destroyed: on macOS a destroyed window
+    // stays on the screen, and its cursor spins, until the event loop runs again, so the
+    // --mcp server keeps pumping until the host says it is done. The base: hasWindow().
+    virtual bool needsService() const { return hasWindow(); }
+
     // WHAT MACHINE THIS WINDOW BELONGS TO. A windowed host puts it in the title bar; a
     // headless one drops it on the floor.
     //
@@ -379,8 +392,8 @@ public:
     // STOPPED at the monitor prompt means the operator is done with THAT window, so the
     // monitor's idle hook calls this and only the windows whose close box was clicked go --
     // a machine with two video boards keeps the other picture up. A windowed host destroys
-    // those windows here; the next frame their board draws opens a fresh one. The base does
-    // nothing, so headless builds and tests never notice.
+    // those windows here, and they stay shut until the next run (reopenClosed), even if their
+    // board draws again. The base does nothing, so headless builds and tests never notice.
     virtual void closeWindow() {}
 
     // CLOSE EVERY WINDOW, unconditionally -- the whole machine is going away. CONFIG LOAD
@@ -390,6 +403,18 @@ public:
     // alias a live one; the new machine's video boards reopen their windows on their first
     // frame. The base does nothing, so headless builds and tests never notice.
     virtual void closeAllWindows() {}
+
+    // CLOSE EVERY WINDOW UNTIL THE NEXT RUN (the monitor's DISPLAY CLOSE). Unlike
+    // closeAllWindows() the boards stay, and so do their window slots, marked shut: a board
+    // that draws again (a terminal's cursor blink) does not open its window at once. The next
+    // run opens them again (reopenClosed). The base does nothing.
+    virtual void closeUntilRun() {}
+
+    // THE GUEST IS ABOUT TO RUN: open again the windows closed until now, by a close box at
+    // the stopped prompt (closeWindow) or by DISPLAY CLOSE (closeUntilRun). setRunning(true)
+    // does this for the monitor's RUN; the --mcp server, which never calls setRunning, calls
+    // this at each run, start and step. The base does nothing.
+    virtual void reopenClosed() {}
 
     // THE GUEST HAS STOPPED AND THE OPERATOR IS WANTED AT THE MONITOR PROMPT. A
     // windowed host that currently holds the keyboard gives it back; everyone else

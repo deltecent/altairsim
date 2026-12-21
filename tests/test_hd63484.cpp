@@ -4,7 +4,9 @@
 #include "core/statefile.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 using namespace altair;
@@ -19,7 +21,8 @@ namespace {
 // A chip with 4K words of frame memory: small enough that a test can reason about an
 // address, big enough for a 64-pixel-wide 4 bpp screen a few rasters tall.
 struct Rig {
-    Hd63484 c{4096};
+    Hd63484 c;
+    explicit Rig(size_t words = 4096) : c{words} {}
 
     // ---- the host's view: RS=0 is AR (write) / SR (read), RS=1 is data ----
     void    ar(uint8_t a) { c.write(false, a); }
@@ -64,7 +67,7 @@ struct Rig {
         cmd(0x0400, {0x4000, (uint16_t)(kOrg << 4)});   // ORG: DN = 01 (base), DPA = $100, DPD = 0
         cmd(0x0801, {0xFFFF});        // WPR CL1 = all ones in every field
         cmd(0x0800, {0x0000});        // WPR CL0 = zero
-        cmd(0x1800, {4, 0xFFFF, 0xFFFF});   // WPTN pattern rows 0-1 all ones (n = 2 words x 2)
+        cmd(0x1800, {2, 0xFFFF, 0xFFFF});   // WPTN pattern rows 0-1 all ones (n = 2 words)
         cmd(0x0806, {0x0000});        // PRC: PSX = PSY = 0
         cmd(0x0807, {0x00F0});        // PRC: PEX = 15, PEY = 0, no zoom
         cmd(0x0805, {0x0000});        // PRC: PPX = PPY = 0
@@ -164,12 +167,23 @@ void test_hd63484() {
     SECTION("HD63484 -- WPTN/RPTN: the manual's example, $2314 $5713 at pattern address $B");
     {
         Rig g;
-        // 8-bit mode: n counts BYTES (manual WPTN-1), so two words is n = 4.
-        g.cmd(0x180B, {4, 0x2314, 0x5713});
+        // n counts WORDS, on the 8-bit bus too: WPTN-2 sends 180B 0002 2314 5713, and so does
+        // the real chip. WPTN-1's "n = words x 2" for the 8-bit interface is wrong.
+        g.cmd(0x180B, {2, 0x2314, 0x5713});
         CHECK(g.c.pattern(0xB) == 0x2314 && g.c.pattern(0xC) == 0x5713, "two pattern words landed at $B, $C");
         CHECK((g.sr() & 0x20) != 0, "CED after the last data word");
         g.cmd(0x1C0B, {2});                       // RPTN (PRA = $B) n = 2
         CHECK(g.readWord() == 0x2314 && g.readWord() == 0x5713, "read back in order, high byte first (manual RPTN-2)");
+    }
+
+    SECTION("HD63484 -- WPTN n = 1 takes one word, and the next word is a command (the real chip)");
+    {
+        Rig g;
+        g.cmd(0x1801, {1, 0x5555});               // WPTN (PRA = 1) n = 1, as on the board
+        CHECK((g.sr() & 0x20) != 0, "CED after the one data word");
+        CHECK(g.c.pattern(1) == 0x5555, "the word landed at pattern address 1");
+        g.cmd(0x0801, {0x1234});                  // WPR CL1: a command, not pattern data
+        CHECK(g.c.param(0x01) == 0x1234 && g.c.pattern(2) == 0, "the next word ran as a command");
     }
 
     SECTION("HD63484 -- RWP, WT, RD, MOD: one word at a time, RWP incrementing");
@@ -266,7 +280,7 @@ void test_hd63484() {
     {
         Rig g;
         g.screen4bpp();
-        g.cmd(0x1800, {2, 0x0005});               // pattern row 0 = ...0101: bit 0 on, bit 1 off
+        g.cmd(0x1800, {1, 0x0005});               // pattern row 0 = ...0101: bit 0 on, bit 1 off
         g.cmd(0x0807, {0x0010});                  // PEX = 1: a two-bit pattern
         g.cmd(0x8800, {8, 0});                    // COL 00: bit 1 -> CL1 (F), bit 0 -> CL0 (0)
         CHECK(g.c.peekWord(Rig::kOrg) == 0x0F0F && g.c.peekWord(Rig::kOrg + 1) == 0x0F0F,
@@ -328,7 +342,24 @@ void test_hd63484() {
         CHECK(g.nib(0, 0) == 2, "P < CL false: untouched");
     }
 
-    SECTION("HD63484 -- AREA modes (manual 6.6.3): stop with ARD+CED, or suppress with/without ARD");
+    SECTION("HD63484 -- the line stretches to keep 5 cycles of front porch (measured, board B)");
+    {
+        // HC = 80, 83 and 85 at HSW 8, HDS 9, HDW 63 all gave 87 cycles on the scope; HC = 90
+        // gave 91. The front porch is (HC+1) - HSW - (HDS+1) - (HDW+1).
+        Rig g;
+        for (int hc : {80, 83, 85, 90}) {
+            g.reg(0x82, (uint16_t)((hc << 8) | 8));
+            g.reg(0x84, (uint16_t)((9 << 8) | 63));
+            const int want = hc == 90 ? 91 : 87;
+            CHECK(g.c.lineCycles() == want, ("HC = " + std::to_string(hc) + ": " + std::to_string(want) +
+                                             " cycles, got " + std::to_string(g.c.lineCycles())).c_str());
+        }
+        g.reg(0x82, 0x5306);                      // the CADzilla 1024x768 table: front porch 6
+        g.reg(0x84, 0x083E);
+        CHECK(g.c.lineCycles() == 84, "a table with 5 or more cycles of front porch keeps HC+1");
+    }
+
+    SECTION("HD63484 -- AREA modes (manual 6.6.3): stop silences the chip, or suppress with/without ARD");
     {
         Rig g;
         g.screen4bpp();
@@ -337,15 +368,42 @@ void test_hd63484() {
         g.cmd(0x0809, {0});                       // YMIN
         g.cmd(0x080B, {8});                       // YMAX
 
+        // Measured on board B (cadzilla's czptest STOP case): the manual says stop sets ARD;
+        // the chip does not. SR goes $03 while it draws, then $23 -- CED alone.
         g.cmd(0x8800 | 0x20, {10, 0});            // AREA = 001: stop on exit
         CHECK(g.nib(4, 0) == 0xF && g.nib(5, 0) == 0, "pixels 0-4 drawn, drawing stopped at x = 5");
-        CHECK((g.sr() & 0x40) != 0, "ARD set");
-        CHECK((g.sr() & 0x20) != 0, "and CED: the command was terminated");
+        CHECK((g.sr() & 0x40) == 0, "no ARD: the silicon does not set it on a stop");
+        CHECK(g.sr() == 0x23, "SR $23: CED, the write FIFO ready and empty");
         CHECK(g.c.cpx() == 5 && g.c.cpy() == 0,
               "CP is left where the drawing crossed out, not at Pe (manual 6.6.3: 'as long as the CP resides in the area')");
-        g.cmd(0x0C00);                            // any RPR
-        g.readWord();
-        CHECK((g.sr() & 0x40) == 0, "RPR clears ARD (manual Table 5.1)");
+
+        // ...and from here the chip drops every word it takes from the write FIFO: commands,
+        // WPR, RPR. The FIFO still takes them, so a host sees SR $23 throughout.
+        g.cmd(0x8000, {0, 2});                    // AMOVE: dropped
+        g.cmd(0x8800, {3, 2});                    // ALINE: dropped
+        g.cmd(0x0801, {0x1234});                  // WPR CL1: dropped
+        g.cmd(0x0C12);                            // RPR CPX: dropped -- nothing to read
+        CHECK(g.sr() == 0x23, "SR stays $23: no RFR, nothing waiting in the FIFO");
+        CHECK(g.nib(0, 2) == 0 && g.c.cpx() == 5 && g.c.cpy() == 0, "nothing drawn, CP unmoved");
+        {
+            StateWriter w;
+            g.c.serialize(w);
+            Hd63484     d{4096};
+            StateReader r(w.data());
+            d.deserialize(r);
+            d.write(false, 0x00);                 // AR: the FIFO
+            d.write(true, 0x0C);                  // RPR CPX, a byte at a time
+            d.write(true, 0x12);
+            CHECK(r.ok() && d.status() == 0x23, "a snapshot carries the silence: the restored chip drops the RPR too");
+        }
+        const uint16_t ccr = g.c.reg(0x02);
+        g.reg(0x02, (uint16_t)(ccr | 0x8000));    // CCR ABT
+        g.reg(0x02, ccr);
+        CHECK(g.c.cpx() == 5 && g.c.cpy() == 0, "ABT keeps CP at the stop point");
+        g.cmd(0x0C12);                            // RPR CPX: answered again
+        CHECK((g.sr() & 0x04) != 0 && g.readWord() == 5, "after ABT the chip takes commands again");
+        g.cmd(0x0C01);                            // RPR CL1
+        CHECK(g.readWord() != 0x1234, "and the WPR it dropped never reached CL1");
 
         g.cmd(0x8000, {0, 1});
         g.cmd(0x8800 | 0x40, {10, 1});            // AREA = 010: suppress outside, no ARD
@@ -374,11 +432,12 @@ void test_hd63484() {
 
         g.cmd(0x8800 | 0xA0, {12, 0});            // AREA = 101: stop on entry
         CHECK(g.nib(3, 0) == 0xF && g.nib(4, 0) == 0 && g.nib(10, 0) == 0, "pixels 0-3 drawn, stopped at x = 4");
-        CHECK((g.sr() & 0x60) == 0x60, "ARD and CED");
+        CHECK((g.sr() & 0x60) == 0x20, "CED, no ARD");
         CHECK(g.c.cpx() == 4 && g.c.cpy() == 0, "CP at the crossing");
 
-        g.cmd(0x0C00);
-        g.readWord();                             // RPR: clear ARD
+        const uint16_t ccr = g.c.reg(0x02);
+        g.reg(0x02, (uint16_t)(ccr | 0x8000));    // ABT: the stop silenced the chip
+        g.reg(0x02, ccr);
         g.cmd(0x8000, {0, 1});
         g.cmd(0x8800 | 0xE0, {12, 1});            // AREA = 111: suppress inside, say so
         CHECK(g.nib(3, 1) == 0xF && g.nib(4, 1) == 0 && g.nib(8, 1) == 0 && g.nib(9, 1) == 0xF,
@@ -391,7 +450,7 @@ void test_hd63484() {
     {
         Rig g;
         g.screen4bpp();
-        g.cmd(0x1800, {2, 0x0005});               // row 0 = ...0101
+        g.cmd(0x1800, {1, 0x0005});               // row 0 = ...0101
         g.cmd(0x0807, {0x0010});                  // PEX = 1: a two-bit dash
         g.cmd(0x9800, {2, 3, 0, 3, 3});           // APLL (0,0)->(3,0)->(3,3)
         CHECK(g.nib(0, 0) == 0xF && g.nib(1, 0) == 0 && g.nib(2, 0) == 0xF, "first segment: on off on");
@@ -412,7 +471,7 @@ void test_hd63484() {
     {
         Rig g;
         g.screen4bpp();
-        g.cmd(0x1800, {2, 0x0005});
+        g.cmd(0x1800, {1, 0x0005});
         g.cmd(0x0807, {0x0011});                  // PEX = 1, PZX = 1: each bit twice
         g.cmd(0x8800, {8, 0});
         CHECK(g.c.peekWord(Rig::kOrg) == 0x00FF && g.c.peekWord(Rig::kOrg + 1) == 0x00FF,
@@ -429,7 +488,7 @@ void test_hd63484() {
     {
         Rig g;
         g.screen4bpp();
-        g.cmd(0x1800, {2, 0x0005});
+        g.cmd(0x1800, {1, 0x0005});
         g.cmd(0x0807, {0x0010});
         g.cmd(0x0800, {0xAAAA});                  // CL0 = A
         g.c.pokeWord(Rig::kOrg, 0x2222);
@@ -440,7 +499,7 @@ void test_hd63484() {
         h.screen4bpp();
         // Pattern RAM direct (manual 6.6.2, Figure 6.11(d)): words 0-3 are row 0 of the tile,
         // 4-7 row 1, each a color replicated across the word.
-        h.cmd(0x1800, {16, 0x1111, 0x2222, 0x3333, 0x4444, 0x5555, 0x6666, 0x7777, 0x8888});
+        h.cmd(0x1800, {8, 0x1111, 0x2222, 0x3333, 0x4444, 0x5555, 0x6666, 0x7777, 0x8888});
         h.cmd(0x0807, {0x1030});                  // PEX = 3, PEY = 1
         h.cmd(0x8818, {8, 0});                    // ALINE COL 11
         CHECK(h.c.peekWord(Rig::kOrg) == 0x4321 && h.c.peekWord(Rig::kOrg + 1) == 0x4321,
@@ -456,7 +515,7 @@ void test_hd63484() {
     {
         Rig g;
         g.screen4bpp();
-        g.cmd(0x1800, {4, 0x0005, 0x000A});       // row 0 = 0101, row 1 = 1010
+        g.cmd(0x1800, {2, 0x0005, 0x000A});       // row 0 = 0101, row 1 = 1010
         g.cmd(0x0807, {0x1030});                  // PEX = 3, PEY = 1
         g.cmd(0xC000, {3, 0});                    // one raster: row 0
         CHECK(g.c.peekWord(Rig::kOrg) == 0x0F0F, "first fill uses pattern row 0");
@@ -546,7 +605,7 @@ void test_hd63484() {
     SECTION("HD63484 -- a read bigger than the FIFO waits for room, and so does the command stream");
     {
         Rig g;
-        g.cmd(0x1800, {24, 0x100, 0x101, 0x102, 0x103, 0x104, 0x105, 0x106, 0x107, 0x108, 0x109, 0x10A, 0x10B});
+        g.cmd(0x1800, {12, 0x100, 0x101, 0x102, 0x103, 0x104, 0x105, 0x106, 0x107, 0x108, 0x109, 0x10A, 0x10B});
         g.cmd(0x1C00, {12});                      // RPTN n = 12 words
         CHECK(g.c.readFifoWords() == 8 && (g.sr() & 0x08) != 0, "8 words in, RFF");
         CHECK((g.sr() & 0x20) == 0, "CED clear: the command is still delivering");
@@ -651,7 +710,7 @@ void test_hd63484() {
     {
         Rig g;
         g.screen4bpp();
-        g.cmd(0x1800, {2, 0x0005});               // pattern row 0 = 0101
+        g.cmd(0x1800, {1, 0x0005});               // pattern row 0 = 0101
         g.cmd(0x0807, {0x0030});                  // PEX = 3, PEY = 0: a 4x1 pattern
         g.cmd(0xC000, {3, 1});                    // AFRCT to (3,1): 4 x 2 pixels
         CHECK(g.c.peekWord(Rig::kOrg) == 0x0F0F, "row 0: on off on off");
@@ -803,7 +862,7 @@ void test_hd63484() {
         g.cmd(0x8000, {4, 0});
         g.cmd(0xE020, {32, 0, 3, 0});             // AREA 001: four pixels to (4..7, 0), area ends at x = 5
         CHECK(g.nib(4, 0) == 0xF && g.nib(5, 0) == 0xF && g.nib(6, 0) == 0, "copied up to the area's edge");
-        CHECK((g.sr() & 0x60) == 0x60 && g.c.cpx() == 6, "ARD, CED, CP at the crossing");
+        CHECK((g.sr() & 0x60) == 0x20 && g.c.cpx() == 6, "CED without ARD, CP at the crossing");
     }
 
     SECTION("HD63484 -- PAINT E = 0: fill the closed area round CP up to the EDG color (PAINT-1/3)");
@@ -878,7 +937,7 @@ void test_hd63484() {
 
         Rig t;
         box(t);
-        t.cmd(0x1800, {2, 0x0005});               // pattern row 0 = 0101
+        t.cmd(0x1800, {1, 0x0005});               // pattern row 0 = 0101
         t.cmd(0x0807, {0x0010});                  // PEX = 1
         t.cmd(0x0800, {0xAAAA});                  // CL0 = A, CL1 = F
         t.cmd(0x0801, {0xFFFF});
@@ -909,6 +968,94 @@ void test_hd63484() {
         CHECK((a.sr() & 0x40) == 0, "AREA 010 says nothing");
     }
 
+    SECTION("HD63484 -- PAINT keeps four seeds; the rest go to the host through the read FIFO (PAINT-4)");
+    {
+        // A comb: a box (0,0)-(40,10) in 5 with teeth at x = 3, 6, ... 39 from y = 1 to 5
+        // (ALINE leaves out its end point), so 13 two-pixel pockets open onto the strip
+        // y = 6..9. PAINT from the strip finds a seed at the foot of every pocket -- more
+        // than the chip's four.
+        const auto comb = [](Rig& g) {
+            g.screen4bpp();
+            g.cmd(0x0801, {0x5555});
+            g.cmd(0x9000, {40, 10});
+            for (int x = 3; x <= 39; x += 3) {
+                g.cmd(0x8000, {(uint16_t)x, 1});
+                g.cmd(0x8800, {(uint16_t)x, 6});
+            }
+            g.cmd(0x0803, {0x5555});              // EDG = 5
+            g.cmd(0x1800, {1, 0x0005});           // pattern row 0 = 0101, PEX = 1: F A F A ...
+            g.cmd(0x0807, {0x0010});
+            g.cmd(0x0800, {0xAAAA});
+            g.cmd(0x0801, {0xFFFF});
+            g.cmd(0x0805, {0x0000});              // PP = 0: the ALINEs moved it
+            g.cmd(0x8000, {1, 8});
+        };
+        // Every seed waiting in the read FIFO, three words each, until CED with RFR clear:
+        // like RPR's, PAINT's CED comes when its last word is IN the FIFO.
+        const auto drain = [](Rig& g, std::vector<std::array<uint16_t, 3>>& to) {
+            for (int guard = 0; guard < 10000 && (g.sr() & 0x24) != 0x20; ++guard)
+                if (g.sr() & 0x04) {
+                    std::array<uint16_t, 3> e{};
+                    for (auto& w : e) w = g.readWord();
+                    to.push_back(e);
+                }
+        };
+
+        Rig g;
+        comb(g);
+        g.cmd(0xC800);                            // PAINT, E = 0
+        CHECK(g.sr() == 0x0F, "SR $0F: the read FIFO full of seeds, no CED -- as board B stalled");
+        g.cmd(0x8000, {30, 30});                  // an AMOVE behind it
+        CHECK(g.c.cpx() != 30, "the command stream waits behind the PAINT");
+        {
+            StateWriter w;
+            g.c.serialize(w);
+            Rig         h;
+            StateReader r(w.data());
+            h.c.deserialize(r);
+            std::vector<std::array<uint16_t, 3>> hs;
+            drain(h, hs);
+            CHECK(r.ok() && hs.size() == 10 && (h.sr() & 0x24) == 0x20,
+                  "a snapshot mid-PAINT keeps the seeds still owed, and the restored chip ends after them");
+        }
+
+        std::vector<std::array<uint16_t, 3>> seeds;
+        drain(g, seeds);
+        // The strip's spans give a seed for each row of it; its top span (y = 6) one for each
+        // of the 13 pockets. Three of those fit beside the strip's last seed on the chip's
+        // stack of four; the other ten are handed out.
+        CHECK(seeds.size() == 10 && (g.sr() & 0x24) == 0x20, "ten seeds handed out, then CED and the FIFO empty");
+        bool where = true, pp = true;
+        for (const auto& e : seeds) {
+            where &= e[1] == 5 && (e[0] - 1) % 3 == 0 && e[0] >= 10 && e[0] <= 37;
+            pp &= e[2] == (uint16_t)(((e[0] - 1) & 1) << 4);   // PPX: where the pattern stood there
+        }
+        CHECK(where, "each is X, Y: the foot of a pocket, the start of its run on y = 5");
+        CHECK(pp, "then PP, as RPR 05 packs it: the pattern pointer at that pixel, counted from CP");
+        CHECK(g.c.cpx() == 30 && g.c.cpy() == 30, "and the AMOVE behind it ran when the PAINT ended");
+        bool unpainted = false;
+        for (const auto& e : seeds) unpainted |= g.nib(e[0], 5) != 0 || g.nib(e[0], 1) != 0;
+        CHECK(!unpainted, "the pockets of the handed-out seeds are left for the host");
+
+        // The host's half of Figure C34-6: WPR PP, AMOVE X Y, PAINT, for every seed, until
+        // none is left.
+        for (int guard = 0; guard < 1000 && !seeds.empty(); ++guard) {
+            const auto e = seeds.back();
+            seeds.pop_back();
+            g.cmd(0x0805, {e[2]});
+            g.cmd(0x8000, {e[0], e[1]});
+            g.cmd(0xC800);
+            drain(g, seeds);
+        }
+        bool all = true;
+        for (int y = 1; y <= 9; ++y)
+            for (int x = 1; x <= 39; ++x) {
+                const bool tooth = x % 3 == 0 && y <= 5;
+                if (!tooth) all &= g.nib(x, y) == (((x - 1) & 1) ? 0xA : 0xF);
+            }
+        CHECK(seeds.empty() && all, "re-issued, the comb is filled -- and the pattern is seamless across PAINTs");
+    }
+
     SECTION("HD63484 -- PTN: the pattern RAM as a picture at CP (PTN-3..6: as is, shifted, cropped, tiled)");
     {
         // A 6 x 8 picture: row r of the pattern RAM, bit c. Nothing symmetric about it.
@@ -916,7 +1063,7 @@ void test_hd63484() {
         const auto bit = [&](int c, int r) { return (rows[r] >> c) & 1; };
         const auto rig = [&](Rig& g) {
             g.screen4bpp();
-            g.cmd(0x1800, {16, rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6], rows[7]});
+            g.cmd(0x1800, {8, rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6], rows[7]});
             g.cmd(0x0806, {0x0000});              // PS = (0,0)
             g.cmd(0x0807, {0x7050});              // PE = (5,7), no zoom
         };
@@ -972,7 +1119,7 @@ void test_hd63484() {
         const auto bit = [&](int c, int r) { return (rows[r] >> c) & 1; };
         const auto rig = [&](Rig& g) {
             g.screen4bpp();
-            g.cmd(0x1800, {16, rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6], rows[7]});
+            g.cmd(0x1800, {8, rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6], rows[7]});
             g.cmd(0x0806, {0x0000});
             g.cmd(0x0807, {0x7050});
         };
@@ -1150,7 +1297,7 @@ void test_hd63484() {
 
         Rig d;
         d.screen4bpp();
-        d.cmd(0x1800, {2, 0x0005});
+        d.cmd(0x1800, {1, 0x0005});
         d.cmd(0x0807, {0x0010});                  // PEX = 1: on, off, on, off...
         d.cmd(0x8000, {20, 8});
         d.cmd(0xA800, {7});
@@ -1164,7 +1311,7 @@ void test_hd63484() {
         a.cmd(0x080B, {16});
         a.cmd(0x8000, {20, 8});
         a.cmd(0xA820, {7});                       // AREA 001: stop on leaving
-        CHECK((a.sr() & 0x60) == 0x60, "ARD and CED");
+        CHECK((a.sr() & 0x60) == 0x20, "CED, and no ARD");
         CHECK(a.lit(27, 8) && a.lit(20, 15) && !a.lit(19, 15), "drawn up over the top as far as x = 20");
         bool lower = false;
         for (int y = 0; y < 8; ++y)
@@ -1323,6 +1470,53 @@ void test_hd63484() {
         CHECK(!g.c.takeDirty(), "a drawing parameter alone is not");
     }
 
+    SECTION("HD63484 -- a snapshot keeps every read-FIFO word that a PAINT owes, past 65536");
+    {
+        // Dots in 5 at every other pixel of every other raster, in a box of 5: each gap
+        // between two dots is a span of its own, so PAINT finds a seed at almost every gap
+        // and hands most of them to the host. 500 dot rasters owe 173,910 words.
+        // Before, deserialize read at most 65536 of them, and the rest of the board's
+        // section loaded out of position.
+        Rig g{1u << 15};                          // 32K words: 2048 rasters of this screen
+        g.screen4bpp();
+        g.cmd(0x0801, {0x5555});
+        g.cmd(0x8000, {0, (uint16_t)-1001});
+        g.cmd(0x9000, {62, 0});                   // ARCT: the box (0,-1001)-(62,0)
+        g.cmd(0x0800, {0x0000});                  // CL0 = 0, CL1 = 5
+        g.cmd(0x1800, {2, 0x5555, 0x0000});       // row 0: a dot every other pixel; row 1: none
+        g.cmd(0x0807, {0x10F0});                  // PEX = 15, PEY = 1
+        g.cmd(0x0805, {0x0000});
+        g.cmd(0x8000, {1, (uint16_t)-1000});
+        g.cmd(0xC000, {60, 998});                // AFRCT, COL 00: the dots
+        g.cmd(0x0803, {0x5555});                  // EDG = 5
+        g.cmd(0x0800, {0xFFFF});
+        g.cmd(0x0801, {0xFFFF});
+        g.cmd(0x8000, {1, (uint16_t)-999});      // a raster with no dots
+        CHECK(g.nib(1, -999) == 0 && g.nib(1, -1000) == 5 && g.nib(2, -1000) == 0,
+              "the dot rasters alternate with empty ones");
+        g.cmd(0xC800);                            // PAINT, E = 0
+        CHECK((g.sr() & 0x24) == 0x04, "PAINT waits on the host, the read FIFO full");
+
+        StateWriter w;
+        g.c.serialize(w);
+        Rig         h{1u << 15};
+        StateReader r(w.data());
+        h.c.deserialize(r);
+        CHECK(r.ok() && r.remaining() == 0, "the restore reads the whole section, and no more");
+        StateWriter w2;
+        h.c.serialize(w2);
+        CHECK(w2.data() == w.data(), "the restored chip saves the same bytes");
+
+        size_t words = 0;
+        for (int guard = 0; guard < 1000000 && (h.sr() & 0x24) != 0x20; ++guard)
+            if (h.sr() & 0x04) {
+                h.readWord();
+                ++words;
+            }
+        CHECK(words > 65536 && words % 3 == 0 && (h.sr() & 0x24) == 0x20,
+              "the restored chip hands out every seed, more than 65536 words, then CED");
+    }
+
     SECTION("HD63484 -- a snapshot carries the registers, the drawing state and the frame memory");
     {
         Rig g;
@@ -1361,7 +1555,7 @@ void test_hd63484() {
         };
         CHECK(cy(0x0400, {0, 0}) == 8, "ORG 8");
         CHECK(cy(0x0801, {0}) == 6 && cy(0x0C12, {}) == 6, "WPR 6, RPR 6");
-        CHECK(cy(0x1800, {4, 1, 2}) == 16, "WPTN 4n+8, n = the 2 data words");
+        CHECK(cy(0x1800, {2, 1, 2}) == 16, "WPTN 4n+8, n = the 2 data words");
         CHECK(cy(0x1C00, {3}) == 22, "RPTN 4n+10");
         CHECK(cy(0x2400, {0, 0}) == 62 && cy(0x2800, {0, 0}) == 34 && cy(0x2C01, {0, 0}) == 34,
               "DRD / DWT / DMOD: their constants (each word is charged as it moves)");
@@ -1469,8 +1663,10 @@ void test_hd63484() {
     SECTION("HD63484 -- timed: the display takes its slots (ACP, RAM, single vs. interleaved)");
     {
         // A small frame whose slots can be counted by hand. H = 20 slots a raster: HSYNC
-        // low for 2 (slot 0 the refresh period, slot 1 the attribute cycle), the display
-        // HDS 2 .. +HDW 10 cycles after HSYNC rises, i.e. slots 4..13. V = 10 rasters:
+        // low for 2 (slot 0 the refresh period, slot 1 the attribute cycle), ~DISP1 HDS 2 ..
+        // +HDW 10 cycles after HSYNC rises, and the chip's fetches one cycle before it and one
+        // more than it covers: 11 of them, slots 3..13 (interleaved: every second slot from
+        // two cycles before, (HDW+1)/2 + 1 = 6 fetches, slots 2, 4, ..., 12). V = 10 rasters:
         // VSYNC low for 1, the display VDS 1 raster after it rises, SP1 5 rasters: 2..6.
         const auto frame = [](Rig& g, uint16_t omrBits) {
             g.reg(0x82, (19 << 8) | 2);           // HC 19 (20 slots), HSW 2
@@ -1491,22 +1687,22 @@ void test_hd63484() {
             return g.c.busyUntil();
         };
         // Raster 2 starts at slot 40, 2CLK 80.
-        CHECK(dotEnd(0x0000, 80) == 112,
-              "display priority: free slots 2, 3, then the display is skipped to 14, 15 -> ends at slot 56");
+        CHECK(dotEnd(0x0000, 80) == 114,
+              "display priority: free slot 2, then the display is skipped to 14, 15, 16 -> ends at slot 57");
         CHECK(dotEnd(0x2000, 80) == 92, "drawing priority (ACP): slots 2..5 -> 46");
-        CHECK(dotEnd(0x0080, 80) == 110, "static RAM (RAM): the refresh slot 0 draws too -> 0, 2, 3, 14");
-        CHECK(dotEnd(0x0008, 80) == 96, "interleaved: every second display slot -> 2, 3, 5, 7");
+        CHECK(dotEnd(0x0080, 80) == 112, "static RAM (RAM): the refresh slot 0 draws too -> 0, 2, 14, 15");
+        CHECK(dotEnd(0x0008, 80) == 100, "interleaved: the drawing phase between fetches -> 3, 5, 7, 9");
         CHECK(dotEnd(0x0000, 0) == 12, "a non-display raster: slots 2..5 (0 and 1 are HSYNC's)");
         {
-            // Frame free = 5 rasters x 18 + 5 x 8 = 130. A CLR of 652 2CLK is 326 slots from
-            // slot 0: two whole frames (260), then the 66th free slot of the third -- 36 in
-            // rasters 0-1, 8 each in 2-4, the 6th of raster 5's (2 3 14 15 16 17) = slot 17.
+            // Frame free = 5 rasters x 18 + 5 x 7 = 125. A CLR of 652 2CLK is 326 slots from
+            // slot 0: two whole frames (250), then the 76th free slot of the third -- 36 in
+            // rasters 0-1, 7 each in 2-6 (2 and 14-19), the 5th of raster 7's = slot 6.
             Rig g;
             g.screen4bpp();
             frame(g, 0x0000);
             g.c.setTimed(true);
             g.cmd(0x5800, {0, 15, 15});
-            CHECK(g.c.busyUntil() == 2 * (2 * 200 + 5 * 20 + 17 + 1), "a long command wraps whole frames");
+            CHECK(g.c.busyUntil() == 2 * (2 * 200 + 7 * 20 + 6 + 1), "a long command wraps whole frames");
         }
         {
             Rig g;

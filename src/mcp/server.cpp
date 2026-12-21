@@ -11,6 +11,7 @@
 #include "cpu/cpu.h"
 #include "host/diskfaults.h"
 #include "host/console.h"
+#include "host/display.h"
 #include "host/endpoint.h"
 #include "host/filter.h"
 #include "host/mirror_stream.h"
@@ -1180,6 +1181,47 @@ void endFreeRun(Machine& m, McpSession& sess, const std::string& why) {
 // every request for hours -- would otherwise grow it without end.
 constexpr size_t kMaxHeldOutput = 1 << 20;
 
+// THE VIDEO WINDOW'S HOST TURN UNDER --mcp. The monitor drains the window's events once a RUN
+// slice and on every idle tick of its prompt (cli/monitor.cpp); this server had neither, so a
+// window a board opened was never serviced at all. The compositor's liveness ping went
+// unanswered (the window "is not responding") and its close box was queued and never read, so
+// the window stayed on the screen for the life of the process -- which, for an MCP server, is
+// the life of the client's whole session, long after the work in it was done.
+//
+// Under --mcp the display is never told the guest runs (the client owns run control, and there
+// is no prompt to hand the keyboard back to), so a close box always flags its window, and the
+// window is torn down here, at once, running or not. As at the monitor prompt, the window then
+// stays shut, even if its board draws, until the next run: each run, start and step calls
+// reopenWindows() first. DISPLAY CLOSE does the same for every window. Main thread only, like
+// every SDL call: this is the loop that runs the machine, never the reader thread.
+void serviceWindows() {
+    Display* d = Monitor::display();
+    if (!d || !d->isWindowed()) return;
+    d->pollEvents();
+    if (d->takeQuitRequest()) d->closeWindow();
+}
+
+// The guest is about to run: the windows closed by a close box or by DISPLAY CLOSE open again
+// on their board's next frame (host/display.h, reopenClosed).
+void reopenWindows() {
+    if (Display* d = Monitor::display()) d->reopenClosed();
+}
+
+// How often an idle server wakes to service an open window: often enough that the compositor
+// never calls it hung and a close box answers at once, rare enough to cost nothing.
+constexpr auto kWindowTick = std::chrono::milliseconds(50);
+
+// A `step` with a large count services the window once every this many instructions, so a
+// long step does not leave it unanswered.
+constexpr uint64_t kStepService = 4096;
+
+// Whether an idle server must wake to service the display: a window is up, or one was just
+// destroyed and the host's event loop must still turn to take it off the screen (macOS).
+bool windowsNeedService() {
+    Display* d = Monitor::display();
+    return d && d->needsService();
+}
+
 // #602: ONE SLICE OF THE FREE RUN, run by runMcp's worker when no request is waiting. The
 // stop rules are `run`'s (sliceStops); the pacing and the idle nap are the monitor RUN's
 // (runMachine), because a free run IS a RUN -- it has no `until` and no timeout, and it does
@@ -1214,6 +1256,7 @@ void freeRunSlice(Machine& m, McpSession& sess) {
 
     RunResult r = m.debug.run(kSliceSteps, false);  // keep a pending stop -- see `run`
     m.pump();
+    serviceWindows();
     f.steps += r.steps;
     f.tStates += r.tStates;
     f.sinceBase += r.tStates;
@@ -1656,6 +1699,7 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
         if (args.has("input") && !consoleBytes(args.at("input").str(), input, err))
             return textResult(err, true);
 
+        reopenWindows();
         if (args.has("from")) cpu->setPc((uint16_t)args.at("from").integer());
         if (args.has("input")) con->feed(input);
         m.bus.resetUnclaimedWarnings();  // as `run` and RUN do (#580)
@@ -1743,6 +1787,7 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
         // Re-arm the unclaimed-port de-dup for this run, as runMachine does for a RUN, so
         // an absent port reported by the last run is reported again by this one (#580).
         m.bus.resetUnclaimedWarnings();
+        reopenWindows();  // a window closed until this run opens on its board's next frame
 
         // #490: publish a slice-boundary snapshot so `status`, answered out of band by the
         // reader thread, can report on THIS run without ever touching the Machine/CpuCore
@@ -1873,6 +1918,7 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
             // keeping it here cannot resurrect an old one.
             RunResult r = m.debug.run(kSliceSteps, false);
             m.pump();
+            serviceWindows();
             steps += r.steps;
             tStates += r.tStates;
             publishStatus(steps);  // #490: this slice's boundary, for `status` to read
@@ -2003,6 +2049,7 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
         uint64_t n = args.has("count") ? (uint64_t)args.at("count").integer() : 1;
         if (n == 0) n = 1;
 
+        reopenWindows();
         RunResult r;
         uint64_t steps = 0, tStates = 0;
         for (uint64_t i = 0; i < n; ++i) {
@@ -2010,6 +2057,7 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
             steps += r.steps;
             tStates += r.tStates;
             if (r.why != StopReason::Steps) break;  // HLT, breakpoint -- stop early
+            if (i % kStepService == kStepService - 1) serviceWindows();
         }
         m.pump();  // reflect the resting bus cycle on the panel, as monitor STEP does
 
@@ -2801,6 +2849,16 @@ int runMcp(Machine& m, std::istream& in, std::ostream& out, const std::string& m
                     lk.unlock();
                     if (!sess.mirror.empty()) m.pump();
                     if (sess.toolLog) sess.toolLog->pump();
+                    serviceWindows();
+                    continue;
+                }
+            } else if (windowsNeedService()) {
+                // A WINDOW IS UP AND NOTHING RUNS: wake on a short tick to service it
+                // (serviceWindows, above), or it hangs on the screen until the process ends.
+                // The tick also runs for a moment after a window closes, so that it goes.
+                if (!cv.wait_for(lk, kWindowTick, ready)) {
+                    lk.unlock();
+                    serviceWindows();
                     continue;
                 }
             } else {

@@ -185,19 +185,20 @@ public:
     // DazzlerBoard::setDisplay). Borrowed; the composition root owns it.
     static void setDisplay(Display* d);
 
-    // ---- The monitor: one VESA mode, in the board's own memory-cycle units ----
+    // ---- The monitor: one mode, as the CADzilla's own timing tables drive it ----
     //
-    // Horizontal figures are memory cycles of 16 pixels (single access mode); vertical
-    // are rasters. Where the VESA pixel counts are not multiples of 16 the board rounds
-    // its porches to whole cycles and keeps the total, as a timing PROM on the board
-    // would; the pixel clocks are the VESA ones.
+    // Horizontal figures are PIXELS, vertical are rasters. The back porch is where the
+    // monitor expects the picture to start after HSYNC: the porches the board's measured
+    // tables give (cadzilla's video-timing test, board B, 2026-11-04), so a picture those
+    // tables program lands at (0, 0). `interleaved` is the access mode those tables use.
     struct Mode {
         const char* name;
         int width, height;         // the active picture, in pixels
-        int hsw, hbp, hfp;         // sync, back porch, front porch: memory cycles
+        int hsw, hbp, hfp;         // sync, back porch, front porch: pixels
         int vsw, vbp, vfp;         // sync, back porch, front porch: rasters
         long long pclk;            // the pixel clock, Hz (2CLK is PCLK/8 or PCLK/4)
-        int hc() const { return hsw + hbp + width / 16 + hfp; }   // total cycles per line
+        bool interleaved;          // the access mode of the board's tables for this mode
+        int htotal() const { return hsw + hbp + width + hfp; }    // total pixels per line
         int vc() const { return vsw + vbp + height + vfp; }       // total rasters per frame
     };
     static const Mode& mode(int i);

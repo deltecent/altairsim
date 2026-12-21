@@ -5,6 +5,7 @@
 #include "core/machine.h"
 #include "core/machines.h"
 #include "host/console.h"
+#include "host/display_null.h"
 #include "host/endpoint.h"
 #include "host/filter.h"
 #include "host/media.h"
@@ -1462,6 +1463,61 @@ void test_mcp() {
         CHECK(st.has("registers") && st.has("pc") && st.has("t_states"),
               "and reported the register file, pc and T-states");
         CHECK(st.at("stopped").str() == "steps", "it stopped on the count, not a HLT/breakpoint");
+    }
+
+    // THE VIDEO WINDOW UNDER --mcp. DISPLAY CLOSE shuts every window until the next
+    // run; run, start and step open them again first; and a long step services the window
+    // as it goes. A recording display stands in for SDL, so this runs headless.
+    SECTION("MCP: DISPLAY CLOSE shuts the windows until the next run, and step services them");
+    {
+        struct WinDisplay : NullDisplay {
+            std::vector<std::string> log;
+            bool open  = true;
+            int  polls = 0;
+            bool isWindowed() const override { return true; }
+            bool hasWindow() const override { return open; }
+            void pollEvents() override { ++polls; }
+            void closeUntilRun() override {
+                log.push_back("close");
+                open = false;
+            }
+            void reopenClosed() override {
+                log.push_back("reopen");
+                polls = 0;  // count what the next call does
+            }
+        };
+        WinDisplay disp;
+        Display*   before = Monitor::display();
+        Monitor::setDisplay(&disp);
+
+        Machine m;
+        if (loadAltmon(m)) {
+            std::ostringstream s;
+            int id = 0;
+            auto req = [&](const std::string& params) {
+                s << R"({"jsonrpc":"2.0","id":)" << ++id
+                  << R"(,"method":"tools/call","params":)" << params << "}\n";
+            };
+            req(R"({"name":"run","arguments":{"from":63488,"until":"ALTMON","timeout_ms":4000}})");
+            req(R"({"name":"monitor","arguments":{"command":"DISPLAY CLOSE"}})");
+            req(R"({"name":"monitor","arguments":{"command":"DISPLAY CLOSE"}})");
+            req(R"({"name":"step","arguments":{"count":10000}})");
+            auto rep = runScript(m, s.str());
+            auto text = [&](int i) {
+                return rep.count(i) ? rep[i].at("result").at("content").items().at(0).at("text").str()
+                                    : std::string();
+            };
+            CHECK(text(2).find("closed until the next run") != std::string::npos,
+                  "DISPLAY CLOSE closes the open windows until the next run");
+            CHECK(text(3).find("no video window is open") != std::string::npos,
+                  "and a second one finds none open");
+            CHECK((disp.log == std::vector<std::string>{"reopen", "close", "close", "reopen"}),
+                  "run and step open the closed windows first; DISPLAY CLOSE shuts them");
+            CHECK(rep[4].at("result").at("structuredContent").at("steps").integer() == 10000 &&
+                      disp.polls == 2,
+                  "a 10000-instruction step services the window every 4096 instructions");
+        }
+        Monitor::setDisplay(before);
     }
 
     // AN ARGUMENT OF THE WRONG JSON TYPE IS REFUSED, NOT READ AS 0 (#579). JSON has no hex,
