@@ -1,0 +1,906 @@
+
+
+                ;==============================================================
+                ;PolyMorphic Systems System 88 disk root PROM, version 8.1
+                ;PROM 035114, CPU board ROM 2 socket, 0400H-07FFH
+                ;
+                ;This source was made by disassembling the PROM. The bytes are
+                ;from v81035114.BIN in the "PROMs Ver 8.1" folder on deramp.com.
+                ;It assembles with PolyMorphic's MACRO-88 to the same bytes.
+                ;
+                ;Labels and comments come from two earlier sources where the
+                ;code is the same:
+                ;  The 7.5 disk PROM disassembly by Martin Eberhard, 2016.
+                ;  PROMS82.ASM, Mike Douglas's reconstruction of the 8.2 PROMs,
+                ;  2018.
+                ;Code that is new in 8.1 has new labels and comments.
+                ;
+                ;8.1 has no single density controller code. DIO goes through
+                ;WH9 to the double density driver in PROM 035115. Cold start
+                ;boots from 5.25" drive 1, or from 8" drive 4.
+                ;
+                ;The 7.5 disk PROMs were written by R. T. Martin.
+                ;==============================================================
+                
+ 0004 =         DIRSCS	EQU	4		;number of directory sectors
+ 0009 =         CTRLI	EQU	09H		;Control-I
+ 000D =         CR	EQU	0DH		;Carriage Return
+ 0017 =         CTRLW	EQU	17H		;Control-W
+ 0018 =         KBD	EQU	18H		;Keyboard input port
+ 0019 =         CTRLY	EQU	19H		;Control-Y
+ 0040 =         EERR	EQU	40H		;(35)Error code to process
+ 0064 =         IORET	EQU	0064H		;in PROM 035113
+ 007F =         CURSOR	EQU	7FH		;Polymorphic cursor character
+ 007F =         DEL	EQU	7FH		;Delete
+ 0080 =         EIC	EQU	80H		;(36)Exec in control
+ 0081 =         VERS	EQU	81H		;(Page 34) Firmware version number
+ 011A =         SAVE	EQU	011AH		;in PROM 035113
+ 03D1 =         DEOUT	EQU	03D1H		;in PROM 035113
+ 0800 =         PROM3	EQU	0800H		;in PROM 035115
+ 084E =         ERRCSM	EQU	084EH		;in PROM 035115
+ 0850 =         ERLOOK	EQU	0850H		;in PROM 035115
+ 0856 =         CKDR	EQU	0856H		;in PROM 035115
+ 087A =         DIO	EQU	087AH		;in PROM 035115
+ 0B81 =         CMPHD	EQU	0B81H		;in PROM 035115
+ 0C0E =         POS	EQU	0C0EH		;CURSOR POSITION FOR DSPLY
+ 0C18 =         SRA5	EQU	0C18H		;VI3: KBD INT.
+ 0C1E =         SCEND	EQU	0C1EH		;(98)Video end address
+ 0C20 =         WH0	EQU	0C20H		;CONSOLE IN: INITED TO CALL SYS. KBD
+ 0C24 =         WH1	EQU	0C24H		;CONSOLE OUT: INITED TO CALL DSPLY
+ 0C44 =         WH9	EQU	0C44H		;DIO (DISK I/O) WORMHOLE
+ 1000 =         STACK	EQU	1000H		;(85)local stack address
+ 2000 =         OVRLY	EQU	2000H		;(86)2K System Overlay Area
+ 2004 =         OVENT	EQU	2004H		;(86)Overlay entry point
+ 2800 =         SBUF1	EQU	2800H		;(87)Directory area
+ 2800 =         DIRCSM	EQU	SBUF1		;(15)Directory checksum
+ 2C00 =         CBUF	EQU	2C00H		;(63)Command sector buffer
+ 2D40 =         CMND	EQU	2D40H		;(96)64-byte command buffer
+ 2D82 =         KBIP	EQU	2D82H		;(67)kbd input buffer 'put' pointer
+ 2D84 =         KBIG	EQU	2D84H		;(67)kbd input buffer 'get' pointer
+ 2D86 =         KBEX	EQU	2D86H		;(70)addr of kbd postprocessing routine
+ 2D88 =         CMDF	EQU	2D88H		;(32)nz means reading from a command file
+ 2D89 =         CMDD	EQU	2D89H		;(64)Unit number for active command file
+ 2D8A =         CMDP	EQU	2D8AH		;(64)Command file pointer
+ 2D8C =         CMDA	EQU	2D8CH		;(65)Next sector disk address
+ 2D8E =         CMDN	EQU	2D8EH		;(65)remaining sectors in command file
+ 2D90 =         DONT	EQU	2D90H		;(79)nz disables interrupt chrs
+ 2D91 =         SBRK	EQU	2D91H		;(76)^Y Flag
+ 2D92 =         SYSRES	EQU	2D92H		;(88,93)Drive # of the system drive
+ 2D93 =         PVEC	EQU	2D93H		;(76)Address of ^Y processor
+ 2D95 =         UVEC	EQU	2D95H		;(77)Address of user-chr processor
+ 2D97 =         UBRK	EQU	2D97H		;(77)user-chr flag
+ 2D98 =         SCHR	EQU	2D98H		;(78)Front panel mode chr
+ 2D99 =         UCHR	EQU	2D99H		;(78)User-chr
+ 2D9A =         ERROR	EQU	2D9AH		;(104)Error code
+ 2D9C =         LERR	EQU	2D9CH		;(104)Previous error code
+ 2DA0 =         NFDIR	EQU	2DA0H		;(94)Drive # of directory in SBUF1
+ 2DA1 =         NFCK	EQU	2DA1H		;(94)SBUF1 directory checksum
+ 2DA7 =         FDEFDA	EQU	2DA7H		;(95)MUNG1 used for FDE disk address
+ 2DA9 =         FDEDNS	EQU	2DA9H		;(95)MUNG2 used for FDE sector count
+ 2DAB =         FDELA	EQU	2DABH		;(95)MUNG3 used for FDE File Load Address
+ 2DAD =         FDESA	EQU	2DADH		;(95)MUNG4 used for FDE start address
+ 2DB6 =         OVNM	EQU	2DB6H		;(72)Byte count for OVNAME
+ 2DB7 =         OVNAME	EQU	2DB7H		;6-byte overlay name buffer (including OV)
+ 2DBD =         OVHL	EQU	2DBDH		;(72)Save hl for overlay
+ 2DBF =         OVDE	EQU	2DBFH		;(72)Save de for overlay
+ 2DC1 =         OVBC	EQU	2DC1H		;(72)Save bc for overlay
+ 2DC3 =         OVPSW	EQU	2DC3H		;(72)Save psw for overlay
+ 2DC9 =         EFLG1	EQU	2DC9H		;(102)Exec flags
+                
+ 0400           	ORG	0400H
+                
+                ;-------------------------------------------------------
+                ;System 88 Jump Table
+                ;System 88 Programmers Guide page numbers in parenthesis
+                ;-------------------------------------------------------
+ 0400 C33A04    VCOLD:	JMP	COLD		;(115)Initialization
+ 0403 C3C604    	JMP	WARM		;(115)Warm Start
+ 0406 C3440C    VDIO:	JMP	WH9		;(122)Do Disk IO, through WH9
+ 0409 C9        	RET			;(121)Halt disk: nothing to do in 8.1
+ 040A 0000      	DB	0,0
+ 040C C35105    	JMP	MSG		;(116)Print 0-terminated string
+ 040F C3DD04    	JMP	ERR		;(130)Error
+ 0412 C3F906    	JMP	OVRTO		;(131)Invoke overlay, remember prior overlay
+ 0415 C3A907    	JMP	GOVER		;(131)Invoke overlay
+ 0418 C3B507    	JMP	RTN		;(133)Return from overlay
+ 041B C31F05    	JMP	KILLI		;(117)Kill type-ahead, abort all commands
+ 041E C31A05    	JMP	FLUSH		;(117)Flush type-ahead
+ 0421 C3C307    	JMP	LOOK		;(26,134)Examine disk file
+ 0424 C36807    	JMP	RUNR		;(137)Load disk file into memory
+ 0427 C35B05    	JMP	R1WE		;(139)Read an input line from the user
+ 042A C30606    	JMP	FOLD		;(118)Convert lowercase to uppercase
+ 042D C3FE05    	JMP	FLIP		;(118)Swap lowercase and uppercase
+ 0430 C36505    	JMP	RLGC		;(121)Get input line from user
+ 0433 C35608    	JMP	CKDR		;(11,119)Calculate directory checksum
+ 0436 C3D304    	JMP	IEXEC		;(140)Load and run Exec overlay
+                
+ 0439 81        VERLOC:	DB	VERS		;(80)Version number
+                
+                ;===External Subroutine=======================
+                ;Cold-Start Initialization (115)
+                ;=============================================
+ 043A F3        COLD:	DI
+ 043B 310010    	LXI	SP,STACK	;set up stack
+                
+ 043E 210020    	LXI	H,2000H		;HL->start of system RAM to clear
+ 0441 3E2F      	MVI	A,2FH		;clear up to 2F00h
+                
+ 0443 3600      CLRRAM:	MVI	M,0		;zero RAM
+ 0445 23        	INX	H
+ 0446 BC        	CMP	H
+ 0447 C24304    	JNZ	CLRRAM		;clear until 2F00h reached
+ 044A 216400    	LXI	H,IORET		;user-chr and ^Y processors do nothing
+ 044D 22952D    	SHLD	UVEC		;Address of user-chr processor
+ 0450 22932D    	SHLD	PVEC		;Address of ^Y processor
+ 0453 216F06    	LXI	H,KBDGET	;console input is the keyboard
+ 0456 22210C    	SHLD	WH0+1		;..through WH0
+ 0459 214205    	LXI	H,KBDPPR	;no kbd postprocessing
+ 045C 22862D    	SHLD	KBEX		;addr of kbd postprocessing routine
+                
+ 045F CD1A05    	CALL	FLUSH		;Flush type-ahead buffer
+ 0462 3E1A      	MVI	A,1AH		;^Z is the front panel mode chr
+ 0464 32982D    	STA	SCHR		;Front panel mode chr
+                
+ 0467 211C18    	LXI	H,181CH		;mask most of screen
+ 046A 221E0C    	SHLD	SCEND		;Video end address
+ 046D 3E0C      	MVI	A,0CH		;form feed: clear the screen
+ 046F CD240C    	CALL	WH1		;Print a on console screen
+ 0472 3ECD      	MVI	A,0CDH		;make WH9 a CALL DIO, RET
+ 0474 32440C    	STA	WH9		;CALL opcode
+ 0477 3EC9      	MVI	A,0C9H		;RET opcode
+ 0479 32470C    	STA	WH9+3
+ 047C 217A08    	LXI	H,DIO		;disk I/O routine
+ 047F 22450C    	SHLD	WH9+1		;address of the CALL
+                
+                ;Find the system drive. Read sector 0 of 5.25" drive 1. If
+                ;there is no 5.25" controller, use 8" drive 4. If drive 1
+                ;is not ready, try drive 4.
+ 0482 3E01      	MVI	A,01H		;try 5.25" drive 1 first
+ 0484 32922D    	STA	SYSRES		;Drive # of the system drive
+ 0487 0601      	MVI	B,01H		;read
+ 0489 4F        	MOV	C,A		;drive 1
+ 048A 210000    	LXI	H,0		;disk address 0
+ 048D 110000    	LXI	D,0		;memory address 0
+ 0490 CD0604    	CALL	VDIO		;read A=1 sector
+ 0493 D2C604    	JNC	WARM		;it worked: boot from drive 1
+ 0496 210701    	LXI	H,0107H		;no 5.25" controller?
+ 0499 CD810B    	CALL	CMPHD		;compare with the error code
+ 049C CAC104    	JZ	BOOT4		;y: boot from 8" drive 4
+ 049F 210601    	LXI	H,0106H		;drive 1 not ready?
+ 04A2 CD810B    	CALL	CMPHD
+ 04A5 C2C604    	JNZ	WARM		;n: other error, boot from drive 1 anyway
+ 04A8 0E04      	MVI	C,04H		;y: try 8" drive 4
+ 04AA 0601      	MVI	B,01H
+ 04AC 210000    	LXI	H,0
+ 04AF 110000    	LXI	D,0
+ 04B2 CD0604    	CALL	VDIO
+ 04B5 D2C104    	JNC	BOOT4		;it worked: boot from drive 4
+ 04B8 210701    	LXI	H,0107H		;no 8" controller?
+ 04BB CD810B    	CALL	CMPHD
+ 04BE CAC604    	JZ	WARM		;y: boot from drive 1
+ 04C1 3E04      BOOT4:	MVI	A,04H		;the system drive is drive 4
+ 04C3 32922D    	STA	SYSRES		;Drive # of the system drive
+                
+                ;===External Subroutine=======================
+                ;Warm Start (115)
+                ;=============================================
+ 04C6 310010    WARM:	LXI	SP,STACK	;Fix stack
+                
+ 04C9 CDA907    	CALL	GOVER		;Invoke overlay
+ 04CC 45786563  	DB	'Exec'
+ 04D0 C3C604    	JMP	WARM
+ 04D3 CDF906    IEXEC:	CALL	OVRTO
+ 04D6 45786563  	DB	'Exec'
+ 04DA C36400    	JMP	IORET		;restore regs, EI, ret
+                
+                ;===External Subroutine=======================
+                ; Report Error (130)
+                ; On Entry:
+                ;   de = error code
+                ; Exits via WARM
+                ;=============================================
+ 04DD CD1F05    ERR:	CALL	KILLI		;Kill type-ahead and abort command
+ 04E0 21C92D    	LXI	H,EFLG1		;Exec flag bits
+ 04E3 7E        	MOV	A,M
+ 04E4 E640      	ANI	EERR		;Any pending error codes to process?
+ 04E6 C2F404    	JNZ	PERR		;Y: print error message
+ 04E9 7E        	MOV	A,M		;Clear error codes bit
+ 04EA F640      	ORI	EERR		;Set error code bit
+ 04EC 77        	MOV	M,A
+ 04ED EB        	XCHG			;get error code
+ 04EE 229A2D    	SHLD	ERROR		;Stash error code
+ 04F1 C3C604    	JMP	WARM		;Warm start
+                ;
+                ; Print error message with address
+                
+ 04F4 EB        PERR:	XCHG
+ 04F5 229C2D    	SHLD	LERR		;Previous error code
+                
+ 04F8 210F05    	LXI	H,ERRMSG	;Error message
+ 04FB CD5105    	CALL	MSG
+ 04FE 2A9A2D    	LHLD	ERROR		;Get error code
+ 0501 EB        	XCHG			;error address into de
+ 0502 CDD103    	CALL	DEOUT		;Print de in hex on screen
+ 0505 211805    	LXI	H,ERRMS2
+ 0508 CD5105    	CALL	MSG
+ 050B FB        HANG:	EI			;hang with interrupts on
+ 050C C30B05    	JMP	HANG
+ 050F 0D28457272ERRMSG:	DB	CR,'(Error ',0	;this goes before the address
+ 0518 2900      ERRMS2:	DB	')',0		;this goes after the address
+ 051A F3        FLUSH:	DI			;Flush type-ahead buffer
+ 051B E5        	PUSH	H
+ 051C C33205    	JMP	FLUSH1
+                
+                ;===External Subroutine=======================
+                ;Kill type-ahead and abort commands (117)
+                ;=============================================
+ 051F 3A882D    KILLI:	LDA	CMDF		;See if command files active
+ 0522 B7        	ORA	A
+ 0523 CA1A05    	JZ	FLUSH		;n: just Flush type-ahead
+                
+ 0526 AF        	XRA	A		;no longer active
+ 0527 32882D    	STA	CMDF
+                
+ 052A E5        	PUSH	H
+ 052B 214305    	LXI	H,CAMSG		;Command abort message
+ 052E CD5105    	CALL	MSG
+ 0531 F3        	DI
+ 0532 213806    FLUSH1:	LXI	H,KBDINT
+ 0535 22180C    	SHLD	SRA5		;Address of keyboard interrupt routine
+                
+ 0538 213F2D    	LXI	H,CMND-1
+ 053B 22822D    	SHLD	KBIP		;kbd input buffer 'put' pointer
+ 053E 22842D    	SHLD	KBIG		;kbd input buffer 'get' pointer
+ 0541 E1        	POP	H
+                
+                ; Fall into KBDPPR to save one byte
+                
+                ;-----------------------------------------
+                ;Default keyboard post-processing routine
+                ;-----------------------------------------
+ 0542 C9        KBDPPR:	RET
+ 0543 0D28436D64CAMSG:	DB	CR,'(Cmdf abort)',0
+                
+                ;----------------------------
+                ;Command abort message string
+                ;----------------------------
+                
+                ;===External Subroutine=======================
+                ; Print 0-terminated string (116)
+                ; On Entry:
+                ;   hl=string address
+                ;=============================================
+ 0551 7E        MSG:	MOV	A,M		;Get string byte
+ 0552 B7        	ORA	A		;Termination?
+ 0553 C8        	RZ			;y: done
+                
+ 0554 CD240C    	CALL	WH1		;Print a on console screen
+ 0557 23        	INX	H		;Next
+ 0558 C35105    	JMP	MSG
+                
+                ;===External Subroutine========================
+                ;Read an input line from the user (139)
+                ; On Entry:
+                ;   hl = user buffer address
+                ;   de = address of 0-terminated prompt string
+                ;    c = max number of characters
+                ;    b = 0: echo terminating chr
+                ;      = 1: don't echo terminating chr
+                ; On Exit:
+                ;   hl points to last chr in buffer
+                ;   b = length of line read
+                ;==============================================
+ 055B D5        R1WE:	PUSH	D		;prompt string address
+ 055C E5        	PUSH	H		;buffer address
+ 055D C5        	PUSH	B		;chr max and echo control
+                
+ 055E EB        	XCHG
+ 055F CD5105    	CALL	MSG		;print prompt string
+ 0562 EB        	XCHG
+                
+ 0563 0600      	MVI	B,0		;echo terminating character
+                
+                ; Fall into RLGC
+                
+                ;===External Subroutine=======================
+                ;Get input line from the user (121)
+                ; On Entry:
+                ;   hl = user buffer address
+                ;   de = address of 0-terminated prompt string
+                ;    c = max number of characters
+                ;    b = 0: echo terminating chr
+                ;      = 1: don't echo terminating chr
+                ;   de,hl,bc are already pushed onto the stack
+                ;=============================================
+ 0565 CD200C    RLGC:	CALL	WH0		;Get a character from the user
+                
+ 0568 FE7F      	CPI	DEL		;delete?
+ 056A CAA305    	JZ	DODEL		;y: back up
+                
+ 056D FE18      	CPI	18H		;Clear line?
+ 056F CACF05    	JZ	CLRLIN		;Y: Go clear it
+                
+ 0572 FE17      	CPI	CTRLW		;control-W?
+ 0574 CADA05    	JZ	DELNAM		;Delete an entire alphanumeric name
+                
+ 0577 77        	MOV	M,A		;enqueue character
+ 0578 23        	INX	H		;bump buffer pointer
+ 0579 04        	INR	B		;bump character count
+ 057A FE0D      	CPI	CR		;end of input?
+ 057C CA9405    	JZ	LINEND
+                
+ 057F CD240C    	CALL	WH1		;Print a on console screen
+ 0582 FE09      	CPI	CTRLI		;control-I?
+ 0584 C28F05    	JNZ	RLGC1		;n: ordinary chr
+                
+                ;process ^I
+                
+ 0587 E5        	PUSH	H
+ 0588 2A0E0C    	LHLD	POS		;Current cursor position
+ 058B 2B        	DCX	H		;back it up
+ 058C 363F      	MVI	M,'?'
+ 058E E1        	POP	H
+                
+ 058F 78        RLGC1:	MOV	A,B		;character count
+ 0590 B9        	CMP	C		;max characters already?
+ 0591 C26505    	JNZ	RLGC		;n: continue getting user input
+                
+                ;Fall into LINEND
+                
+ 0594 58        LINEND:	MOV	E,B		;character count
+ 0595 C1        	POP	B
+ 0596 78        	MOV	A,B		;echo terminating character?
+ 0597 B7        	ORA	A
+ 0598 2B        	DCX	H		;back up and get
+ 0599 7E        	MOV	A,M		;..terminating character		~
+ 059A CC240C    	CZ	WH1		;Print it if we should
+                
+ 059D 43        	MOV	B,E		;character count
+ 059E E3        	XTHL			;save buffer end, get buffer start
+                
+                ;Fall into HDRET
+                
+                ; Restore hl and de, and return with ints enabled
+                
+ 059F FB        HDRET:	EI
+ 05A0 E1        	POP	H		;hl=buffer end
+ 05A1 D1        	POP	D		;restore de
+ 05A2 C9        	RET			;done with input
+                
+                ; handle delete character and carry on
+ 05A3 CDA905    DODEL:	CALL	DELETE		;Delete chr and backup
+ 05A6 C36505    	JMP	RLGC
+                
+                ;---Subroutine------------
+                ; Delete from input buffer
+                ; and back up the cursor
+                ;-------------------------
+ 05A9 78        DELETE:	MOV	A,B		;character count
+ 05AA B7        	ORA	A		;anything to delete?
+ 05AB C8        	RZ			;n: done
+                
+ 05AC 05        	DCR	B		;one less chr
+ 05AD 2B        	DCX	H		;backup
+ 05AE 7E        	MOV	A,M		;what was there?
+ 05AF FE09      	CPI	9		;can back up over ^I
+ 05B1 CAB705    	JZ	BACKUP
+                
+ 05B4 FE20      	CPI	' '		;any other control character?
+ 05B6 D8        	RC			;y: can't back over it
+                
+ 05B7 E5        BACKUP:	PUSH	H
+                
+ 05B8 3E7F      BUCURS:	MVI	A,CURSOR	;cursor character
+ 05BA CD240C    	CALL	WH1		;Print cursor on console screen
+                
+ 05BD 2A0E0C    	LHLD	POS		;Cursor position
+ 05C0 7D        	MOV	A,L		;at beginning of line?
+ 05C1 E63F      	ANI	3FH		;64-chr lines...
+ 05C3 CACD05    	JZ	BUDONE		;y: can't back up
+                
+ 05C6 2B        	DCX	H		;back cursor up
+ 05C7 7E        	MOV	A,M		;look at what was there
+ 05C8 FE7F      	CPI	CURSOR		;was it a cursor?
+ 05CA CAB805    	JZ	BUCURS		;Y: replace cursor
+                
+ 05CD E1        BUDONE:	POP	H
+ 05CE C9        	RET
+                
+                ;---Subroutine----------------
+                ;Clear a line on the screen
+                ; On Entry:
+                ;    b = line character count
+                ; On Exit:
+                ;    b = 0
+                ;-----------------------------
+ 05CF 78        CLRLIN:	MOV	A,B		;character count
+ 05D0 B7        	ORA	A		;any chrs left?
+ 05D1 CA6505    	JZ	RLGC		;n: continue getting user input
+ 05D4 CDA905    	CALL	DELETE
+ 05D7 C3CF05    	JMP	CLRLIN
+                
+                ;---Subroutine---------------------
+                ;Delete an entire alphanumeric name
+                ;----------------------------------
+ 05DA CDA905    DELNAM:	CALL	DELETE		;back up one chr
+ 05DD 78        	MOV	A,B		;any characters left to delete?
+ 05DE B7        	ORA	A
+ 05DF CA6505    	JZ	RLGC		;n: continue getting user input
+                
+ 05E2 2B        	DCX	H		;look at new ending chr
+ 05E3 7E        	MOV	A,M
+ 05E4 23        	INX	H
+ 05E5 FE30      	CPI	'0'		;below 0?
+ 05E7 DA6505    	JC	RLGC		;y: continue getting user input
+                
+ 05EA FE3A      	CPI	'9'+1		;number
+ 05EC DADA05    	JC	DELNAM		;y: delete it
+                
+ 05EF E65F      	ANI	5FH		;Convert to uppercase
+ 05F1 FE41      	CPI	'A'		;gap character?
+ 05F3 DA6505    	JC	RLGC		;y: continue getting user input
+                
+ 05F6 FE5B      	CPI	'Z'+1		;Apha character?
+ 05F8 DADA05    	JC	DELNAM		;y:delete it
+ 05FB C36505    	JMP	RLGC
+                
+                ;===External Subroutine=============================
+                ;Convert lowercase to uppercase and vice versa (118)
+                ; On Entry:
+                ;   a = character
+                ; On Exit:
+                ;   a = character with inverted case
+                ;===================================================
+ 05FE FE41      FLIP:	CPI	'A'		;is it a letter?
+ 0600 D8        	RC			;N: done
+                
+ 0601 FE5B      	CPI	'Z'+1		;Uppercase letter?
+ 0603 FA0C06    	JM	FCASE		;Y: go flip it
+                
+                ;===External Subroutine=============================
+                ;Convert lowercase to uppecase (118)
+                ; On Entry:
+                ;   a = character
+                ; On Exit:
+                ;   a = uppercase character
+                ;===================================================
+ 0606 FE61      FOLD:	CPI	'a'		;lowercase letter?
+ 0608 D8        	RC			;N: done
+                
+ 0609 FE7B      	CPI	'z'+1		;beyond lowercase?
+ 060B D0        	RNC			;y: done
+                
+ 060C EE20      FCASE:	XRI	20H		;Toggle case bit
+ 060E C9        	RET
+                
+                ;-----------------------------------------
+                ;Got a control-Y. Handle it unless blocked
+                ;-----------------------------------------
+ 060F 3AC92D    PCTRLY:	LDA	EFLG1		;Exec flag bits
+ 0612 E680      	ANI	EIC		;Are interrupt characters blocked?
+ 0614 C26400    	JNZ	IORET		;y: restore regs, EI, ret
+                
+ 0617 3C        	INR	A		;a=1
+ 0618 32912D    	STA	SBRK		;set ^Y Flag
+ 061B 2A932D    	LHLD	PVEC		;Address of ^Y processor
+                
+                ;Fall into INTCHR
+                
+                ;---------------------------------------
+                ;Handle a keyboard interrupt chr, unless
+                ;DONT flag blocks them
+                ; On Entry:
+                ;   hl = address of handler
+                ;---------------------------------------
+ 061E 3A902D    INTCHR:	LDA	DONT		;nz disables interrupt chrs
+ 0621 B7        	ORA	A		;disabled?
+ 0622 C26400    	JNZ	IORET		;y: restore regs and return
+                
+ 0625 CD1F05    	CALL	KILLI		;Kill type-ahead and abort command
+ 0628 E9        	PCHL			;go to int chr processor
+                
+                ;------------------------------------------
+                ; Got a user-chr. Handle it unless blocked.
+                ;------------------------------------------
+ 0629 2A952D    DOUCHR:	LHLD	UVEC		;Address of user-chr processor
+ 062C 32972D    	STA	UBRK		;user-chr flag
+ 062F C31E06    	JMP	INTCHR
+ 0632 211A01    DOFP:	LXI	H,SAVE		;Front panel entry point
+ 0635 C31E06    	JMP	INTCHR		;go to front panel mode if possible
+                
+                ;===ISR===============================
+                ;Keyboard Interrupt Service Routine
+                ; All registers already saved on stack
+                ;=====================================
+ 0638 DB18      KBDINT:	IN	KBD		;Get keyboard chr
+ 063A B7        	ORA	A		;Anything there?
+ 063B CA6400    	JZ	IORET		;n: restore regs, EI, ret
+                
+ 063E FE19      	CPI	CTRLY		;Control-Y?
+ 0640 CA0F06    	JZ	PCTRLY
+                
+ 0643 47        	MOV	B,A
+ 0644 3A982D    	LDA	SCHR		;Is this the front panel mode chr?
+ 0647 B8        	CMP	B
+ 0648 CA3206    	JZ	DOFP		;y: go to front panel if possible
+                
+ 064B 3A992D    	LDA	UCHR		;user-chr
+ 064E B8        	CMP	B
+ 064F CA2906    	JZ	DOUCHR
+                
+ 0652 2A822D    	LHLD	KBIP		;kbd input buffer 'put' pointer
+ 0655 70        	MOV	M,B		;enqueue character
+ 0656 2D        	DCR	L		;bump pointer
+ 0657 3EFF      	MVI	A,0FFH		;check for wrap the dumb way
+ 0659 BD        	CMP	L
+ 065A C25F06    	JNZ	KBWRAP		;need to wrap around?
+ 065D 2E3F      	MVI	L,3FH		;wrap to top
+                
+ 065F 3A842D    KBWRAP:	LDA	KBIG		;kbd input buffer 'get' pointer
+ 0662 BD        	CMP	L		;0648  bd		=
+ 0663 CA6400    	JZ	IORET		;restore regs and return
+                
+ 0666 22822D    	SHLD	KBIP		;kbd input buffer 'put' pointer
+ 0669 C36400    	JMP	IORET		;restore regs and return
+                
+                ;-----------------------------------------
+                ;Wait for interrupt before looking for
+                ;more keyboard or command file characters.
+                ;(If reading form a command file instead
+                ;of the keyboard, then the disk controller
+                ;will interrupt us here.)
+                ;-----------------------------------------
+ 066C E1        CMDWAT:	POP	H		;chuck return address?
+ 066D FB        	EI			;ints will wake us up
+ 066E 76        	HLT			;go to sleep
+                
+                ;------------------------------------------
+                ;Get keyboard character
+                ; Hangs until a kbd chr arrives
+                ; Exits through kbd post processing routine
+                ; On Exit:
+                ;   next kbd chr is in a
+                ;------------------------------------------
+ 066F 3A882D    KBDGET:	LDA	CMDF		;Reading from a command file?
+ 0672 B7        	ORA	A		;nz means command file
+ 0673 C29706    	JNZ	GETCFC		;y: deal with it
+                
+ 0676 F3        	DI
+ 0677 E5        	PUSH	H
+ 0678 2A842D    	LHLD	KBIG		;kbd input buffer 'get' pointer
+ 067B 3A822D    	LDA	KBIP		;kbd input buffer 'put' pointer
+ 067E BD        	CMP	L		;any keyboard chrs waiting?
+ 067F CA6C06    	JZ	CMDWAT		;n: go wait for one
+                
+ 0682 7E        	MOV	A,M		;get the next kbd chr
+ 0683 F5        	PUSH	PSW		;temp save
+ 0684 2D        	DCR	L		;pump kbd queue pointer
+ 0685 3EFF      	MVI	A,0FFH		;check for wrap-around
+ 0687 BD        	CMP	L		;..the dumb way
+ 0688 C28D06    	JNZ	KGWRAP
+                
+ 068B 2E3F      	MVI	L,3FH		;wrap around
+                
+ 068D 22842D    KGWRAP:	SHLD	KBIG		;kbd input buffer 'get' pointer
+ 0690 F1        	POP	PSW		;recover kbd chr
+ 0691 FB        	EI
+ 0692 2A862D    	LHLD	KBEX		;addr of kbd postprocessing routine
+ 0695 E3        	XTHL			;go post-process the kbd chr
+ 0696 C9        	RET
+                
+                ;-------------------------------------
+                ;Get command file character
+                ;Read from disk into CBUF as necessary
+                ;On Exit:
+                ;   a = chr
+                ;   CMDF = 0 if end of file reached
+                ;-------------------------------------
+ 0697 E5        GETCFC:	PUSH	H
+                
+ 0698 2A8A2D    NXTCFC:	LHLD	CMDP		;Command file pointer
+ 069B 3E2D      	MVI	A,(CBUF/256)+1	;end of sector?
+ 069D BC        	CMP	H
+ 069E CAAC06    	JZ	NXTCFS		;Y: next command file sector
+                
+ 06A1 7E        	MOV	A,M		;get chr from command file
+ 06A2 23        	INX	H		;bump the command file pointer
+ 06A3 228A2D    	SHLD	CMDP		;and put it back
+ 06A6 B7        	ORA	A		;end-of-line marker?
+ 06A7 CA9806    	JZ	NXTCFC		;y: next command file character
+                
+ 06AA E1        	POP	H
+ 06AB C9        	RET			;got a character
+                
+                ;Get another command file sector, if any are left
+                
+ 06AC 2A8E2D    NXTCFS:	LHLD	CMDN		;remaining sectors in command file
+ 06AF 7C        	MOV	A,H		;done yet?
+ 06B0 B7        	ORA	A
+ 06B1 C2BE06    	JNZ	CMDSEC		;dumb compare
+ 06B4 B5        	ORA	L
+ 06B5 C2BE06    	JNZ	CMDSEC
+                
+ 06B8 32882D    	STA	CMDF		;a=0: End of command file
+ 06BB C36C06    	JMP	CMDWAT		;Wait for another kbd chr
+                
+                ;Read a command-file sector into CBUF
+                
+ 06BE 2B        CMDSEC:	DCX	H		;one fewer command file sectors
+ 06BF 228E2D    	SHLD	CMDN		;remaining sectors in command file
+                
+ 06C2 21002C    	LXI	H,CBUF		;Command sector buffer
+ 06C5 228A2D    	SHLD	CMDP		;Command file pointer
+                
+ 06C8 D5        	PUSH	D
+ 06C9 EB        	XCHG
+                
+ 06CA 2A8C2D    	LHLD	CMDA		;Next sector disk address
+ 06CD 23        	INX	H		;bump it
+ 06CE 228C2D    	SHLD	CMDA		;..and put it back
+ 06D1 2B        	DCX	H		;unbump
+                
+ 06D2 C5        	PUSH	B
+                
+ 06D3 0601      	MVI	B,1		;Read command
+ 06D5 3A892D    	LDA	CMDD		;Drive number for active command file
+ 06D8 4F        	MOV	C,A		;Unit number
+ 06D9 3E01      	MVI	A,1		;read 1 sector
+ 06DB CD0604    	CALL	VDIO		;call DIO through vector
+                
+ 06DE C1        	POP	B
+ 06DF DADD04    	JC	ERR		;error if carry set
+ 06E2 D1        	POP	D
+ 06E3 C36C06    	JMP	CMDWAT
+                
+                ;---Subroutine----------------------------
+                ;Save all registers in fixed RAM locations
+                ; Trashes all regs
+                ;-----------------------------------------
+ 06E6 F3        SAVALL:	DI
+ 06E7 22BD2D    	SHLD	OVHL
+                
+ 06EA EB        	XCHG
+ 06EB 22BF2D    	SHLD	OVDE
+                
+ 06EE C5        	PUSH	B
+ 06EF F5        	PUSH	PSW
+ 06F0 E1        	POP	H
+ 06F1 22C32D    	SHLD	OVPSW
+                
+ 06F4 E1        	POP	H
+ 06F5 22C12D    	SHLD	OVBC
+ 06F8 C9        	RET
+                
+                ;===External Subroutine=========================
+                ;Invoke overlay, remembering prior overlay (131)
+                ;===============================================
+ 06F9 CDE606    OVRTO:	CALL	SAVALL		;Save all registers
+                
+ 06FC D1        	POP	D		;our return address
+ 06FD 210400    	LXI	H,4		;New return address is just
+ 0700 19        	DAD	D		;..past 4-byte overlay name
+ 0701 E5        	PUSH	H
+                
+ 0702 2A0020    	LHLD	OVRLY		;1st 2 bytes of overlay name
+ 0705 E5        	PUSH	H
+ 0706 2A0220    	LHLD	OVRLY+2		;2nd 2 bytes of overlay name
+ 0709 E5        	PUSH	H
+ 070A 21B507    	LXI	H,RTN		;create return address for overlay
+ 070D E5        	PUSH	H
+                
+                ;Fall into DOVRLY
+                
+                ;--------------
+                ;Invoke Overlay
+                ;--------------
+ 070E 210420    DOVRLY:	LXI	H,OVENT		;Overlay entry point
+ 0711 E5        	PUSH	H
+                
+                ;Copy requested overlay name into the overlay name buffer
+                
+ 0712 21B72D    	LXI	H,OVNAME	;Overlay name buffer
+ 0715 0E04      	MVI	C,4		;overlay names are 4 bytes
+                
+ 0717 1A        CPYOLN:	LDAX	D		;requested overlay name
+ 0718 77        	MOV	M,A		;overlay name buffer
+ 0719 13        	INX	D
+ 071A 23        	INX	H
+ 071B 0D        	DCR	C
+ 071C C21707    	JNZ	CPYOLN
+                
+                ;Fall into FNDOVL
+                
+                ;---------------------
+                ;Find an overlay file
+                ;---------------------
+ 071F 21C92D    FNDOVL:	LXI	H,EFLG1		;Exec flag bits
+ 0722 7E        	MOV	A,M
+ 0723 F680      	ORI	EIC		;dumb way
+ 0725 EE80      	XRI	EIC		;..to clear exec-in-control bit
+ 0727 77        	MOV	M,A
+                
+                ;Hunt for requested overlay on disk
+                
+ 0728 210020    	LXI	H,OVRLY		;Current file name
+ 072B 11B72D    	LXI	D,OVNAME	;Overlay name buffer
+ 072E 0E04      	MVI	C,4		;4-byte overlay names
+                
+ 0730 1A        NHUNT:	LDAX	D		;compare requested name byte
+ 0731 BE        	CMP	M		;..to file name byte
+ 0732 C24D07    	JNZ	GETNAM		;mismatch: go get the next file name
+ 0735 13        	INX	D
+ 0736 23        	INX	H
+ 0737 0D        	DCR	C		;All bytes checked?
+ 0738 C23007    	JNZ	NHUNT		;n: check another
+                
+                ;Fall into RSTRAL to restore all registers
+                
+                ;---Subroutine------------
+                ; Restore saved regsisters
+                ;-------------------------
+ 073B 2ABF2D    RSTRAL:	LHLD	OVDE		;recover saved de
+ 073E EB        	XCHG			;and put it back
+ 073F 2AC32D    	LHLD	OVPSW		;recover saved psw
+ 0742 E5        	PUSH	H		;on the stack for a sec
+ 0743 2AC12D    	LHLD	OVBC		;recover saved bc
+ 0746 E5        	PUSH	H		;also on the stack
+ 0747 2ABD2D    	LHLD	OVHL		;recover saved hl
+ 074A C1        	POP	B		;restore bc
+ 074B F1        	POP	PSW		;restore psw
+ 074C C9        	RET
+                
+                ;---Subroutine--------------------
+                ;Read a 4-byte file name from disk
+                ;---------------------------------
+                ; Set up file control block
+                
+ 074D 214F56    GETNAM:	LXI	H,'O'+'V'*256	;'OV' extension
+ 0750 22BB2D    	SHLD	OVNAME+4
+ 0753 21B62D    	LXI	H,OVNM		;Overlay name
+ 0756 3604      	MVI	M,4		;Read just 4 bytes
+ 0758 3A922D    	LDA	SYSRES		;Drive # of the system drive
+ 075B CD6807    	CALL	RUNR		;Load disk file into memory
+ 075E D23B07    	JNC	RSTRAL
+                
+ 0761 7B        	MOV	A,E		;A=lsb of error code
+ 0762 320020    	STA	2000H		;Store at 2000h (not sure why)
+ 0765 C3DD04    	JMP	ERR		;Report the error
+ 0768 F5        RUNR:	PUSH	PSW
+ 0769 CDC307    	CALL	LOOK
+ 076C C1        	POP	B		;drive number into b
+ 076D D8        	RC			;done if error
+                
+ 076E C5        	PUSH	B		;save drive number
+ 076F 1A        	LDAX	D		;FDE flag byte
+ 0770 E61F      	ANI	1FH		;get name length
+ 0772 C603      	ADI	3		;plus the extension plus flags
+ 0774 2600      	MVI	H,0		;16-bit add
+ 0776 6F        	MOV	L,A
+ 0777 19        	DAD	D		;hl= address of pointer to FDA
+                				;(starting disk address)
+ 0778 11A72D    	LXI	D,FDEFDA	;Start of MUNG scratch area
+                
+                ;Copy 8 bytes from the disk FDE header to scratch area:
+                ;  FDA (Starting disk address)
+                ;  DNS (File sector count)
+                ;  LA  (File load address)
+                ;  SA  (File start address)
+                ;
+                ; hl = address of these FDE bytes
+                ; de = FDEFDA (scratch area) destination
+                
+ 077B 0E08      	MVI	C,8
+                
+ 077D 7E        COPHDR:	MOV	A,M
+ 077E 12        	STAX	D
+ 077F 23        	INX	H
+ 0780 13        	INX	D
+ 0781 0D        	DCR	C
+ 0782 C27D07    	JNZ	COPHDR
+                
+ 0785 2AAB2D    	LHLD	FDELA		;File load address
+ 0788 7C        	MOV	A,H		;is load address 0?
+ 0789 B5        	ORA	L
+ 078A C29307    	JNZ	DREAD		;Go read file
+                
+                ;------------------------------------------
+                ;Exec Error exit: can't run file (203)
+                ;(the file load at 0 would overwrite PROMs)
+                ;------------------------------------------
+ 078D 110102    	LXI	D,0201H		;Exec Error code
+ 0790 F1        	POP	PSW		;unit number
+ 0791 37        	STC			;Carry to indicate error
+ 0792 C9        	RET
+                
+                ;-----------------------------
+                ;Read File
+                ; On Entry:
+                ;   de = memory address
+                ;   FDEFDA = disk address
+                ;   FDEDNS = sector count
+                ;   top-of-stack = unit number
+                ; On Exit:
+                ;   hl = start address
+                ;-----------------------------
+ 0793 F1        DREAD:	POP	PSW		;Unit number and extension flag
+ 0794 E607      	ANI	7		;Get just the unit number
+                
+ 0796 EB        	XCHG			;memory address to de
+ 0797 2AAD2D    	LHLD	FDESA		;FDE Start Address
+ 079A E5        	PUSH	H		;remember start address
+ 079B 4F        	MOV	C,A		;Unit number to c
+ 079C 2AA72D    	LHLD	FDEFDA		;disk address
+ 079F 0601      	MVI	B,1		;Read command
+ 07A1 3AA92D    	LDA	FDEDNS		;Sector count
+ 07A4 CD0604    	CALL	VDIO		;Enter DIO through vector
+                
+ 07A7 E1        	POP	H		;start address
+ 07A8 C9        	RET
+                
+                ;===External Subroutine======================
+                ;Invoke overlay (46)
+                ;============================================
+ 07A9 CDE606    GOVER:	CALL	SAVALL		;Save all registers
+ 07AC D1        	POP	D		;address of overlay
+ 07AD 210400    	LXI	H,4		;Entry point is 4 bytes in
+ 07B0 19        	DAD	D
+ 07B1 E5        	PUSH	H		;put entry point on stack
+ 07B2 C30E07    	JMP	DOVRLY		;Invoke overlay
+ 07B5 CDE606    RTN:	CALL	SAVALL
+                
+ 07B8 E1        	POP	H		;Restore overlay name
+ 07B9 22B92D    	SHLD	OVNAME+2	;2nd 2 characters
+ 07BC E1        	POP	H
+ 07BD 22B72D    	SHLD	OVNAME		;1st 2 characters
+ 07C0 C31F07    	JMP	FNDOVL		;Go find an overlay
+                
+                ;===External Subroutine=============================
+                ;Examine disk file (134)
+                ; On Entry:
+                ;   hl = address of lookup block
+                ;        (1 byte name length, followed by file name)
+                ;   a = unit number (1-15)
+                ;       msb set means don't check extension
+                ; On Exit:
+                ;   de = FDE directory address
+                ;   de = error code, if carry is set
+                ; hl unchanged
+                ;===================================================
+ 07C3 E5        LOOK:	PUSH	H		;Lookup block address
+ 07C4 F5        	PUSH	PSW		;drive number & flag
+ 07C5 E607      	ANI	7		;just the unit number
+ 07C7 4F        	MOV	C,A		;..in c
+ 07C8 3AA02D    	LDA	NFDIR		;Drive # of directory in SBUF1
+ 07CB B9        	CMP	C		;Same drive?
+ 07CC CAE307    	JZ	LOOKSM		;y: go there
+                
+                ;new drive: invalidate the old one, and read the new directory
+                
+ 07CF 210000    	LXI	H,0		;invalidate drive
+ 07D2 AF        	XRA	A
+ 07D3 32A02D    	STA	NFDIR		;Unit # of directory in SBUF1
+ 07D6 110028    	LXI	D,SBUF1		;Directory area
+ 07D9 0601      	MVI	B,1		;Read command
+                
+ 07DB 3E04      	MVI	A,DIRSCS	;Read all directory sectors
+ 07DD CD0604    	CALL	VDIO		;Do disk I/O
+ 07E0 DA5008    	JC	ERLOOK
+                
+ 07E3 AF        LOOKSM:	XRA	A		;no longer active
+ 07E4 32A02D    	STA	NFDIR		;Unit # of directory in SBUF1
+ 07E7 CD5608    	CALL	CKDR		;Calculate directory checksum in a
+                
+ 07EA 210028    	LXI	H,DIRCSM	;Directory checksum
+ 07ED BE        	CMP	M		;Checksum matches?
+ 07EE C24E08    	JNZ	ERRCSM		;N: Error exit
+                
+ 07F1 32A12D    	STA	NFCK		;SBUF1 directory checksum
+ 07F4 F1        	POP	PSW		;recover unit number
+ 07F5 F5        	PUSH	PSW		;..and put it back
+ 07F6 E607      	ANI	7		;strip off extension flag
+ 07F8 32A02D    	STA	NFDIR		;Drive # of directory in SBUF1
+ 07FB C30008    	JMP	PROM3
+ 07FE 00        	DB	0		;not used
+ 07FF AF        	DB	0AFH		;makes the sum of the PROM FFH
+                
+ 0800           	END

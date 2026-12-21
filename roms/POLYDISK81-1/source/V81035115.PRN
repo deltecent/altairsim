@@ -1,0 +1,707 @@
+
+
+                ;==============================================================
+                ;PolyMorphic Systems System 88 disk root PROM, version 8.1
+                ;PROM 035115, CPU board ROM 1 socket, 0800H-0BFFH
+                ;
+                ;This source was made by disassembling the PROM. The bytes are
+                ;from v81035115.BIN in the "PROMs Ver 8.1" folder on deramp.com.
+                ;It assembles with PolyMorphic's MACRO-88 to the same bytes.
+                ;
+                ;Labels and comments come from three earlier sources:
+                ;  The 7.5 disk PROM disassembly by Martin Eberhard, 2016.
+                ;  PROMS82.ASM, Mike Douglas's reconstruction of the 8.2 PROMs,
+                ;  2018, for the 8" controller code.
+                ;  PolyMorphic's own disk driver, doesio (1979-81), for the
+                ;  names in the 5.25" controller code.
+                ;
+                ;DIO drives two double density controllers:
+                ;  drives 1-3: the 5.25" controller, control area 1C00H-1EFFH
+                ;  drives 4-7: the 8" controller, control area 1FE0H-1FEFH
+                ;             and data area 1000H-17FFH
+                ;==============================================================
+                
+ 0004 =         DIRSCS	EQU	4		;number of directory sectors
+ 00CF =         WORKNG	EQU	0CFH		;5.25" status: command taken, next page can go
+ 00F8 =         WSTART	EQU	0F8H		;5.25" status: begin a write
+ 00F9 =         RSTART	EQU	0F9H		;5.25" status: begin a read
+ 00FA =         PSIZE	EQU	0FAH		;5.25" status: measure the disk
+ 00FB =         PWRITE	EQU	0FBH		;5.25" status: write this page
+ 00FC =         PREAD	EQU	0FCH		;5.25" status: read the next page
+ 00FD =         BOOTNG	EQU	0FDH		;5.25" status: controller self test
+ 00FE =         ERRACK	EQU	0FEH		;5.25" status: host saw the error
+ 09A0 =         MSSIZE	EQU	77*32		;sectors on one side of an 8" disk
+ 0C49 =         DDMEM	EQU	0C49H		;memory address of a 5.25" transfer
+ 0C4B =         DDLEFT	EQU	0C4BH		;pages of a 5.25" transfer left to move
+ 0C4C =         DDCMD	EQU	0C4CH		;Dio command of a 5.25" transfer
+ 1000 =         DDBUFF	EQU	1000H		;8" controller: data area
+ 1C00 =         D5ADDR	EQU	1C00H		;5.25" controller: first sector, or disk size
+ 1C02 =         D5UNIT	EQU	1C02H		;5.25" controller: drive, 1-3
+ 1C03 =         D5PAGS	EQU	1C03H		;5.25" controller: number of pages (sectors)
+ 1C04 =         D5STAT	EQU	1C04H		;5.25" controller: command, state or error
+ 1C05 =         D5PSW	EQU	1C05H		;5.25" controller: 0 = PAGE0, not 0 = PAGE1
+ 1CFE =         PAGE0	EQU	1CFEH		;5.25": 256 data bytes and a checksum
+ 1DFF =         PAGE1	EQU	1DFFH		;5.25": 256 data bytes and a checksum
+ 1FE0 =         DISKADD	EQU	1FE0H		;8" controller: first sector (disk address)
+ 1FE2 =         MEMADD	EQU	1FE2H		;8" controller: address in the data area
+ 1FE4 =         UNIT	EQU	1FE4H		;8" controller: drive, 4-7
+ 1FE5 =         SECTS	EQU	1FE5H		;8" controller: number of sectors, 1-8
+ 1FE6 =         COMMAND	EQU	1FE6H		;8" controller: command
+ 1FE7 =         STATUS	EQU	1FE7H		;8": FFH = start or busy, else result
+ 1FEE =         DTYPE	EQU	1FEEH		;8" controller: 40H = one side, 00H = two sides
+ 1FEF =         DDTEST	EQU	1FEFH		;8": free byte, used to find the board
+ 2800 =         SBUF1	EQU	2800H		;(87)Directory area
+ 280F =         FDELST	EQU	280FH		;(15)Start of FDE list
+ 2D90 =         DONT	EQU	2D90H		;(79)nz disables interrupt chrs
+                
+ 0800           	ORG	0800H
+                
+ 0800 110F28    PROM3:	LXI	D,FDELST	;Start of FDE list in directory
+                
+                ;Hunt through directory for our desired file
+                ; On Entry:
+                ;   de = pointer to FDE list
+                
+ 0803 F1        FHUNT:	POP	PSW		;Unit number
+ 0804 E1        	POP	H		;get lookup block address
+ 0805 E5        	PUSH	H		;..and put it back
+ 0806 F5        	PUSH	PSW		;save unit number
+                
+ 0807 1A        	LDAX	D		;Get FDE flag byte
+ 0808 B7        	ORA	A		;Empty entry = end of list?
+ 0809 CA4908    	JZ	NOFILE		;y: error, file not found
+ 080C F21508    	JP	NOTDEL
+                
+                ;Skip deleted entry
+                
+ 080F E61F      	ANI	1FH		;get length of file name alone
+ 0811 47        	MOV	B,A		;b=name length
+ 0812 C31F08    	JMP	FDESKP
+                
+ 0815 E61F      NOTDEL:	ANI	1FH		;length of file name
+ 0817 47        	MOV	B,A		;b=file name length
+ 0818 7E        	MOV	A,M		;file name length from lookup block
+ 0819 E61F      	ANI	1FH		;just the length
+ 081B B8        	CMP	B		;same length?
+ 081C CA2A08    	JZ	CMPNAM		;y: go check the name
+                
+                ;Skip to next entry
+                
+ 081F 78        FDESKP:	MOV	A,B		;file name length
+ 0820 C60B      	ADI	0BH		;plus the subsequent bytes
+ 0822 2600      	MVI	H,0		;16-bit add
+ 0824 6F        	MOV	L,A
+ 0825 19        	DAD	D
+ 0826 EB        	XCHG			;next FDE addess into de
+ 0827 C30308    	JMP	FHUNT		;try the next FDE
+                
+                ;Compare the file name
+                ; On Entry:
+                ;    a=file name length
+                ;   de points to the FDE's flag byte
+                
+ 082A 4F        CMPNAM:	MOV	C,A		;c counts chrs
+ 082B F1        	POP	PSW		;the drive number also has
+ 082C F5        	PUSH	PSW		;..the extension-check bit
+ 082D D5        	PUSH	D		;remember beginning of FDE
+ 082E E680      	ANI	80H		;bit 7 is extension-check bit
+ 0830 C23508    	JNZ	NOEXTC		;Check the extension too?
+                
+ 0833 0C        	INR	C		;2 more bytes to check
+ 0834 0C        	INR	C		;since extensions are 2 bytes
+                
+ 0835 23        NOEXTC:	INX	H		;next lookup block name byte
+ 0836 13        	INX	D		;next FDE name byte
+ 0837 1A        	LDAX	D		;get FDE name byte
+ 0838 BE        	CMP	M		;compare to lookup block name byte
+ 0839 C24508    	JNZ	NOMTCH		;nomatch: stop looking
+ 083C 0D        	DCR	C
+ 083D C23508    	JNZ	NOEXTC
+                
+                ;Matching name found
+                
+ 0840 D1        	POP	D		;begining of FDE
+ 0841 F1        	POP	PSW		;unit number
+ 0842 E1        	POP	H		;lookup block address
+ 0843 B7        	ORA	A		;clear carry for success
+ 0844 C9        	RET			;exit subroutine
+                
+                ;Name does not match. Try the next one
+                
+ 0845 D1        NOMTCH:	POP	D		;recover beginnig of FDE
+ 0846 C31F08    	JMP	FDESKP		;and go skip over this FDE
+ 0849 1E00      NOFILE:	MVI	E,00H		;e=0: no error code (not found)
+ 084B C35008    	JMP	ERLOOK
+                
+                ;-----------------------------------------
+                ;Checksum error in directory during Look:
+                ;Directory destroyed (207)
+                ; Error code  = 03FFh
+                ;-----------------------------------------
+ 084E 1EFF      ERRCSM:	MVI	E,0FFH		;FF error code means checksum error
+                
+                ;------------------------
+                ; Exec Error Exit (207)
+                ; e = error code low byte
+                ;------------------------
+ 0850 1603      ERLOOK:	MVI	D,03H		;Look error code high byte
+ 0852 F1        	POP	PSW
+ 0853 E1        	POP	H
+ 0854 37        	STC			;Carry indicates error
+ 0855 C9        	RET
+                
+                ;===External Subroutine======================
+                ; Calculate directory checksum (119)
+                ; On Entry:
+                ;    4 directory sectors are in SBUF1
+                ; On Exit:
+                ;   a=checksum
+                ;============================================
+ 0856 E5        CKDR:	PUSH	H
+ 0857 D5        	PUSH	D
+ 0858 210128    	LXI	H,SBUF1+1	;Skip checksum byte
+ 085B AF        	XRA	A		;initial checksum
+                
+ 085C 86        CKDLUP:	ADD	M		;add next byte to checksum
+ 085D 23        	INX	H		;next address
+ 085E 57        	MOV	D,A		;temp save checksum
+ 085F 7C        	MOV	A,H		;checked all bytes?
+ 0860 FE2C      	CPI	(SBUF1/256)+DIRSCS	;buffer ends at end of page
+ 0862 7A        	MOV	A,D		;restore checksum
+ 0863 C25C08    	JNZ	CKDLUP		;n: loop for more
+                
+ 0866 D1        	POP	D
+ 0867 E1        	POP	H
+ 0868 C9        	RET
+ 0869 FBC5F5068F	DB	0FBH,0C5H,0F5H,06H,8FH,05H,0C2H,6EH
+ 0871 083DC26C08	DB	08H,3DH,0C2H,6CH,08H,0F1H,0C1H
+                
+                ;===External Subroutine=======================
+                ;Perform Disk IO (122)
+                ;On Entry:
+                ; de = memory address
+                ; hl = disk address
+                ; b = disk command:
+                ;    0 = write
+                ;    1 = read
+                ;    2 = initialize disk (8" controller only)
+                ;    3 = cache read (read)
+                ;    4 = run the code at 1000H (8" controller only)
+                ;    5 = size
+                ; c = unit number (1-3 = 5.25", 4-7 = 8")
+                ; a = number of sectors
+                ;On Exit:
+                ; hl = disk size if b=5
+                ; de = error code, if carry set
+                ; carry set if error
+                ;=============================================
+ 0878 F3        	DB	0F3H
+ 0879 C9        	RET
+                
+                ;===External Subroutine======================
+                ;Perform Disk IO (122)
+                ;On Entry:
+                ; de = memory address
+                ; hl = disk address
+                ; b = disk command:
+                ;    0 = write
+                ;    1 = read
+                ;    2 = initialize disk (DD controller only)
+                ;    5 = size
+                ; c = unit number (1-7)
+                ; a = number of sectors
+                ;On Exit:
+                ;  e = error code
+                ; hl = disk size if b=5
+                ; de = error code, if carry set
+                ; carry set if error
+                ;============================================
+ 087A F5        DIO:	PUSH	PSW		;save number of sectors
+ 087B 79        	MOV	A,C		;A=drive number
+ 087C FE04      	CPI	4		;drives 4-7 are 8" drives
+ 087E DA6E09    	JC	DIO5		;drives 1-3 are 5.25" drives
+ 0881 C5        	PUSH	B		;save command and unit
+ 0882 01D8D6    	LXI	B,0D6D8H	;time limit for the 8" board
+ 0885 3AE71F    MSWAIT:	LDA	STATUS		;is the controller ready?
+ 0888 B7        	ORA	A
+ 0889 CAA408    	JZ	MSREDY		;y: go
+ 088C FEFF      	CPI	0FFH		;busy?
+ 088E C24A09    	JNZ	POPER2		;n: an error code, return it
+ 0891 3E06      	MVI	A,06H		;wait a short time
+ 0893 3D        MSDLY:	DCR	A
+ 0894 C29308    	JNZ	MSDLY
+ 0897 0B        	DCX	B
+ 0898 78        	MOV	A,B
+ 0899 B1        	ORA	C
+ 089A C28508    	JNZ	MSWAIT		;try again until the time is up
+ 089D C1        	POP	B		;time is up: no 8" controller
+ 089E 110701    	LXI	D,0107H		;0107: no controller
+ 08A1 F1        	POP	PSW
+ 08A2 37        	STC
+ 08A3 C9        	RET			;error return
+ 08A4 C1        MSREDY:	POP	B		;command and unit
+ 08A5 79        	MOV	A,C		;drive number
+ 08A6 32E41F    	STA	UNIT
+ 08A9 78        	MOV	A,B		;I/O command
+ 08AA 32E61F    	STA	COMMAND
+ 08AD FE02      	CPI	02H		;INITIALIZE COMMAND?
+ 08AF CAEE08    	JZ	DOCMD		;YES, GO EXECUTE A COMMAND
+ 08B2 FE04      	CPI	04H		;EXECUTE 1000H BUFFER COMMAND?
+ 08B4 CAEE08    	JZ	DOCMD		;YES, GO EXECUTE A COMMAND
+ 08B7 FE05      	CPI	05H		;DISK SIZE COMMAND?
+ 08B9 CA5109    	JZ	DDSKSZ		;YES, DO DISK SIZE
+ 08BC 22E01F    	SHLD	DISKADD		;SET DISK ADDRESS
+ 08BF F1        	POP	PSW		;A=NUMBER OF SECTORS TO TRANSFER
+ 08C0 F5        	PUSH	PSW
+ 08C1 B7        	ORA	A		;ZERO SECTORS SPECIFIED?
+ 08C2 3E01      	MVI	A,01H		;BAD DIO PARAMETER ERROR
+ 08C4 CA4B09    	JZ	POPERR		;EXIT WITH ERROR
+ 08C7 F1        	POP	PSW		;A=NUMBER OF SECTORS TO TRANSFER
+                
+                ;TRANSFER IN BLOCKS OF 8 SECTORS UNTIL ALL SECTORS TRANSFERRED
+ 08C8 FE09      XFERLP:	CPI	09H		;MORE THAN 8 SECTORS LEFT TO TRANSFER?
+ 08CA D2D508    	JNC	XFER8		;YES, SO TRANSFER A BLOCK OF 8 SECTORS
+ 08CD CDF808    	CALL	DOXFER		;DO DISK TRANSFER OF 1-8 SECTORS
+ 08D0 C24C09    	JNZ	DIOERR		;EXIT IF ERROR
+ 08D3 B7        	ORA	A		;ELSE CLEAR CARRY FOR NO ERROR
+ 08D4 C9        	RET
+ 08D5 D608      XFER8:	SUI	08H		;SUBTRACT ANOTHER 8 SECTORS FROM TOTAL
+ 08D7 F5        	PUSH	PSW		;SAVE COUNT OF SECTORS LEFT ON STACK
+ 08D8 3E08      	MVI	A,08H		;TRANSFERRING 8 SECTORS
+ 08DA CDF808    	CALL	DOXFER		;DO THE DISK TRANSFER
+ 08DD C24B09    	JNZ	POPERR		;EXIT IF ERROR
+ 08E0 010800    	LXI	B,8		;INCREMENT DISKADD BY 8 SECTORS
+ 08E3 2AE01F    	LHLD	DISKADD
+ 08E6 09        	DAD	B
+ 08E7 22E01F    	SHLD	DISKADD
+ 08EA F1        	POP	PSW		;A=NUMBER OF SECTORS LEFT
+ 08EB C3C808    	JMP	XFERLP		;REPEAT UNTIL ALL SECTORS DONE
+                
+                ;EXECUTE A COMMAND (NO DATA TRANSFER)
+ 08EE CD1D09    DOCMD:	CALL	EXWAIT		;EXECUTE CMD AND WAIT FOR COMPLETION
+ 08F1 C24B09    	JNZ	POPERR		;EXIT IF ERROR
+ 08F4 F1        	POP	PSW		;CLEAN UP STACK
+ 08F5 37        	STC			;CLEAR CARRY FOR NO ERROR (STC, CMC)
+ 08F6 3F        	CMC
+ 08F7 C9        	RET
+                
+                ;EXECUTE A DATA TRANSFER OPERATION
+ 08F8 32E51F    DOXFER:	STA	SECTS		;SPECIFY NUMBER OF SECTORS TO TRANSFER
+ 08FB 47        	MOV	B,A		;B=SECTORS
+ 08FC AF        	XRA	A
+ 08FD 4F        	MOV	C,A		;BC=256*SECTORS
+ 08FE 3AE61F    	LDA	COMMAND		;READ OR WRITE?
+ 0901 FE03      	CPI	03H		;cache read?
+ 0903 CA0B09    	JZ	DSKRD		;y: read
+ 0906 FE01      	CPI	01H		;read?
+ 0908 C21509    	JNZ	DSKWRT		;n: write
+ 090B CD1D09    DSKRD:	CALL	EXWAIT		;EXECUTE READ AND WAIT FOR COMPLETION
+ 090E C0        	RNZ			;EXIT IF READ FAILED
+ 090F 210010    	LXI	H,DDBUFF	;HL->DD CONTROLLER TRANSFER BUFFER
+ 0912 C32B0B    	JMP	CMOVE		;MOVE TO THE USER BUFFER, RETURN
+ 0915 EB        DSKWRT:	XCHG			;HL->USER BUFFER
+ 0916 110010    	LXI	D,DDBUFF	;DE->DD CONTROLLER TRANSFER BUFFER
+ 0919 CD2B0B    	CALL	CMOVE		;MOVE FROM USER BUFFER TO DDBUFF
+ 091C EB        	XCHG			;DE->NEXT BYTE IN USER BUFFER
+                
+                ;EXECUTE DISK I/O: VERIFY CONTROLLER IS READY, SET TRANSFER ADDRESS,
+                ;START TRANSFER, WAIT FOR I/O TO COMPLETE.
+ 091D 21E71F    EXWAIT:	LXI	H,STATUS	;HL->DD FDC STATUS
+ 0920 7E        	MOV	A,M		;A=STATUS FROM DD FDC
+ 0921 B7        	ORA	A
+ 0922 C24709    	JNZ	DIOEXS		;NOT READY, EXIT WITH STATUS
+ 0925 E5        	PUSH	H		;SET TRANSFER BUFFER TO 1000H
+ 0926 210010    	LXI	H,DDBUFF
+ 0929 22E21F    	SHLD	MEMADD
+ 092C E1        	POP	H
+ 092D 3EFF      	MVI	A,0FFH		;DON'T ALLOW CTRL-Z TO INTERRUPT
+ 092F 32902D    	STA	DONT
+ 0932 77        	MOV	M,A		;SET STATUS TO 0FFH START I/O
+ 0933 3E40      WAITDD:	MVI	A,40H		;A=INNER LOOP COUNT
+ 0935 FB        WTLOOP:	EI			;interrupts on while we wait
+ 0936 3D        	DCR	A
+ 0937 C23509    	JNZ	WTLOOP
+ 093A 7E        	MOV	A,M		;WAIT FOR DD READY FLAG <> FF
+ 093B FEFF      	CPI	0FFH
+ 093D CA3309    	JZ	WAITDD		;KEEP WAITING
+ 0940 F5        	PUSH	PSW		;SAVE STATUS FROM CONTROLLER
+                
+ 0941 AF        	XRA	A		;ALLOW CTRL-Z TO INTERRUPT
+ 0942 32902D    	STA	DONT		;0 enables interrupt chrs
+ 0945 F1        	POP	PSW		;RESTORE STATUS VALUE
+ 0946 B7        	ORA	A		;TEST FOR ZERO STATUS
+ 0947 3600      DIOEXS:	MVI	M,00H		;controller is idle again
+ 0949 C9        	RET
+ 094A C1        POPER2:	POP	B		;CLEAN UP STACK
+ 094B E1        POPERR:	POP	H
+ 094C 5F        DIOERR:	MOV	E,A		;E=LSB OF ERROR CODE
+ 094D 1601      	MVI	D,01H		;D=MSB OF ERROR CODE
+ 094F 37        	STC			;FLAG ERROR BY SETTING CARRY
+ 0950 C9        	RET
+                
+                ;8" disk size: read one sector at the address DDTEST, which no
+                ;disk has. The board selects the drive and sets DTYPE.
+ 0951 E1        DDSKSZ:	POP	H		;toss number of sectors
+ 0952 3E01      	MVI	A,01H		;READ one sector
+ 0954 32E51F    	STA	SECTS
+ 0957 32E61F    	STA	COMMAND
+ 095A 21EF1F    	LXI	H,DDTEST	;disk address the cache cannot hold:
+ 095D 22E01F    	SHLD	DISKADD		;..the board selects the drive only
+ 0960 CD1D09    	CALL	EXWAIT		;errors do not matter here
+ 0963 3AEE1F    	LDA	DTYPE		;one side or two?
+ 0966 E640      	ANI	40H
+ 0968 21A009    	LXI	H,MSSIZE	;one side
+ 096B C0        	RNZ			;return size in HL, carry clear
+ 096C 29        	DAD	H		;two sides: double it
+ 096D C9        	RET
+                
+                ;=============================================
+                ;5.25" double density controller (1C00H-1EFFH)
+                ;The names follow PolyMorphic's own driver (DDDio in doesio).
+                ;=============================================
+ 096E C5        DIO5:	PUSH	B		;save command and unit
+ 096F 01FFFF    	LXI	B,0FFFFH	;time limit for the self test
+ 0972 3A041C    D5WAIT:	LDA	D5STAT		;controller state
+ 0975 B7        	ORA	A
+ 0976 CAA109    	JZ	D5OK		;DONE: go
+ 0979 FEFD      	CPI	BOOTNG		;self test?
+ 097B CA9309    	JZ	D5BOOT		;y: wait it out
+ 097E FEFF      	CPI	0FFH		;FFH: empty memory
+ 0980 CA9909    	JZ	D5NONE		;no controller
+ 0983 D5        	PUSH	D
+ 0984 E5        	PUSH	H
+ 0985 CD0C0B    	CALL	AERR		;get an error acknowledge
+ 0988 E1        	POP	H
+ 0989 78        	MOV	A,B		;did AERR time out?
+ 098A B1        	ORA	C
+ 098B C2A009    	JNZ	D5OK1		;n: the controller is ready
+ 098E E1        	POP	H		;error code stays in DE
+ 098F C1        	POP	B
+ 0990 F1        	POP	PSW
+ 0991 37        	STC
+ 0992 C9        	RET
+ 0993 0B        D5BOOT:	DCX	B		;wait BC times
+ 0994 78        	MOV	A,B
+ 0995 B1        	ORA	C
+ 0996 C27209    	JNZ	D5WAIT
+ 0999 C1        D5NONE:	POP	B
+ 099A F1        	POP	PSW
+ 099B 110701    NOCONT:	LXI	D,0107H		;0107: controller does not exist
+ 099E 37        	STC
+ 099F C9        	RET
+ 09A0 D1        D5OK1:	POP	D
+ 09A1 C1        D5OK:	POP	B
+ 09A2 F1        	POP	PSW
+ 09A3 32031C    	STA	D5PAGS		;number of pages
+ 09A6 3A041C    	LDA	D5STAT		;is the board there?
+ 09A9 3C        	INR	A		;FFH is what no memory reads
+ 09AA CA9B09    	JZ	NOCONT
+ 09AD EB        	XCHG			;save memory address
+ 09AE 22490C    	SHLD	DDMEM
+ 09B1 21001C    	LXI	H,D5ADDR	;pass disk address to controller
+ 09B4 73        	MOV	M,E
+ 09B5 23        	INX	H
+ 09B6 72        	MOV	M,D
+ 09B7 78        	MOV	A,B		;save Dio command
+ 09B8 324C0C    	STA	DDCMD
+ 09BB 79        	MOV	A,C		;pass drive number to controller
+ 09BC 32021C    	STA	D5UNIT
+ 09BF 3EFF      	MVI	A,0FFH		;disable interrupt chrs
+ 09C1 32902D    	STA	DONT
+ 09C4 FB        	EI
+ 09C5 CDCE09    	CALL	D5CMD
+ 09C8 3E00      	MVI	A,00H		;enable interrupt chrs
+ 09CA 32902D    	STA	DONT
+ 09CD C9        	RET
+                
+                ;Do the Dio command
+ 09CE 3A4C0C    D5CMD:	LDA	DDCMD		;Dio command
+ 09D1 B7        	ORA	A
+ 09D2 CAE809    	JZ	D5WR		;0: write
+ 09D5 3D        	DCR	A
+ 09D6 CA6D0A    	JZ	D5RD		;1: read
+ 09D9 3D        	DCR	A
+ 09DA 3D        	DCR	A
+ 09DB CA6D0A    	JZ	D5RD		;3: cache read, same as read
+ 09DE 3D        	DCR	A
+ 09DF 3D        	DCR	A
+ 09E0 CAF30A    	JZ	D5SIZE		;5: disk size
+ 09E3 110101    	LXI	D,0101H		;0101: bad parameters
+ 09E6 37        	STC
+ 09E7 C9        	RET
+                
+                ;Write one or more pages onto the disk
+ 09E8 2A490C    D5WR:	LHLD	DDMEM		;DE is the moving memory pointer
+ 09EB EB        	XCHG
+ 09EC 3A031C    	LDA	D5PAGS		;pages to move
+ 09EF 324B0C    	STA	DDLEFT
+ 09F2 B7        	ORA	A
+ 09F3 C8        	RZ			;zero pages is easy
+ 09F4 AF        	XRA	A		;the double buffer always
+ 09F5 32051C    	STA	D5PSW		;..starts with PAGE0
+ 09F8 21041C    	LXI	H,D5STAT
+ 09FB 36F8      	MVI	M,WSTART	;send DiskAdd, Unit, Pages
+ 09FD 7E        D5WR0:	MOV	A,M
+ 09FE 00        	NOP
+ 09FF 00        	NOP
+ 0A00 FEF8      	CPI	WSTART		;wait for the answer
+ 0A02 CAFD09    	JZ	D5WR0
+ 0A05 B7        	ORA	A		;it must be DONE
+ 0A06 C20C0B    	JNZ	AERR		;n: error
+ 0A09 CD420A    	CALL	D5WR3		;fill the first page
+ 0A0C 21041C    	LXI	H,D5STAT
+ 0A0F 36FB      	MVI	M,PWRITE	;send the first page
+ 0A11 FB        D5WR1:	EI
+ 0A12 214B0C    	LXI	H,DDLEFT	;are we done?
+ 0A15 35        	DCR	M
+ 0A16 CA2E0A    	JZ	D5WR4		;y: wait out the last page
+ 0A19 CD5B0A    	CALL	D5WR2		;wait for WORKING
+ 0A1C D8        	RC
+ 0A1D 21051C    	LXI	H,D5PSW		;we own PageSwitch now,
+ 0A20 7E        	MOV	A,M
+ 0A21 2F        	CMA			;..so toggle it
+ 0A22 77        	MOV	M,A
+ 0A23 CD420A    	CALL	D5WR3		;fill that page
+ 0A26 21041C    	LXI	H,D5STAT
+ 0A29 36FB      	MVI	M,PWRITE	;send that page
+ 0A2B C3110A    	JMP	D5WR1
+ 0A2E 3A041C    D5WR4:	LDA	D5STAT		;wait for DONE after the last page
+ 0A31 00        	NOP
+ 0A32 00        	NOP
+ 0A33 FEFB      	CPI	PWRITE
+ 0A35 CA2E0A    	JZ	D5WR4
+ 0A38 FECF      	CPI	WORKNG
+ 0A3A CA2E0A    	JZ	D5WR4
+ 0A3D B7        	ORA	A
+ 0A3E C20C0B    	JNZ	AERR		;we must get DONE
+ 0A41 C9        	RET
+                
+                ;Move the next page to the PageSwitch buffer, with its checksum
+ 0A42 3A051C    D5WR3:	LDA	D5PSW		;which page buffer?
+ 0A45 B7        	ORA	A
+ 0A46 21FF1D    	LXI	H,PAGE1
+ 0A49 C24F0A    	JNZ	D5WR31
+ 0A4C 21FE1C    	LXI	H,PAGE0
+ 0A4F 010001    D5WR31:	LXI	B,256		;one page = 256 bytes + checksum
+ 0A52 EB        	XCHG
+ 0A53 CD2B0B    	CALL	CMOVE		;move [HL] to [DE], B = sum
+ 0A56 EB        	XCHG
+ 0A57 78        	MOV	A,B		;the checksum is the complement
+ 0A58 2F        	CMA
+ 0A59 77        	MOV	M,A		;..of the sum
+ 0A5A C9        	RET
+                
+                ;Wait for the last page to be taken
+ 0A5B 3A041C    D5WR2:	LDA	D5STAT		;wait for the page to be taken
+ 0A5E 00        	NOP
+ 0A5F 00        	NOP
+ 0A60 FEFB      	CPI	PWRITE
+ 0A62 CA5B0A    	JZ	D5WR2
+ 0A65 FECF      	CPI	WORKNG
+ 0A67 C8        	RZ			;WORKING or DONE are good
+ 0A68 B7        	ORA	A
+ 0A69 C8        	RZ
+ 0A6A C30C0B    	JMP	AERR		;an error
+                
+                ;Read one or more pages from the disk
+ 0A6D 2A490C    D5RD:	LHLD	DDMEM
+ 0A70 EB        	XCHG
+ 0A71 3A031C    	LDA	D5PAGS
+ 0A74 324B0C    	STA	DDLEFT
+ 0A77 B7        	ORA	A
+ 0A78 C8        	RZ
+ 0A79 AF        	XRA	A
+ 0A7A 32051C    	STA	D5PSW
+ 0A7D 21041C    	LXI	H,D5STAT
+ 0A80 36F9      	MVI	M,RSTART	;send DiskAdd, Unit, Pages
+ 0A82 7E        D5RD0:	MOV	A,M
+ 0A83 00        	NOP
+ 0A84 00        	NOP
+ 0A85 FEF9      	CPI	RSTART		;wait for the answer
+ 0A87 CA820A    	JZ	D5RD0
+ 0A8A B7        	ORA	A
+ 0A8B C20C0B    	JNZ	AERR		;it must be DONE
+ 0A8E 36FC      	MVI	M,PREAD		;read the first page
+ 0A90 CDE10A    	CALL	D5RD2		;wait for the page
+ 0A93 D8        	RC
+ 0A94 FB        D5RD1:	EI
+ 0A95 21051C    	LXI	H,D5PSW		;toggle PageSwitch
+ 0A98 7E        	MOV	A,M
+ 0A99 2F        	CMA
+ 0A9A 77        	MOV	M,A
+ 0A9B 214B0C    	LXI	H,DDLEFT	;only one page left?
+ 0A9E 35        	DCR	M
+ 0A9F CAB20A    	JZ	D5RD4		;y: go get it
+ 0AA2 3EFC      	MVI	A,PREAD		;start the next read
+ 0AA4 32041C    	STA	D5STAT
+ 0AA7 CDE10A    	CALL	D5RD2		;wait for WORKING
+ 0AAA D8        	RC
+ 0AAB CDC50A    	CALL	D5RD3		;move a middle page
+ 0AAE D8        	RC
+ 0AAF C3940A    	JMP	D5RD1
+ 0AB2 3A041C    D5RD4:	LDA	D5STAT		;wait for DONE for the last page
+ 0AB5 00        	NOP
+ 0AB6 00        	NOP
+ 0AB7 FEFC      	CPI	PREAD
+ 0AB9 CAB20A    	JZ	D5RD4
+ 0ABC FECF      	CPI	WORKNG
+ 0ABE CAB20A    	JZ	D5RD4
+ 0AC1 B7        	ORA	A
+ 0AC2 C20C0B    	JNZ	AERR		;we must get DONE
+                
+                ;Move a page from the buffer that the Z80 filled before
+ 0AC5 3A051C    D5RD3:	LDA	D5PSW		;which page buffer?
+ 0AC8 B7        	ORA	A
+ 0AC9 21FF1D    	LXI	H,PAGE1
+ 0ACC CAD20A    	JZ	D5RD31		;opposite sense due to read-ahead
+ 0ACF 21FE1C    	LXI	H,PAGE0
+ 0AD2 010001    D5RD31:	LXI	B,256		;one page
+ 0AD5 CD2B0B    	CALL	CMOVE		;move [HL] to [DE], B = sum
+ 0AD8 7E        	MOV	A,M		;NOT checksum from the buffer
+ 0AD9 2F        	CMA
+ 0ADA B8        	CMP	B		;must equal checksum of data
+ 0ADB C8        	RZ			;good: carry clear
+ 0ADC 110801    	LXI	D,0108H		;0108: internal checksum error
+ 0ADF 37        	STC
+ 0AE0 C9        	RET
+ 0AE1 3A041C    D5RD2:	LDA	D5STAT		;wait for the page
+ 0AE4 00        	NOP
+ 0AE5 00        	NOP
+ 0AE6 FEFC      	CPI	PREAD
+ 0AE8 CAE10A    	JZ	D5RD2
+ 0AEB FECF      	CPI	WORKNG
+ 0AED C8        	RZ
+ 0AEE B7        	ORA	A
+ 0AEF C20C0B    	JNZ	AERR
+ 0AF2 C9        	RET
+                
+                ;Disk size: the size comes back in HL
+ 0AF3 21041C    D5SIZE:	LXI	H,D5STAT
+ 0AF6 3EFA      	MVI	A,PSIZE		;measure the disk
+ 0AF8 77        	MOV	M,A
+ 0AF9 BE        D5SZ1:	CMP	M		;wait until the state changes
+ 0AFA E3        	XTHL			;a short delay
+ 0AFB E3        	XTHL
+ 0AFC CAF90A    	JZ	D5SZ1
+ 0AFF 7E        	MOV	A,M
+ 0B00 B7        	ORA	A
+ 0B01 C20C0B    	JNZ	AERR
+ 0B04 21001C    	LXI	H,D5ADDR	;the size is in D5ADDR
+ 0B07 5E        	MOV	E,M		;look up routine address
+ 0B08 23        	INX	H
+ 0B09 56        	MOV	D,M		;both bytes
+ 0B0A EB        	XCHG			;into hl
+ 0B0B C9        	RET
+                
+                ;AERR: get an error acknowledge from the Z80.
+                ;On entry A = error code. On exit DE = 01xx, carry set,
+                ;BC = 0 if the controller did not answer in time.
+ 0B0C 5F        AERR:	MOV	E,A		;E = error code
+ 0B0D 1601      	MVI	D,01H		;D = 01
+ 0B0F 21041C    	LXI	H,D5STAT	;controller state
+ 0B12 01FFFF    	LXI	B,0FFFFH	;time limit
+ 0B15 7E        AERR1:	MOV	A,M		;controller state
+ 0B16 B7        	ORA	A		;back to DONE?
+ 0B17 37        	STC			;carry: error
+ 0B18 C8        	RZ			;y: return the error
+ 0B19 FED0      	CPI	0D0H		;Z80 owns the byte?
+ 0B1B D2200B    	JNC	AERR2		;y: do not touch it
+ 0B1E 36FE      	MVI	M,ERRACK	;n: acknowledge the error
+ 0B20 00        AERR2:	NOP			;a short delay
+ 0B21 00        	NOP
+ 0B22 00        	NOP
+ 0B23 0B        	DCX	B		;until the time is up
+ 0B24 78        	MOV	A,B
+ 0B25 B1        	ORA	C
+ 0B26 C2150B    	JNZ	AERR1
+ 0B29 37        	STC
+ 0B2A C9        	RET
+                
+                ;CMOVE: move BC bytes from [HL] to [DE]. B = 8-bit sum of the
+                ;bytes on exit. It moves 4 bytes in each loop for speed.
+ 0B2B 79        CMOVE:	MOV	A,C		;bytes left after the groups of 4
+ 0B2C E603      	ANI	03H
+ 0B2E F5        	PUSH	PSW
+ 0B2F B7        	ORA	A		;BC = BC/4
+ 0B30 78        	MOV	A,B
+ 0B31 1F        	RAR
+ 0B32 47        	MOV	B,A
+ 0B33 79        	MOV	A,C
+ 0B34 1F        	RAR
+ 0B35 4F        	MOV	C,A
+ 0B36 B7        	ORA	A
+ 0B37 78        	MOV	A,B
+ 0B38 1F        	RAR
+ 0B39 47        	MOV	B,A
+ 0B3A F5        	PUSH	PSW
+ 0B3B 79        	MOV	A,C
+ 0B3C 1F        	RAR
+ 0B3D 4F        	MOV	C,A
+ 0B3E 0600      	MVI	B,00H		;B = 0: the sum
+ 0B40 B7        	ORA	A		;any groups of 4 below 256?
+ 0B41 CA470B    	JZ	CMOVE1
+ 0B44 CD640B    	CALL	CMOVE4		;n: move C groups of 4 first
+ 0B47 F1        CMOVE1:	POP	PSW		;256 more groups of 4?
+ 0B48 B7        	ORA	A
+ 0B49 CA540B    	JZ	CMOVE2
+ 0B4C 3D        	DCR	A
+ 0B4D F5        	PUSH	PSW
+ 0B4E CD640B    	CALL	CMOVE4
+ 0B51 C3470B    	JMP	CMOVE1
+ 0B54 F1        CMOVE2:	POP	PSW		;bytes left over
+ 0B55 4F        	MOV	C,A
+ 0B56 79        	MOV	A,C
+ 0B57 B7        	ORA	A
+ 0B58 C8        	RZ
+ 0B59 7E        CMOVE3:	MOV	A,M		;move one byte
+ 0B5A 12        	STAX	D
+ 0B5B 80        	ADD	B		;and add it to the sum
+ 0B5C 47        	MOV	B,A
+ 0B5D 23        	INX	H
+ 0B5E 13        	INX	D
+ 0B5F 0D        	DCR	C
+ 0B60 C2590B    	JNZ	CMOVE3
+ 0B63 C9        	RET
+ 0B64 7E        CMOVE4:	MOV	A,M		;move 4 bytes
+ 0B65 12        	STAX	D
+ 0B66 80        	ADD	B
+ 0B67 47        	MOV	B,A
+ 0B68 23        	INX	H
+ 0B69 13        	INX	D
+ 0B6A 7E        	MOV	A,M
+ 0B6B 12        	STAX	D
+ 0B6C 80        	ADD	B
+ 0B6D 47        	MOV	B,A
+ 0B6E 23        	INX	H
+ 0B6F 13        	INX	D
+ 0B70 7E        	MOV	A,M
+ 0B71 12        	STAX	D
+ 0B72 80        	ADD	B
+ 0B73 47        	MOV	B,A
+ 0B74 23        	INX	H
+ 0B75 13        	INX	D
+ 0B76 7E        	MOV	A,M
+ 0B77 12        	STAX	D
+ 0B78 80        	ADD	B
+ 0B79 47        	MOV	B,A
+ 0B7A 23        	INX	H
+ 0B7B 13        	INX	D
+ 0B7C 0D        	DCR	C
+ 0B7D C2640B    	JNZ	CMOVE4
+ 0B80 C9        	RET
+                
+                ;CMPHD: Z set if HL = DE
+ 0B81 7C        CMPHD:	MOV	A,H		;compare HL with DE
+ 0B82 BA        	CMP	D
+ 0B83 C0        	RNZ
+ 0B84 7D        	MOV	A,L
+ 0B85 BB        	CMP	E
+ 0B86 C9        	RET
+                ;------------------
+                ;End of actual code
+                ;------------------
+ 0B87           	DS	109		;not used, zeros
+ 0BF4 2052205420	DB	' R T Martin'	;signature
+ 0BFF 25        	DB	25H		;makes the sum of the PROM FFH
+                
+ 0C00           	END
