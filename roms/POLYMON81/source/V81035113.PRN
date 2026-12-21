@@ -1,0 +1,772 @@
+
+
+                ;==============================================================
+                ;PolyMorphic Systems System 88 monitor, version 8.1
+                ;PROM 035113, CPU board ROM 3 socket, 0000H-03FFH
+                ;
+                ;This source was made by disassembling the PROM. The bytes are
+                ;from v81035113.BIN in the "PROMs Ver 8.1" folder on deramp.com.
+                ;It assembles with PolyMorphic's MACRO-88 to the same bytes.
+                ;
+                ;Labels and comments come from two earlier sources where the
+                ;code is the same:
+                ;  The 4.0 monitor source, retyped by Martin Eberhard, 2013.
+                ;  PROMS82.ASM, Mike Douglas's reconstruction of the 8.2 PROMs,
+                ;  2018.
+                ;Code that is new in 8.1 has new labels and comments.
+                ;
+                ;The 8.1 monitor is the 4.0 monitor without the cassette tape
+                ;loader, which is zeros here. The screen is at 1800H, as in a
+                ;System 88. New in 8.1: the clock interrupt goes through WH8,
+                ;and VI6 goes to a routine that reads ports F4H, F8H and FCH.
+                ;
+                ;The 4.0 monitor was written by D. L. Faiman, D. W. Sallume
+                ;and R. L. Deran. Copyright 1976 by PolyMorphic Systems.
+                ;==============================================================
+                
+ 000D =         CR	EQU	0DH		;Carriage Return
+ 0018 =         CTLX	EQU	18H		;ASCII "CAN" CLEARS CUR. LINE
+ 007F =         RB	EQU	7FH		;ASCII "DEL" OR RUBOUT
+ 0400 =         VCOLD	EQU	0400H		;in PROM 035114
+ 0C00 =         TIMER	EQU	0C00H		;INCREMENTED BY 60HZ CLOCK
+ 0C0A =         RBUFF	EQU	0C0AH		;USART RECEIVE BUFFER FLAG
+ 0C0E =         POS	EQU	0C0EH		;CURSOR POSITION FOR DSPLY
+ 0C10 =         SRA1	EQU	0C10H		;VI7
+ 0C12 =         SRA2	EQU	0C12H		;VI6: SECTOR INTERRUPT
+ 0C14 =         SRA3	EQU	0C14H		;VI5
+ 0C16 =         SRA4	EQU	0C16H		;VI4: USART INT',FIRST INITED SR
+ 0C18 =         SRA5	EQU	0C18H		;VI3: KBD INT.
+ 0C1A =         WAKEUP	EQU	0C1AH		;ADDRESS JUMPED TO WHEN CLOCK
+ 0C1C =         SRA7	EQU	0C1CH		;SINGLE-STEP INTERRUPT. NORMALLY
+ 0C1E =         SCEND	EQU	0C1EH		;SCREEN END FOR DISPLAY
+ 0C20 =         WH0	EQU	0C20H		;CONSOLE IN: INITED TO CALL SYS. KBD
+ 0C24 =         WH1	EQU	0C24H		;CONSOLE OUT: INITED TO CALL DSPLY
+ 0C40 =         WH8	EQU	0C40H		;TIMER WORMHOLE: THE CLOCK INTERRUPT JUMPS HERE
+ 0C50 =         WINDOW	EQU	0C50H		;MEM. MODIFY WINDOW POINTER.
+ 0C52 =         SAVPC	EQU	0C52H		;USED BY S.S.WHEN STACK UNAVAILABLE
+ 0C54 =         RTCBUF	EQU	0C54H		;count and value for each clock port
+ 1000 =         STACK	EQU	1000H		;(85)local stack address
+                
+ 0000           	ORG	0000H
+                
+                ;***MONITOR PROGRAM***
+                ;
+                ;VECTOR INTERRUPT LOCATIONS
+ 0000 310010    RESET:	LXI	SP,STACK
+ 0003 C30102    	JMP	RST1		;RST1 INITS SYSTEM RAM, THEN THE DISK PROM
+                
+                ;THESE TWO INSTRUCTIONS CAN BE CALLED TO GET THE
+                ;ADDDRESS OF THE CALLING PROGRAM INTO H,L.  THIS
+                ;IS NECESSARY IN WRITING SELF RELOCATING CODE.
+                
+ 0006 E1        	POP	H
+ 0007 E9        	PCHL
+                
+ 0008 F5        VI6:	PUSH	PSW		;STANDARD REGISTER PUSH SEQUENCE
+ 0009 C5        	PUSH	B
+ 000A D5        	PUSH	D
+ 000B E5        	PUSH	H
+ 000C 2A100C    	LHLD	SRA1		;GET SERVICE ROUTINE ADDRESS
+ 000F E9        	PCHL			;GO EXECUTE IT. IT WILL RETRN THR
+                
+ 0010 F5        VI5:	PUSH	PSW		;SAME AS ABOVE
+ 0011 C5        	PUSH	B
+ 0012 D5        	PUSH	D
+ 0013 E5        	PUSH	H
+ 0014 2A120C    	LHLD	SRA2
+ 0017 E9        	PCHL
+                
+ 0018 F5        VI4:	PUSH	PSW
+ 0019 C5        	PUSH	B
+ 001A D5        	PUSH	D
+ 001B E5        	PUSH	H
+ 001C 2A140C    	LHLD	SRA3
+ 001F E9        	PCHL
+                
+ 0020 F5        VI3:	PUSH	PSW
+ 0021 C5        	PUSH	B
+ 0022 D5        	PUSH	D
+ 0023 E5        	PUSH	H
+ 0024 2A160C    	LHLD	SRA4
+ 0027 E9        	PCHL
+                
+ 0028 F5        VI2:	PUSH	PSW
+ 0029 C5        	PUSH	B
+ 002A D5        	PUSH	D
+ 002B E5        	PUSH	H
+ 002C 2A180C    	LHLD	SRA5
+ 002F E9        	PCHL
+                
+ 0030 F5        CLOCK:	PUSH	PSW
+ 0031 C5        	PUSH	B
+ 0032 D5        	PUSH	D
+ 0033 E5        	PUSH	H
+ 0034 C3ED02    	JMP	CLKWH		;THROUGH WH8 (CLKWH)
+ 0037 00        	DB	0
+                
+ 0038 F5        SS:	PUSH	PSW
+ 0039 C5        	PUSH	B
+ 003A D5        	PUSH	D
+ 003B E5        	PUSH	H
+ 003C 2A1C0C    	LHLD	SRA7
+ 003F E9        	PCHL
+                
+ 0040 D308      TIME:	OUT	8		;ENABLE INT FOR NEXT 60HZ CYCLE
+ 0042 21000C    	LXI	H,TIMER		;COUNTER LOCATION
+ 0045 3E04      	MVI	A,4		;4 BYTES TO INCR
+ 0047 34        TIME2:	INR	M		;INC ONE LOC.
+ 0048 C26400    	JNZ	IORET		;DONE, STANDARD RETURN
+ 004B 23        	INX	H
+ 004C 3D        	DCR	A
+ 004D C24700    	JNZ	TIME2
+ 0050 2A1A0C    	LHLD	WAKEUP		;CNTR IS ZERO, SO INITIATE  WAKEUP
+ 0053 E9        	PCHL			;GO TO THE WAKEUP TASK
+                
+                ;USART INTERRUPT: CLEAR THE USART AND EXIT THROUGH IORET
+                
+ 0054 DB01      USRTSR:	IN	1
+ 0056 E602      	ANI	2
+ 0058 CA6400    	JZ	IORET
+ 005B DB00      	IN	0
+ 005D 210A0C    	LXI	H,RBUFF
+                ;THIS CODE IS SHARED BY ANY SERVICE ROUTINE
+                ;WHICH HAS FOUND A CHARACTER.  HL SHOULD HAVE THE
+                ;BUFFER ADDRESS, FLAG FIRST-THEN ONE BYTE BUFF.
+                ;ONLY USED BY INPUT ISR'S.
+                ;
+ 0060 3600      IOPUT:	MVI	M,0		;ZERO THE FLAG: WE GOT THE CHAR
+ 0062 23        	INX	H		;MOVE UP TO DATA BUFFER
+ 0063 77        	MOV	M,A		;PUT CHAR IN DATA BUFF
+                			;FALL THRU TO IORET
+                
+ 0064 E1        IORET:	POP	H		;THIS CODE SECTION CAN BE JUMPED TO
+                			;FOR STANDARD SEQ.REG.POPS AND
+                			;AS FOR ANY INTERRUPT SERVICE RTN
+ 0065 D1        	POP	D
+ 0066 C1        	POP	B
+ 0067 F1        	POP	PSW
+ 0068 FB        	EI
+ 0069 C9        	RET
+                
+                ;****** VIDEO DISPLAY DRIVER ******
+                ;
+                ;DSPLY IS THE FAMOUS "TELETYPE SIMULATOR" WHICH
+                ;DRIVES A POLYMORPHICS VTI AND SCROLLS TEXT WHEN
+                ;THE SCRN FILLS.  IT RECOGNIZES ALL IMPORTANT CONTROL
+                ;CHARACTERS AND USES THE SCRHM,SCEND, AND POS LOCATIONS
+                ;IN SYSTEM RAM WHICH ARE INITIALIZED TO GIVE A SCREEN
+                ;AT 1800H TO 1BFFH ON POWER-UP OR RESET.  AT
+                ;THE SAME TIME, ITS OWN ADDRESS IS PUT IN WH1 FOR THE
+                ;DEFAULT SYSTEM CONSOLE DISPLAY DRIVER.
+                
+ 006A F5        DSPLY:	PUSH	PSW		;A WH PGM MUST SAVE ALL REGS
+ 006B C5        	PUSH	B
+ 006C D5        	PUSH	D
+ 006D E5        	PUSH	H
+ 006E 2A0E0C    	LHLD	POS
+ 0071 FE18      	CPI	CTLX
+ 0073 CABF00    	JZ	CLINE
+ 0076 11A400    	LXI	D,SCRL
+ 0079 D5        	PUSH	D		;HANDLING SUBROUTINES EXCEPT
+                			;CLINE RETUEN TO SCRL TO CHECK
+                			;SCRN OVERFLOW AND SCROLL
+                			;IF NECESSARY.
+ 007A 367F      	MVI	M,07FH		;BLANK THE CURSOR SO WE
+                			;WON'T HAVE TO LATER.
+                			;USE A GRAPHICS BLANK
+                			;INSTEAD OF A SPACE.
+                			;BACKSPACE AND DELETE CHAR.
+ 007C FE7F      	CPI	RB
+ 007E CAD500    	JZ	RBR
+ 0081 FE20      	CPI	20H		;IF CHAR IS ABOVE 20H, PRINT IT
+ 0083 D29F00    	JNC	NORM		;ELSE IT'S NOT A NORMAL CHAR,
+                			;SO TEST IT FOR VALID CTL CODE
+                			;A LINE, LEFT-ZEROES CURSOR.
+ 0086 D60D      	SUI	CR
+ 0088 CAD700    	JZ	CRR
+ 008B 3C        	INR	A
+ 008C CAE000    	JZ	FFR
+ 008F 3C        	INR	A
+ 0090 CAEA00    	JZ	VTR
+                			;NEXT EVEN/8 POSITION.
+ 0093 3C        	INR	A
+ 0094 3C        	INR	A
+ 0095 C0        	RNZ			;IF NOT A TAB, RETURN
+ 0096 7D        	MOV	A,L		;BACK UP CURSOR TO EVEN/8
+ 0097 E6F8      	ANI	0F8H
+ 0099 6F        	MOV	L,A
+ 009A 010800    	LXI	B,8		;MOVE UP 8 POSITIONS
+ 009D 09        	DAD	B
+ 009E C9        	RET
+ 009F F680      NORM:	ORI	80H		;WE HAVE A PRINTING CHAR, SO MAKE
+                			;IT INTO CHAR AREA OF VTI SPACE.
+ 00A1 77        	MOV	M,A		;PUT IT IN REFRESH MEM.
+ 00A2 23        	INX	H		;MOVE UP A POSITION.
+ 00A3 C9        	RET			;GOTO SCRL.
+                
+                ;SCRL SCROLLS TEXT UP THE SCREEN IF NECESSARY,
+                ;THEN FALLS INTO CURP, WHICH RESTORES THE CURSOR
+                ;AND RETURNS TO USER THRU IORET.
+                
+ 00A4 3A1E0C    SCRL:	LDA	SCEND
+ 00A7 BC        	CMP	H
+ 00A8 C2CB00    	JNZ	CURP
+ 00AB 2A1E0C    	LHLD	SCEND
+ 00AE 7C        	MOV	A,H
+ 00AF 95        	SUB	L
+ 00B0 C3B400    	JMP	SCRL1		;NEW IN 8.1: JUMP OVER A BYTE
+ 00B3 C9        	DB	0C9H		;NOT USED
+ 00B4 54        SCRL1:	MOV	D,H
+ 00B5 2E40      	MVI	L,40H
+ 00B7 1E00      	MVI	E,0
+ 00B9 4D        	MOV	C,L
+ 00BA 47        	MOV	B,A
+ 00BB CD0001    	CALL	MOVE
+ 00BE 2B        	DCX	H
+                
+                ;CLINE CLEARS THE CURRENT LINE
+                
+ 00BF 3E3F      CLINE:	MVI	A,3FH
+ 00C1 57        	MOV	D,A
+ 00C2 B5        	ORA	L
+ 00C3 6F        	MOV	L,A
+ 00C4 367F      WIPE:	MVI	M,7FH
+ 00C6 2B        	DCX	H
+ 00C7 15        	DCR	D
+ 00C8 C2C400    	JNZ	WIPE
+ 00CB 36FF      CURP:	MVI	M,0FFH
+ 00CD 220E0C    	SHLD	POS
+ 00D0 E1        	POP	H
+ 00D1 D1        	POP	D
+ 00D2 C1        	POP	B
+ 00D3 F1        	POP	PSW
+ 00D4 C9        	RET
+ 00D5 2B        RBR:	DCX	H		;RUBOUT ROUTINE
+ 00D6 C9        	RET
+ 00D7 014000    CRR:	LXI	B,64		;CARRIAGE RETURN RTN.
+ 00DA 7D        	MOV	A,L
+ 00DB E6C0      	ANI	0C0H
+ 00DD 6F        	MOV	L,A
+ 00DE 09        	DAD	B
+ 00DF C9        	RET
+ 00E0 CDEA00    FFR:	CALL	VTR		;FORM FEED ROUTINE
+ 00E3 367F      FF1:	MVI	M,7FH
+ 00E5 23        	INX	H
+ 00E6 BC        	CMP	H
+ 00E7 C2E300    	JNZ	FF1
+ 00EA 2A1E0C    VTR:	LHLD	SCEND		;VERTICAL TAB RTN.
+ 00ED 7D        	MOV	A,L
+ 00EE 2E00      	MVI	L,0
+ 00F0 C9        	RET
+ 00F1           	DS	15		;not used, zeros
+                
+                ;MOV MOVES -BC BYTES FROM THE AREA STARTING AT
+                ;(HL) TO THE AREA STARTING AT (DE)
+                
+ 0100 7E        MOVE:	MOV	A,M
+ 0101 12        	STAX	D
+ 0102 13        	INX	D
+ 0103 23        	INX	H
+ 0104 0C        	INR	C
+ 0105 C20001    	JNZ	MOVE
+ 0108 04        	INR	B
+ 0109 C20001    	JNZ	MOVE
+ 010C C9        	RET
+ 010D           	DS	10		;not used, zeros
+                
+                ;JMPRTC IS AT THE ADDRESS OF THE 4.0 FRONT PANEL ENTRY (SAVE).
+                ;IN 8.1 IT JUMPS TO THE CLOCK BOARD ROUTINE. SAVE IS NOW AT 11AH.
+ 0117 C3C902    JMPRTC:	JMP	RTCISR		;THIS POINT IN THE PROM (117H) IS USED
+                
+                ;****** FRONT PANEL MODE ******
+                ;
+                ;SAVE IS THE ENTRY POINT INTO FRONT PANEL
+                ;MODE IF REGISTERS HAVE BEEN ALREADY PUSHED IN
+                ;STANDARD SEQUENCE.  IT PUSHES PC AND SP
+                ;ON TOP OF REGISTERS FOR DISP TO USE.
+                
+ 011A 210A00    SAVE:	LXI	H,10
+ 011D 39        	DAD	SP
+ 011E E5        	PUSH	H
+ 011F 2B        	DCX	H
+ 0120 56        	MOV	D,M
+ 0121 2B        	DCX	H
+ 0122 5E        	MOV	E,M
+                
+                ;FPWARM IS THE ENTRY POINT TO FRONT PANEL MODE
+                ;IF PC AND SP HAVE ALREADY BEEN PUSHED DOWN
+                ;ON TOP OF REGISTERS IN STANDARD SEQUENCE
+                
+ 0123 D5        FPWARM:	PUSH	D		;SAVE DE
+ 0124 CD9203    	CALL	CLEAR
+ 0127 FB        	EI
+ 0128 CDEA00    	CALL	VTR		;SET HL TO BEGINNING OF SCREEN
+ 012B 015101    	LXI	B,337		;OFFSET FROM SCRHM FOR UPARROW
+ 012E 09        	DAD	B
+ 012F 369C      	MVI	M,9CH		;VTI CODE FOR UPARROW
+ 0131 017501    	LXI	B,175H		;OFFSET FROM UPARROW FOR
+                			;RIGHT ARROW
+ 0134 09        	DAD	B
+ 0135 369A      	MVI	M,9AH		;VTI CODE FOR RIGHT ARROW
+                
+                ;DISP IS THE ENTRY POINT TO FRONT PANEL MODE IF
+                ;THE SCREEN ALREADY SHOWS A FRONT PANEL DISPLAY.
+                ;IT DOES NOT CLEAR THE SCREEN, SO WILL NOT
+                ;BLINK WHEN SCREEN IS UPDATED.
+                
+ 0137 3E18      DISP:	MVI	A,CTLX		;ERASE LAST COMMAND ON SCRN
+ 0139 CD6A00    	CALL	DSPLY
+ 013C 3E0B      	MVI	A,0BH
+ 013E CD6A00    	CALL	DSPLY
+ 0141 3E06      	MVI	A,6
+ 0143 210000    	LXI	H,0
+ 0146 39        	DAD	SP
+ 0147 017001    	LXI	B,0170H		;BC->STRING OF FRONT PANEL COMMANDS
+ 014A F5        	PUSH	PSW
+ 014B 37        DISP1:	STC
+ 014C CD7F01    	CALL	FLDSY
+ 014F CD7F01    	CALL	FLDSY
+ 0152 CD9703    	CALL	BLK
+ 0155 5E        	MOV	E,M
+ 0156 23        	INX	H
+ 0157 56        	MOV	D,M
+ 0158 23        	INX	H
+ 0159 CDD103    	CALL	DEOUT
+ 015C F1        	POP	PSW
+ 015D 3D        	DCR	A
+ 015E CA8A01    	JZ	FLAGS
+ 0161 F5        	PUSH	PSW
+ 0162 C5        	PUSH	B
+ 0163 EB        	XCHG
+ 0164 01FDFF    	LXI	B,-3
+ 0167 09        	DAD	B
+ 0168 EB        	XCHG
+ 0169 CD7F03    	CALL	HEXO8
+ 016C C1        	POP	B
+ 016D C34B01    	JMP	DISP1
+ 0170 5043535048	DB	'PCSPHLDEBCAFCMZ'
+                
+                ;FIELD DISPLAY PUTS OUT CHAR IN ADDR IN B IF CY SET.
+                ;IF CY ZERO, PUT BLANK TO VDO DISPLAY.
+                ;IN EITHER CASE, B IS INCREMENTED.
+                
+ 017F F5        FLDSY:	PUSH	PSW
+ 0180 D49703    	CNC	BLK
+ 0183 0A        	LDAX	B
+ 0184 DC6A00    	CC	DSPLY
+ 0187 F1        	POP	PSW
+ 0188 03        	INX	B
+ 0189 C9        	RET
+ 018A CD9C03    FLAGS:	CALL	TABBER
+ 018D 7B        	MOV	A,E
+ 018E 0F        	RRC
+ 018F CD7F01    	CALL	FLDSY
+ 0192 07        	RLC
+ 0193 07        	RLC
+ 0194 CD7F01    	CALL	FLDSY
+ 0197 07        	RLC
+ 0198 CD7F01    	CALL	FLDSY
+                
+                ;MMOD PLACES THE MEMORY MODIFY DISPLAY
+                ;ON THE SCREEN WINDOW POINT TO THE BYTE
+                ;TO BE MODIFIED
+                
+ 019B CD8D03    MMOD:	CALL	CROUT
+ 019E CD8D03    	CALL	CROUT
+ 01A1 2A500C    	LHLD	WINDOW
+ 01A4 01E0FF    	LXI	B,-32
+ 01A7 09        	DAD	B
+ 01A8 0E08      	MVI	C,8
+ 01AA EB        	XCHG
+ 01AB CDD103    MMOD1:	CALL	DEOUT
+ 01AE CD9C03    	CALL	TABBER
+ 01B1 3E7F      	MVI	A,7FH
+ 01B3 CD6A00    	CALL	DSPLY
+ 01B6 CD7F03    	CALL	HEXO8
+ 01B9 0D        	DCR	C
+ 01BA C2AB01    	JNZ	MMOD1
+                
+                ;COMD CALLS HEXC TO GET HEX NUMBERS TO BE ENTERED INTO
+                ;THEN EVALUATES THE NON-HEX TERMINATING CHARACTER TO SEE
+                ;IF IS A COMMAND
+                
+ 01BD CDAA03    COMD:	CALL	HEXC
+ 01C0 79        	MOV	A,C
+ 01C1 B7        	ORA	A
+ 01C2 C44402    	CNZ	STORE
+ 01C5 78        	MOV	A,B
+ 01C6 213701    	LXI	H,DISP
+ 01C9 E5        	PUSH	H
+ 01CA 21EB01    	LXI	H,MTBL
+ 01CD CDDE01    	CALL	LOOKUP
+ 01D0 1600      	MVI	D,0
+ 01D2 D22F02    	JNC	ADDIT
+ 01D5 CDDE01    	CALL	LOOKUP
+ 01D8 D8        	RC
+ 01D9 210102    	LXI	H,RST1
+ 01DC 19        	DAD	D
+ 01DD E9        	PCHL
+                
+                ;LOOKUP COMPARES THE ACCUMULATOR
+                ;AGAINST THE ENTRY IN TABLE
+                ;POINTED TO BY HL AND RETURNS WITH
+                ;THE BYTE FOLLOWING IT IN E.
+                ;CARRY FLAG SET IF NO MATCH
+                ;TABLE MUST END IN 0FFH, EACH ENTRY IS 2 BYTES
+                
+ 01DE BE        LOOKUP:	CMP	M
+ 01DF 23        	INX	H
+ 01E0 5E        	MOV	E,M
+ 01E1 C8        	RZ
+ 01E2 23        	INX	H
+ 01E3 5E        	MOV	E,M
+ 01E4 1C        	INR	E
+ 01E5 C2DE01    	JNZ	LOOKUP
+ 01E8 23        	INX	H
+ 01E9 37        	STC
+ 01EA C9        	RET
+ 01EB 20        MTBL:	DB	' '		;SPACE MOVES POINTER FORWARD
+ 01EC 11        	DB	17
+ 01ED 08        	DB	8		;BACKSPACE MOVES BACKWARDS ONE
+ 01EE 0F        	DB	15
+ 01EF 0D        	DB	13		;RETURN MOVES FWD 8 BYTES
+ 01F0 18        	DB	24
+ 01F1 0A        	DB	10		;LINE FEED MOVES BACK 8 BYTES
+ 01F2 08        	DB	8
+ 01F3 FF        	DB	0FFH		;END OF 1ST HALF TABLE
+ 01F4 47        	DB	'G'		;GO
+ 01F5 5C        	DB	G-RST1
+ 01F6 53        	DB	'S'		;SET REGISTER
+ 01F7 6C        	DB	SETR-RST1
+ 01F8 58        	DB	'X'		;EXECUTE (SINGLE STEP)
+ 01F9 49        	DB	X-RST1
+ 01FA 49        	DB	'I'		;INDIRECT
+ 01FB 39        	DB	IND-RST1
+ 01FC 4C        	DB	'L'		;LOAD WINDOW
+ 01FD 27        	DB	LOD-RST1
+ 01FE 4A        	DB	'J'		;STORE A DOUBLE BYTE
+ 01FF 1C        	DB	DOUBLE-RST1
+ 0200 FF        	DB	0FFH		;END OF TABLE
+ 0201 11160C    RST1:	LXI	D,SRA4		;COPY INITER OVER SYSTEM RAM
+ 0204 21EA03    	LXI	H,INITER	;FROM SRA4 ON
+ 0207 01EEFF    	LXI	B,-(INITND-INITER)
+ 020A CD0001    	CALL	MOVE		;INIT WORMHOLES
+                
+                ;DETERMINE WHETHER SYSTEM DRIVE (SYSRES) IS SD DRIVE #1 OR
+                ;DD DRIVE #4 AND PLACE IN SYSRES.
+                
+ 020D 3E60      SETSYS:	MVI	A,60H		;ENABLE TWIN USER 2
+ 020F D304      	OUT	04H		;VIA BRG LATCH
+ 0211 CD9203    	CALL	CLEAR		;CLEAR SCREEN USER 2
+                
+ 0214 AF        	XRA	A		;ENABLE TWIN USER 1
+ 0215 D304      	OUT	04H		;VIA BRG LATCH
+ 0217 CD9203    	CALL	CLEAR		;CLEAR SCREEN USER 1
+ 021A C3BA02    	JMP	RST2		;CONTINUE BELOW (8.1: NO TAPE LOADER)
+                
+                ;DOUBLE GETS A HEX NUMBER FROM THE CONSOLE
+                ;AND LOADS IT INTO THE NEXT 2 BYTES IN MEMORY
+                ;(OR A REGISTER) LOW ORDER BYTE FIRST
+                ;J<HEX #>(CR)
+                
+ 021D CDAA03    DOUBLE:	CALL	HEXC
+ 0220 EB        	XCHG
+ 0221 2A500C    	LHLD	WINDOW
+ 0224 73        	MOV	M,E
+ 0225 23        	INX	H
+ 0226 72        	MOV	M,D
+ 0227 C9        	RET
+                
+                ;LOD LOADS WINDOW WITH THE NUMBER
+                ;FOLLOWING THE L COMMAND
+                ;L<HEX NUMBER>(CR)
+                
+ 0228 CDAA03    LOD:	CALL	HEXC
+ 022B 22500C    SVW:	SHLD	WINDOW
+ 022E C9        	RET
+                
+                ;ADDIR MOVES THE MEMORY POINTER (WINDOW)
+                ;FORWARD OR BACKWARDS BY
+                ;THE VALUE IN E (D=0)
+                ;E IS OFFSET BY 16
+                
+ 022F 2A500C    ADDIT:	LHLD	WINDOW
+ 0232 01F0FF    	LXI	B,-16
+ 0235 09        	DAD	B
+ 0236 19        	DAD	D
+ 0237 C32B02    	JMP	SVW
+                
+                ;IND LOADS THE NEXT 2 BYTES IN MEMORY
+                ;INTO WINDOW
+                
+ 023A 2A500C    IND:	LHLD	WINDOW
+ 023D 5E        	MOV	E,M
+ 023E 23        	INX	H
+ 023F 56        	MOV	D,M
+ 0240 EB        	XCHG
+ 0241 C32B02    	JMP	SVW
+                
+                ;STORE STORES THE BYTE IN L (ENTERED
+                ;FROM CONSOLE) INTO MEMORY
+                
+ 0244 7D        STORE:	MOV	A,L
+ 0245 2A500C    	LHLD	WINDOW
+ 0248 77        	MOV	M,A
+ 0249 C9        	RET
+                
+                ;X EXECUTES ONE INSTRUCTION POINTED TO
+                ;BY SAVPC AND RETURNS TO RST7
+                
+ 024A E1        X:	POP	H		;2 DUMMY POPS
+ 024B E1        	POP	H		;GET PC
+ 024C 22520C    	SHLD	SAVPC		;SAVE IT
+ 024F E1        	POP	H
+ 0250 E1        	POP	H		;GET REGISTERS
+ 0251 D1        	POP	D
+ 0252 C1        	POP	B
+ 0253 F1        	POP	PSW
+ 0254 E3        	XTHL			;RESTORE PC
+ 0255 2A520C    	LHLD	SAVPC
+ 0258 E3        	XTHL
+ 0259 FB        	EI
+ 025A D30C      	OUT	12		;ENABLE SINGLE STEP LOGIC
+ 025C C9        	RET			;GO TO USER PGM.
+                
+                ;G ACTS THE SAME AS X BUT DOES NOT
+                ;ENABLE SINGLE STEP LOGIC, AND
+                ;THEREFORE DOES NOT RETURN
+                ;TYPING CTL-Z WILL RETURN FROM THE
+                ;PROGRAM BEING EXECUTED AND SAVE
+                ;ALL REGISTERS
+                ;IF A RST7 IS ENCOUNTERED THIS WILL
+                ;ALSO HAPPEN
+                
+ 025D E1        G:	POP	H
+ 025E E1        	POP	H
+ 025F 22520C    	SHLD	SAVPC
+ 0262 E1        	POP	H
+ 0263 E1        	POP	H
+ 0264 D1        	POP	D
+ 0265 C1        	POP	B
+ 0266 F1        	POP	PSW
+ 0267 E3        	XTHL
+ 0268 2A520C    	LHLD	SAVPC
+ 026B E3        	XTHL
+ 026C C9        	RET
+                
+                ;SETR POINTS TO ONE OF THE 8080 REGISTERS
+                ;AS SAVED IN MEMORY
+                ;MAY BE USED WITH JUMBO COMMAND TO
+                ;SET A REGISTER PAIR, OR WITH OTHER
+                ;COMMANDS TO SET INDIVIDUAL REGISTERS
+                ;S<P/H/D/B/A>
+                
+ 026D CDA103    SETR:	CALL	LCFLD		;GET REGISTER DESIGNATION
+ 0270 218002    	LXI	H,RTAB		;AND LOOK UP POSITION
+ 0273 CDDE01    	CALL	LOOKUP
+ 0276 D8        	RC			;RETURN IF NOT VALID REGISTER
+ 0277 210200    	LXI	H,2
+ 027A 54        	MOV	D,H		;SET D-0
+ 027B 39        	DAD	SP		;ADD 2 TO STACK POINTER (FOR CALL)
+ 027C 19        	DAD	D
+ 027D C32B02    	JMP	SVW		;PUT WINDOW
+                ;
+                ;RTAB IS A TABLE OF THE 8080 REGISTERS
+                ;AND THEIR RELATIVE POSITION AS
+                ;STORED ON THE STACK
+                ;
+ 0280 50        RTAB:	DB	'P'
+ 0281 00        	DB	0
+ 0282 48        	DB	'H'
+ 0283 04        	DB	4
+ 0284 44        	DB	'D'
+ 0285 06        	DB	6
+ 0286 42        	DB	'B'
+ 0287 08        	DB	8
+ 0288 41        	DB	'A'
+ 0289 0A        	DB	10
+ 028A FF        	DB	0FFH
+ 028B           	DS	34		;not used, zeros
+                
+                ;SETUP PUTS IMMEDIATE BYTES INTO BAUD RATE GEN.,
+                ;AND THEN USART CTL PORT.  THE TERM CHAR IS 00H,
+                ;WHICH IS ALSO XMTED TO USART, LEAVING IT IDLING.
+                ;WHEN DONE, JUMPS TO LOC. AFTER
+                ;IMMED BYTES.
+                
+ 02AD E1        SETUP:	POP	H		;GET ADDR FOLLOWING CALL TO SETUP
+ 02AE 7E        	MOV	A,M		;GET DATA FOR BRG
+ 02AF D304      	OUT	4		;PUT IN BRG
+ 02B1 23        SET1:	INX	H		;NEXT BYTE
+ 02B2 7E        	MOV	A,M
+ 02B3 D301      	OUT	1		;USART PORT
+ 02B5 B7        	ORA	A		;WAS THAT 00H?
+ 02B6 C2B102    	JNZ	SET1		;NO,NEXT BYTE
+ 02B9 E9        	PCHL			;JUMP TO THE 00H, EXEC IT AS A NOP
+                
+                ;NEW IN 8.1: THE REST OF THE START UP, IN PLACE OF THE TAPE LOADER
+ 02BA 214000    RST2:	LXI	H,TIME		;THE CLOCK INTERRUPT
+ 02BD 22400C    	SHLD	WH8		;GOES THROUGH WH8 TO TIME
+ 02C0 21C902    	LXI	H,RTCISR	;VI6 (RST 1) GOES TO
+ 02C3 22100C    	SHLD	SRA1		;THE CLOCK BOARD ROUTINE
+ 02C6 C30004    	JMP	VCOLD		;COLD START OF THE DISK PROM
+                
+                ;NEW IN 8.1: INTERRUPT SERVICE FOR VI6 (RST 1)
+                ;READS THREE INPUT PORTS, F4H, F8H AND FCH. A PORT WITH BIT 0 = 0
+                ;HAS A NEW VALUE. RTCBUF GETS A COUNT AND THE VALUE FOR EACH PORT.
+                ;MIKE DOUGLAS'S 8.2 SOURCE CALLS THIS A REAL TIME CLOCK, WITH
+                ;SECONDS, MINUTES AND HOURS. THE BOARD IS NOT KNOWN.
+                ;REGISTERS ARE SAVED BEFORE ENTRY.
+ 02C9 21540C    RTCISR:	LXI	H,RTCBUF	;HL->CLOCK BUFFER
+ 02CC DBF4      	IN	0F4H		;FIRST CLOCK PORT
+ 02CE 47        	MOV	B,A		;SAVE THE VALUE IN B
+ 02CF 0F        	RRC			;BIT 0 TO CARRY
+ 02D0 D4E802    	CNC	RTCNEW		;BIT 0 = 0: COUNT AND KEEP IT
+ 02D3 23        	INX	H		;NEXT ENTRY IN RTCBUF
+ 02D4 23        	INX	H
+ 02D5 DBF8      	IN	0F8H		;SECOND CLOCK PORT
+ 02D7 47        	MOV	B,A
+ 02D8 0F        	RRC
+ 02D9 D4E802    	CNC	RTCNEW
+ 02DC 23        	INX	H
+ 02DD 23        	INX	H
+ 02DE DBFC      	IN	0FCH		;THIRD CLOCK PORT
+ 02E0 47        	MOV	B,A
+ 02E1 0F        	RRC
+ 02E2 D4E802    	CNC	RTCNEW
+ 02E5 C36400    	JMP	IORET		;EXIT INTERRUPT
+ 02E8 34        RTCNEW:	INR	M		;COUNT ONE MORE NEW VALUE
+ 02E9 23        	INX	H
+ 02EA 70        	MOV	M,B		;KEEP THE VALUE
+ 02EB 2B        	DCX	H
+ 02EC C9        	RET
+                
+                ;NEW IN 8.1: THE CLOCK INTERRUPT (RST 7) JUMPS HERE
+ 02ED 2A400C    CLKWH:	LHLD	WH8		;HL=WORMHOLE 8 VECTOR
+ 02F0 E9        	PCHL			;GO TO IT (NORMALLY TIME)
+                
+                ;THE 4.0 TAPE LOADER WAS HERE. IN 8.1 THESE BYTES ARE ZEROS.
+ 02F1           	DS	142		;not used, zeros
+                
+                ;***** UTILITY SUBROUTINES *****
+                ;
+                ;THESE SUBROUTINES MAY BE USED EXTERNALLY, SO WE WANT
+                ;THEM IN KNOWN LOCATIONS.
+                ;
+                ;HEXO8 OUTPUTS 8 BYTES FROM THE ADDRESS POINTED
+                ;TO BY D,E LEAVING D,E POMITING TO THE NEXT
+                ;LOCATION IN MEMORY.  IT PUTS THE BYTES OUT
+                ;IN HEX WITH A SPACE BETWEEN THEM AND A
+                ;CARRIAGE RETURN AT THE END OF THE LINE.
+                ;
+                ;D2 IS THE ACTUAL LOOP WHICH HEXO8 USES
+                ;IT PUTS OUT THE NUMBER OF BYTES IN B
+                ;INCRAMENTS D AND THEN PUTS OUT A
+                ;CARRIAGE RETURN.
+                
+ 037F 0608      HEXO8:	MVI	B,8
+ 0381 CD9703    D2:	CALL	BLK
+ 0384 1A        	LDAX	D
+ 0385 CDD603    	CALL	BYTE
+ 0388 13        	INX	D
+ 0389 05        	DCR	B
+ 038A C28103    	JNZ	D2
+                
+                ;CROUT, CLEAR, BLK, AND TABBER
+                ;OUTPUT A CARIAGE RETURN, FORM FEED, BLANK,
+                ;OR HORIZONTAL TAB TO THE CRT DRIVER, RESPECTIVELY
+                
+ 038D 3E0D      CROUT:	MVI	A,CR		;PUT CAR RETRN ON CONSLE DSPLY
+ 038F C36A00    	JMP	DSPLY
+ 0392 3E0C      CLEAR:	MVI	A,12		;CTL-L (FORM FEED)
+ 0394 C36A00    	JMP	DSPLY
+ 0397 3E20      BLK:	MVI	A,' '		;SPACE
+ 0399 C36A00    	JMP	DSPLY
+ 039C 3E09      TABBER:	MVI	A,9		;CTL-I TAB
+ 039E C36A00    	JMP	DSPLY
+                
+                ;LCFLD (LOWER CASE FOLD). GETS A CHAR FROM WH0.
+                ;IF AN LC CHAR WAS FOLDED, CY=0,ELSE CY=1.
+                ;WATCH RUBOUTS- THEY'RE FOLDED TO 5FH FROM NORMAL 7FH.
+                
+ 03A1 CD200C    LCFLD:	CALL	WH0		;GET CHAR
+ 03A4 FE60      	CPI	060H		;IF UPPER CASE,FORGET IT
+ 03A6 D8        	RC			;UC LETTERS ARE LESS THAN 60H
+ 03A7 D620      	SUI	020H		;FOLD THIS LOWER CASE LETTER ON
+ 03A9 C9        	RET
+                
+                ;HEXC INPUTS VARIABLE LENGTH HEX FROM WH0, ECHOING IN
+                ;TERM CHAR IS ANY NON-HEX CHAR, AND IT IS RETURNED IN B.
+                ;DIGIT COUNT RETURNED IN C.
+                
+ 03AA 210000    HEXC:	LXI	H,0		;ZERO CONVERSION BUFFER
+ 03AD 4D        	MOV	C,L
+ 03AE CDA103    NXNYB:	CALL	LCFLD		;GET CASE-FOLDED CHAR FROM WH0
+ 03B1 47        	MOV	B,A		;SAVE THIS CHAR SO IT CAN BE USED IF
+                			;IT WAS THE TERM CHAR.
+ 03B2 FE30      	CPI	'0'		;RETURN IF LESS THAN ASCII 0
+ 03B4 D8        	RC
+ 03B5 CD240C    	CALL	WH1		;ECHO EACH CHAR. VALID OR NOT
+ 03B8 D630      	SUI	'0'		;CHANGE ASCII INTO BINARY 0-15
+ 03BA FE0A      	CPI	10
+ 03BC DAC703    	JC	NXNB1
+ 03BF D607      	SUI	7
+ 03C1 FE0A      	CPI	10
+ 03C3 D8        	RC			;RETURN IF NOT HEX
+ 03C4 FE10      	CPI	16
+ 03C6 D0        	RNC			;RETURN IF NOT HEX
+ 03C7 0C        NXNB1:	INR	C		;COUNT # OF HEX CHARACTERS
+ 03C8 29        	DAD	H		;SHIFT HL
+ 03C9 29        	DAD	H		;OVER
+ 03CA 29        	DAD	H		;FOR NEXT
+ 03CB 29        	DAD	H		;DIGIT
+ 03CC B5        	ORA	L		;OR IN NEW DIGIT
+ 03CD 6F        	MOV	L,A
+ 03CE C3AE03    	JMP	NXNYB
+                
+                ;DEOUT OUTPUTS DE TO THE SCREEN
+                ;AS 4 HEX DIGITS
+                
+ 03D1 7A        DEOUT:	MOV	A,D
+ 03D2 CDD603    	CALL	BYTE
+ 03D5 7B        	MOV	A,E
+                
+                ;BYTE OUTPUTS THE ACCUMULATOR
+                ;AS 2 HEX DIGITS TO THE SCREEN
+                
+ 03D6 F5        BYTE:	PUSH	PSW
+ 03D7 0F        	RRC
+ 03D8 0F        	RRC
+ 03D9 0F        	RRC
+ 03DA 0F        	RRC
+ 03DB CDDF03    	CALL	HEXO
+ 03DE F1        	POP	PSW
+                
+                ;HEXO OUTPUTS 1 HEX DIGIT TO
+                ;THE SCREEN - THE UPPER HALF
+                ;OF A IS MASKED WITH ZEROS
+                
+ 03DF E60F      HEXO:	ANI	15
+ 03E1 C690      	ADI	90H
+ 03E3 27        	DAA
+ 03E4 CE40      	ACI	40H
+ 03E6 27        	DAA
+ 03E7 C36A00    	JMP	DSPLY		;OUTPUT HEX DIGIT AND USE RETURN
+                ;
+                ;THE FOLLOWING BLOCK IS COPIED OVER
+                ;SYSTEM RAM STARTING AT SRA4.
+                ;
+ 03EA 5400      INITER:	DW	USRTSR		;SRA4, VI3: USART INTERRUPT
+ 03EC 6400      	DW	IORET		;SRA5, VI2: THE DISK PROM SETS IT
+ 03EE 6400      	DW	IORET		;WAKEUP: NOTHING FOR NOW
+ 03F0 1A01      	DW	SAVE		;SRA7, VI0: SINGLE STEP INT GOES BACK
+ 03F2 1C        	DB	1CH		;VIDEO SCRN ENDS AT 1C00H-1
+ 03F3 18        	DB	18H		;VIDEO SCRN HOME AT 1800H
+ 03F4 CD0000    	CALL	0		;WORMHOLE 0: THE DISK PROM SETS IT
+ 03F7 C9        	RET			;STANDARD PART OF ANY WORMHOLE
+ 03F8 CD6A00    	CALL	DSPLY		;WORMHOLE 1: INIT TO VIDEO DSPLY
+ 03FB C9        	RET
+ 03FC 000000    INITND:	DB	0,0,0		;NOT USED
+ 03FF 82        	DB	82H		;MAKES THE SUM OF THE PROM FFH
+                
+ 0400           	END

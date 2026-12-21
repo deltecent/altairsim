@@ -123,6 +123,10 @@ void test_roms() {
         // cut at 0800.
         {"polydisk75-2", 0x0400, 0x07FF, 1024, 0x7011F3A3u, true},
         {"polydisk75-1", 0x0800, 0x0BFF, 1024, 0x9F7570E2u, true},
+        // The PolyMorphic ROMs 8.1, for all three sockets. Made here from deramp's BIN images.
+        {"polymon81", 0x0000, 0x03FF, 1024, 0xF32B2C00u, true},
+        {"polydisk81-2", 0x0400, 0x07FF, 1024, 0x60C4C0FAu, true},
+        {"polydisk81-1", 0x0800, 0x0BFF, 1024, 0x797EF415u, true},
         // Vector Graphic Monitor 4.3, a binary image with no listing. A .BIN has no address of
         // its own, so the range starts at 0000; the machine file mounts it at E000.
         {"vgmon43", 0x0000, 0x0FFF, 4096, 0x29A0FCEEu, true},

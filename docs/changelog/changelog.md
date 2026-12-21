@@ -82,6 +82,10 @@ starts as it does at power-on.
   shows `IN` or `OUT`. The MCP tool `bus_contention` reported no ports, and it now reports both
   directions.
 
+**New built-in ROMs: the PolyMorphic System 88 ROMs version 8.1**, `polymon81`, `polydisk81-2` and
+`polydisk81-1`, with source that PolyMorphic's MACRO-88 assembler builds to the same bytes. They are
+for the double-density disk controllers, which altairsim does not emulate yet, so they do not boot.
+
 ## 1.4.1
 
 **1.4.1 gives the `default` machine 64K of RAM, mounts a floppy image whose name ends in `.img`,
