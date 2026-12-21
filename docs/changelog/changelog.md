@@ -32,6 +32,17 @@ real board for pascal100, a simulator based on altairsim, and wrote these change
 AREA stop. A version 11 file restores all of the machine except the CADzilla board, which
 starts at power-on.
 
+**Under `--mcp`, altairsim's windows answer the close box.** Before, the MCP server never
+serviced altairsim's windows. On macOS a video window showed a busy cursor, and its close box
+did nothing. Now the server services the windows while it waits and while it steps. The close
+box closes its own window, and the guest continues. The window opens again at the next `run`,
+`start` or `step`. trgeuy wrote this for pascal100.
+
+**New monitor command: `DISPLAY CLOSE`.** It closes all of altairsim's windows until the next
+`RUN`, and it does not change the guest. A window that you close at the monitor prompt also
+stays closed until the next `RUN`. `RUN` then shows the window again at once, with its last
+picture.
+
 **The Quick Start tells you where to get the package and how to unpack it.** `QUICK-START.pdf`
 and the *Running it* chapter of the *User Manual* now give the download address,
 https://altairsim.com, and the file for each computer. They also give the commands that unpack

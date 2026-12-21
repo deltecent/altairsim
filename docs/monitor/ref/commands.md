@@ -987,6 +987,22 @@ DISC sio0:b
 ```
 
 
+### DISPLAY — `DISP[LAY]`
+
+```
+DISPLAY CLOSE
+```
+Close every video window now. The guest does not stop or change. The windows
+stay shut until the guest runs again (RUN, or run, start or step under --mcp),
+even if a board draws. While the guest is stopped, and always under --mcp, a
+window's close box does the same for that one window. Picture settings are
+SET DISPLAY, not this.
+
+```
+DISPLAY CLOSE
+```
+
+
 ### DO — `DO`
 
 ```

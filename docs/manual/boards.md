@@ -3076,6 +3076,13 @@ gets the keyboard, and how the picture looks.
 what `STOP` does. The guest stops at an instruction boundary, and you get the monitor prompt,
 with the machine where it was. `RUN` continues in the same window. `QUIT` leaves the program.
 
+A window that you close at the monitor prompt stays closed until the next `RUN`. The monitor
+command `DISPLAY CLOSE` closes all of altairsim's windows in the same way. It does not change
+the guest.
+
+Under `--mcp`, the close box closes only its window, and the guest does not stop. The window
+stays closed until the next `run`, `start` or `step`.
+
 ### The window size: the `width` property
 
 Every video board, such as the VDM-1, the Dazzler or the PolyMorphic VTI, has a **`width`**

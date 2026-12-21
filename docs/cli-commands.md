@@ -71,6 +71,7 @@ derived from. It is here for the notes; the list itself is `HELP`'s, which print
 | `U` | UNMOUNT | not DISMOUNT — see above |
 | `FA` | FAULT | `F` stays FILL, which is higher in the table |
 | `DISC` | DISCONNECT | |
+| `DISP` | DISPLAY | `DISPLAY CLOSE` closes every window until the next run. `SET DISPLAY` sets the windows |
 | `CONS` | CONSOLE | **configures** the console. It does not start the machine — RUN does |
 | `CONN` | CONNECT | any endpoint — `HELP CONNECT` lists them |
 | `RES` | RESET | it sits with POWER, and it pays three letters — see above |

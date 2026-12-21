@@ -241,7 +241,7 @@ const char* commandGroup(const std::string& n) {
     if (n == "BOARDS" || n == "REGION" || n == "SET" || n == "SHOW" || n == "CONFIG" ||
         n == "CONSOLE" || n == "MOUNT" || n == "UNMOUNT" || n == "FAULT" || n == "CONNECT" ||
         n == "DISCONNECT" || n == "SNAPSHOT" || n == "RESTORE" || n == "MACHINE" ||
-        n == "STARTUP" || n == "DO")
+        n == "STARTUP" || n == "DO" || n == "DISPLAY")
         return "Configuring the machine";
     if (n == "HELP" || n == "QUIT") return "Getting help and leaving";
     return nullptr;
@@ -264,6 +264,7 @@ const char* commandSummary(const std::string& n) {
     if (n == "CONFIG") return "Load or save the whole machine as a TOML file.";
     if (n == "MACHINE") return "Load a built-in machine by name (MACHINE none empties the backplane).";
     if (n == "STARTUP") return "Edit the machine's boot list (the commands CONFIG SAVE saves as startup = [...]).";
+    if (n == "DISPLAY") return "Close every video window until the guest runs again.";
     if (n == "DO") return "Run a file of monitor commands, one per line, as if typed.";
     if (n == "SET") return "Change a property of a board, the console, display, a register, the bus, or the machine.";
     if (n == "SHOW") return "Display the state of a board, the bus, or the machine.";

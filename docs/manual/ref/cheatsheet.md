@@ -85,6 +85,7 @@ Type the part before the bracket.
 | `DE[POSIT]` | Write bytes into memory at an address. | `DEPOSIT <byte> \| DEPOSIT NEXT <bytes...> \| DEPOSIT <addr> <bytes...>` |
 | `DI[SASM]` | Disassemble memory into instructions. | `DISASM [<addr>\|<range>] [n] [CPU=8080]` |
 | `DISC[ONNECT]` | Shortcut for CONNECT <id>:<u> null: unplug the endpoint. | `DISCONNECT <id>:<u>` |
+| `DISP[LAY]` | Close every video window until the guest runs again. | `DISPLAY CLOSE` |
 | `DO` | Run a file of monitor commands, one per line, as if typed. | `DO <file>` |
 | `D[UMP]` | Show memory as hex and ASCII. | `DUMP [<addr>\|<range>] [WIDTH=16]` |
 | `E[DIT]` | Enter bytes into memory interactively from an address. | `EDIT <addr> [ROM]` |

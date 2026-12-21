@@ -1926,6 +1926,7 @@ bool isRst(uint8_t op) { return (op & 0xC7) == 0xC7; }  // RST 0..7 (C7..FF), 1 
 static Display* g_display = nullptr;
 
 void Monitor::setDisplay(Display* d) { g_display = d; }
+Display* Monitor::display() { return g_display; }
 
 // The host game-controller service, injected by the composition root -- the SAME object
 // the D+7A reads (main.cpp wires both). Borrowed; null in a headless build/test. SHOW
@@ -3528,6 +3529,25 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
     if (cmd == "QUIT") {
         quit_ = true;
         return false;
+    }
+
+    if (cmd == "DISPLAY") {
+        // Close every video window, NOW -- the way to clear the screen of a window from a
+        // front end that is not going away, such as an --mcp server, whose process outlives
+        // the work for the whole of its client's session. Nothing about the guest changes.
+        // The windows stay shut, even if their boards draw, until the next run: RUN here, or
+        // run, start or step under --mcp (host/display.h, closeUntilRun).
+        if (!need(2, "DISPLAY CLOSE")) return true;
+        if (!is(a[1], "CLOSE")) {
+            out << "DISPLAY " << upper(a[1]) << ": DISPLAY CLOSE is the only form. "
+                << "Picture settings are SET DISPLAY.\n";
+            failed_ = true;
+            return true;
+        }
+        const bool any = g_display && g_display->hasWindow();
+        if (g_display) g_display->closeUntilRun();
+        out << (any ? "video windows closed until the next run.\n" : "no video window is open.\n");
+        return true;
     }
 
     // ---------------- HELP ----------------
