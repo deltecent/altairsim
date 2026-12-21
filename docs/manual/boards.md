@@ -1947,7 +1947,8 @@ ports are `20` to `2F`, and it interrupts on `VI5` at each sector. The processor
 
 **The built-in `poly8813` machine has this board.** Its `polycpu` board has monitor 4.0 and
 the disk ROMs of version 7.5. The `polyvti` board is at `1800`, and 56K of RAM starts at `2000`. The drives start
-empty, and you supply the disk. With no disk, the screen shows `(Error 0306)`.
+empty, and you supply the disk. With no disk, the screen shows `(Error 0306)`. The machine also has the
+`hostbridge` board, `hb0`, at port `B0`. Its folder is the folder that you started altairsim in.
 
 The units are `drive0` to `drive2`. PolyMorphic's software calls them 1 to 3.
 
@@ -2020,7 +2021,7 @@ this, a host program that sends its own Z80 code to the board gets error `0A`.
 **The built-in `poly8813dd` machine has this board.** Its `polycpu` board has monitor 8.1 and the disk
 ROMs of version 8.1. These ROMs do not read the single-density board, `polysd`. The `polyvti` board is
 at `1800`, and 56K of RAM starts at `2000`. The drives start empty. With no disk, the screen shows
-`(Error 0306)` after about 20 seconds.
+`(Error 0306)` after about 20 seconds. The machine also has the `hostbridge` board, `hb0`, at port `B0`.
 
 The units are `drive0` to `drive2`. PolyMorphic's software calls them 1 to 3.
 

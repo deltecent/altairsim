@@ -80,7 +80,7 @@ memory block, commented, at the bottom.
 
 ## Getting the host-bridge utilities onto a disk
 
-`R`, `W` and `HDIR` are ordinary CP/M programs (`cpm/hostbridge/`) and they have to be **on the
+`R`, `W` and `HDIR` are ordinary CP/M programs (`hostbridge/cpm/`) and they have to be **on the
 disk** to run — without them there is no way to move a file in or out of a running guest.
 
 **`examples/cpm/cpm22b23-56k.dsk` already has them.** It ships with `R.COM`, `W.COM` and
@@ -99,5 +99,5 @@ all three does not fit. The card bootstraps its own utilities. It costs 8K (26K 
 works on the 24K image too, and it is idempotent — running it twice is running it once.
 
 It then re-boots the image and has `W` write each `.COM` back out, byte-comparing them against
-`cpm/hostbridge/` — so a pass means they are on the disk, they *run* off the disk, and they are the
+`hostbridge/cpm/` — so a pass means they are on the disk, they *run* off the disk, and they are the
 right bytes.

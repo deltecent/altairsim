@@ -77,11 +77,11 @@ DIR  examples/ai-mcp     <=  examples/ai-mcp
 # copy is a plain cp -R. build-package.sh strips README.md from it, and keeps the .ASM/.PRN
 # because this DIR ships no disk or tape image (that strip is conditional on one).
 #
-# IT SHIPS AT THE ROOT, not under cpm/. A new user opening the archive reads `cpm/` as "CP/M
+# IT SHIPS AT THE ROOT, as hostbridge/. A new user opening the archive reads `cpm/` as "CP/M
 # lives here" and goes looking for the operating system; the utilities are their own thing, so
-# they get their own top-level folder. The repo path is unchanged -- cpm/hostbridge/ in the
-# tree, hostbridge/ in the zip.
-DIR  hostbridge          <=  cpm/hostbridge
+# they get their own top-level folder. In the tree they are hostbridge/cpm/, beside
+# hostbridge/exec/ (the Exec programs, which do not ship); in the zip, hostbridge/.
+DIR  hostbridge          <=  hostbridge/cpm
 # ALSO NOT AN EXAMPLE: the tools a package holder runs. tools/user/ is the ONE part of the
 # repository's tools/ that ships -- everything else there builds the documents, the package and
 # the media, and is no use to someone holding a release. Keeping the shipped tools in their own

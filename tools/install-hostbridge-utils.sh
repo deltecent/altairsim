@@ -35,7 +35,7 @@ set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 sim=${ALTAIRSIM:-$root/build/altairsim}   # a caller with its own binary says so; ctest does
-hb=$root/cpm/hostbridge
+hb=$root/hostbridge/cpm
 
 [ -x "$sim" ] || { echo "install-hostbridge-utils: no $sim -- build first." >&2; exit 1; }
 [ $# -ge 1 ] || { echo "usage: $0 <disk-image> [<disk-image> ...]" >&2; exit 1; }
@@ -130,9 +130,9 @@ EOF
     if [ ! -f "$work/out/BACK-$u.COM" ]; then
       echo "  FAIL  $u.COM did not come back off the disk" >&2; ok=no
     elif ! cmp -s "$work/out/BACK-$u.COM" "$hb/$u.COM"; then
-      echo "  FAIL  $u.COM on the disk differs from cpm/hostbridge/$u.COM" >&2; ok=no
+      echo "  FAIL  $u.COM on the disk differs from hostbridge/cpm/$u.COM" >&2; ok=no
     else
-      echo "  ok    $u.COM  (runs off the disk, byte-for-byte cpm/hostbridge/$u.COM)"
+      echo "  ok    $u.COM  (runs off the disk, byte-for-byte hostbridge/cpm/$u.COM)"
     fi
   done
 

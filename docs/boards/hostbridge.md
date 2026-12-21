@@ -162,7 +162,7 @@ So the two answer different questions. `configDir_` answers *where does this pat
 
 ## Guest utilities
 
-`cpm/hostbridge/{R,W,HDIR,SIMCLK}.ASM`. 8080 only, `ORG 100H`, assembled **inside the machine** with `ASM.COM` and `LOAD.COM` — no host toolchain, no cross-assembler.
+`hostbridge/cpm/{R,W,HDIR,SIMCLK}.ASM`. 8080 only, `ORG 100H`, assembled **inside the machine** with `ASM.COM` and `LOAD.COM` — no host toolchain, no cross-assembler.
 
 ```
 R  <hostfile> [cpmfile]         host -> CP/M      R *.ASM     R SRC/FOO.ASM
@@ -205,6 +205,30 @@ With a wildcard, a second word is a host folder: `W *.ASM SRC` writes `SRC/FOO.A
 
 The CP/M name defaults to the host name uppercased, with characters CP/M cannot store simply **dropped**, and then the base truncated to 8 and the extension to 3. What is dropped is a space, a control character, anything that is not ASCII, and `< > . , ; : = ? * [ ] | \ /` — the characters that end a name for the CCP, and the two path separators. Everything else stays, `-` and parentheses included: `notes[old].txt` becomes `NOTESOLD.TXT`, and `my-notes(2).txt` becomes `MY-NOTES.TXT`, the `(2)` falling past the eighth character. A space is dropped because a name stored with one could never be typed at the CCP again. Dropping rather than refusing is the friendly choice for a name that came off a host filesystem. A subdirectory prefix cannot survive (`SRC/FOO.ASM` → `FOO.ASM`), because a CP/M file has no directory to live in. An explicit second argument overrides all of it, and **`HDIR` always prints true host names** — so when `R` cannot name something, you can still see what it was.
 
+## Exec utilities (PolyMorphic System 88)
+
+`hostbridge/exec/{R,W,HDIR,SIMCLK}.ASM` are the same four programs for PolyMorphic's Exec. They are 8080 code in DRI `ASM` syntax, at `ORG 3200H`, assembled with the host `ASM`. The built-in `poly8813` and `poly8813dd` have the board at `B0`. Port `B0` is free on both: the processor board decodes `00`-`0F`, the VTI keyboard `18`-`19`, and `polysd` `20`-`2F`. `polydd` decodes no port. `poly88` has no disk controller, so Exec cannot run there, and it has no `hb0`. These programs are not in the release package. `hostbridge/exec/README.md` is the guide for a user.
+
+```
+R <hostfile> [execfile | <d>]     host -> Exec     R notes.txt     R notes.txt <2>
+R <pattern> [<d>]                                  R *.TX          R SRC/*.AS <2>
+W <execfile> [hostfile] [B|T]     Exec -> host     W notes.TX      W <2>FOO.GO foo.bin
+HDIR [pattern]
+SIMCLK [hz]
+```
+
+**Every disk operation is an Exec call, as on CP/M.** The `Gfid` overlay finds a directory entry, adds one or replaces one. A program calls `Gover` at `0415`, followed by `db 'Gfid'`. The disk ROM's `Dio` at `0406` reads and writes the sectors. Exec keeps the directory, its checksum and its free space, so the programs never write a directory sector. Mike Douglas's PCGET and PCPUT for System 88 showed the calls. `reference/PolyMorphic Systems PCGET PCPUT.md` records them, with the facts found while these programs were tested.
+
+**An Exec file is one run of whole sectors, with no byte count.** `R` reads the whole host file into memory, from `3C00` to `F7FF`. One `Dio` call then writes it. A text file ends at a NUL, so the NUL does for Exec what the `^Z` does for CP/M. `R` turns LF and CR LF into CR, stops at a `^Z`, and adds the NUL. `W` stops at the first NUL and turns CR into CR LF. The extension picks the mode, from PCGET's table. `TX` `ED` `HF` `AS` `BS` are text. `GO` (`3200`), `OV` (`2000`) and `PS` (`3000`) get their load address. `W` takes `B` or `T` to choose instead.
+
+**A file that is on the disk is written in its old place.** A new file goes at the first free sector. `Gfid` gives that sector when it does not find the name. A replaced file keeps its sector and its addresses, so it must not grow: `R` refuses a bigger one and says to `DELETE` it first. This is PCGET's rule too. Exec's `PACK` is the only way to move files.
+
+**The Exec name keeps its case.** `Gfid` matches names with case. Because of this, `R` keeps the case of the host name. It folds only the extension to upper case, and cuts it to 2 characters. The name is cut to 31. A second word that is only a drive, `<2>`, puts the file on that drive under the made name. A wildcard can take it too, because a wildcard cannot take a full name.
+
+**The tools disk is made by Exec, not by an image tool.** `tests/media/polymorphic/HOSTBRIDGE.PM` holds the four `.GO` files and nothing else. `ENABLE` and `INIT` make the empty disk, and Exec's `SAVE` writes each program after the monitor's `LOAD` of its `.HEX`. `hostbridge/exec/README.md` gives the steps. The steps give the same bytes every time, because memory is zeroed before each `LOAD`.
+
+**On `poly8813`, use only `SIMCLK 0` and `SIMCLK 1843200`.** The version 7.5 disk ROMs time the disk with the processor. At 4 MHz the next disk access gave `(Error 0102)`, and after that Exec could load no program, `SIMCLK` included. The monitor's `SET cpu0 clock_hz=1843200` puts it right.
+
 ## Limitations
 
 - **The default `hostdir` is the shell's working directory, so guest software can read and write it.** That is the deliberate cost of the card being in the default machine, and it is documented rather than discovered. It cannot go anywhere *else* — see *The sandbox* — and `SET hb0 READONLY=ON` makes it read-only.
@@ -216,4 +240,5 @@ The CP/M name defaults to the host name uppercased, with characters CP/M cannot 
 
 - `tests/test_hostdir.cpp` — the sandbox, against a **real** filesystem: `../SECRET.TXT`, `../../etc/passwd`, `/etc/passwd`, `\etc\passwd`, `C:\windows`, and a **symlink pointing out** (both a file and a directory) must each fail `0x03` and touch nothing.
 - `tests/test_hostbridge.cpp` — the protocol, against a `MemHostDir` with `bus.setVerify(true)`: `IDENT`; the stream rule; the enumerator surviving a transfer; an unclosed write discarded; both resets; `readonly`; every error code; and `!decodes(0x30)`, *because that is a floppy controller*. In a machine with a CPU board: `GET_CLOCK`; `SET_CLOCK` through `Debugger::run()` to `clock_hz` and the `Clock`; a refused rate; bad digits; a request dropped by a command, a reset and a bus reset; and a snapshot with a request waiting.
+- `tests/test_exec_hostbridge.cpp` (suite `exechb`) — the Exec utilities, on the built-in `poly8813` with a `MemHostDir`. It makes the tools disk with Exec's own `INIT` and `SAVE` from the committed `.HEX` files, and fails unless that disk is the tracked `HOSTBRIDGE.PM`. Because of this, a `.ASM` that changes without a new disk fails. The suite then uses that disk. `R` copies in a text file with LF, CR LF, a blank line and a `^Z`. It also copies a binary file of every byte value from `00` to `FF`. `W` copies both back. The suite checks the sectors on the Exec disk and the bytes on the host. It also runs `W ... B`, `W` of a file that Exec wrote, and a wildcard `R` to drive 2. Last, it runs `SIMCLK 0` and `SIMCLK 1843200`, and reads the CPU board's `clock_hz` after each.
 - `tests/acceptance/hostbridge.cmake` — the whole chain, on a scratch copy of the image, in two modes. `acceptance-hostbridge` `PIP`s the committed `.HEX` in through the console, `LOAD`s each, and round-trips **256 bytes containing every value from `00` to `FF`** — including `00`, `1A` and `FF`, the three a careless transfer mangles. It runs on the **tracked** floppy, so it needs no download. `acceptance-hostbridge-build` (`slow`) instead `PIP`s the four `.ASM` in and assembles them, proving the sources still build the committed artifacts; 64 KB of source needs the 8 MB image, which is not in git, so that one skips without it. Both modes also pin `W`'s choice of mode: a `.TXT` with no switch comes back trimmed, a switch wins over the extension in both directions, and one `W MIX.*` brings back two text files trimmed and a binary whole. Both modes run `SIMCLK`: a refused rate and bad digits, then 2 MHz and back to flat out, then 2 MHz to the end. A run loop that does not re-base its pacing when the rate changes freezes the guest at the switch, and the test then fails as a hung machine. `SHOW cpu0`, from the host side, must show `clock_hz 2000000` at the end. Either way the verdict is read off the host's disk, not the terminal: *"2 records"* means the guest counted to two, not that the bytes are right.

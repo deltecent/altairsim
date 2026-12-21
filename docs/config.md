@@ -364,7 +364,7 @@ hostdir = "./hostfiles"    # THE SANDBOX ROOT. Guest names cannot escape it: no 
 readonly = false           # ON makes it a one-way street: out of the host only.
 ```
 
-Then, at the CP/M prompt (`cpm/hostbridge/*.ASM`, assembled in the machine with
+Then, at the CP/M prompt (`hostbridge/cpm/*.ASM`, assembled in the machine with
 `ASM`/`LOAD`):
 
 ```

@@ -916,6 +916,7 @@ add_executable(altair_tests
   tests/test_polycpu.cpp
   tests/test_polysd.cpp
   tests/test_polydd.cpp
+  tests/test_exec_hostbridge.cpp
   tests/test_dualmode.cpp
   tests/test_micropolis.cpp
   tests/test_bitstreamer2.cpp

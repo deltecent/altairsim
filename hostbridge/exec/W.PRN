@@ -1,0 +1,661 @@
+
+
+                ;-----------------------------------------------------------------------
+                ; W.GO: copy a file from an Exec disk to the host.
+                ;
+                ;       W <execfile> [hostfile] [B|T]
+                ;
+                ; Part of the altairsim Host Bridge. Assemble it with DRI ASM:
+                ;
+                ;       ASM W                   -> W.HEX, which loads at 3200H
+                ;
+                ; Revisions:
+                ;       1.0  2026-12-21  First version, from the CP/M W 1.4.
+                ;
+                ; W does all disk work with Exec's own calls: the Gfid overlay finds
+                ; the directory entry, and the PROM's Dio reads the sectors. W does not
+                ; change the disk. The only ports W uses are B0H and B1H.
+                ;
+                ; T stops at the first NUL, and each CR becomes CR LF. B copies every
+                ; byte of every sector. With no switch, the extension of the Exec name
+                ; selects the mode:
+                ;
+                ;   TX ED HF AS BS      -> T, and W says so
+                ;   anything else       -> B
+                ;
+                ; A switch always wins over the extension. With no host name, the host
+                ; file gets the Exec name, without a drive: <2>notes.TX -> notes.TX.
+                ;-----------------------------------------------------------------------
+                
+ 3200           	ORG	3200H		; where Exec loads and starts a .GO file
+                
+                ;---- Exec and the disk PROMs -----------------------------------------
+ 0406 =         DIO	EQU	0406H		; disk I/O. B=0 write, B=1 read. C = drive,
+                				; HL = sector, DE = memory, A = sectors.
+                				; CY = error, and DE = the error code.
+ 040F =         ERR	EQU	040FH		; show the error in DE, and go to Exec
+ 0415 =         GOVER	EQU	0415H		; run the overlay named in the 4 bytes
+                				; after the CALL
+ 0C24 =         CONOUT	EQU	0C24H		; A = the character. CR starts a new line.
+ 2D93 =         PVEC	EQU	2D93H		; -> what Ctrl-Y runs
+ 2DC7 =         CMPTR	EQU	2DC7H		; -> the command line after the command
+                				; name. It ends in CR. Exec keeps the
+                				; case that was typed.
+                
+ 0040 =         GFFIND	EQU	40H		; Gfid: find the name at HL, FDE to DE
+                
+ 0040 =         HNMAX	EQU	64		; a host name can be a path
+ 0028 =         ENMAX	EQU	40		; an Exec name: <d>, 31, '.', 2, and CR
+ 0020 =         IDMAX	EQU	32		; room for the board's signature
+ 000D =         CR	EQU	0DH
+ 000A =         LF	EQU	0AH
+                
+                ;---- The Host Bridge (hostbridge/cpm/HB.INC has the full list) -------
+ 00B0 =         HBCMD	EQU	0B0H		; OUT = command   IN = status
+ 00B1 =         HBDATA	EQU	0B1H		; data, both ways
+                
+ 0010 =         HERR	EQU	10H		; the last operation failed
+                
+ 0000 =         CIDENT	EQU	0
+ 0002 =         CVOPENW EQU	2
+ 0003 =         CCLOSE	EQU	3
+ 0007 =         CERROR	EQU	7
+ 0008 =         CRESET	EQU	8
+                
+                ;=======================================================================
+                ; MAIN
+                ;=======================================================================
+ 3200 C30632    	JMP	START		; Exec's entry
+ 3203 C30632    	JMP	START		; Exec's re-entry
+                
+                ; W runs on Exec's stack. EXIT puts SP back from anywhere, and then a
+                ; RET goes back to Exec. Ctrl-Y comes to EXIT too.
+ 3206 210000    START:	LXI	H,0
+ 3209 39        	DAD	SP
+ 320A 228A37    	SHLD	SAVSP
+ 320D 2A932D    	LHLD	PVEC
+ 3210 228C37    	SHLD	SAVPV
+ 3213 213132    	LXI	H,EXIT
+ 3216 22932D    	SHLD	PVEC
+                
+ 3219 3E08      	MVI	A,CRESET	; one byte puts the board in a known state
+ 321B D3B0      	OUT	HBCMD
+                
+ 321D CD9333    	CALL	IDENT		; exits if there is no board
+ 3220 CDE633    	CALL	PARSE		; the command line -> ENAME, HNAME, MODE
+                
+ 3223 3ACB37    	LDA	ENAME
+ 3226 FE0D      	CPI	CR
+ 3228 CA1A35    	JZ	USAGE		; no arguments
+                
+ 322B CD4632    	CALL	ONE
+ 322E C33132    	JMP	EXIT
+                
+ 3231 2A8C37    EXIT:	LHLD	SAVPV		; Exec's Ctrl-Y again
+ 3234 22932D    	SHLD	PVEC
+ 3237 2A8A37    	LHLD	SAVSP
+ 323A F9        	SPHL
+ 323B FB        	EI			; Ctrl-Y can come with interrupts off
+ 323C C9        	RET			; back to Exec
+                
+                ; ERREX: show the Exec error in DE, and go to Exec.
+ 323D 2A8C37    ERREX:	LHLD	SAVPV
+ 3240 22932D    	SHLD	PVEC
+ 3243 C30F04    	JMP	ERR
+                
+                ;=======================================================================
+                ; ONE: copy the Exec file named in ENAME to the host.
+                ;=======================================================================
+                ; Find the Exec file before the host file is opened. OPEN_WRITE
+                ; truncates a host file, so a name that is not on the disk must fail
+                ; first. Gfid's "not found" goes to Exec as an Exec error.
+ 3246 21CB37    ONE:	LXI	H,ENAME
+ 3249 119F37    	LXI	D,FDE
+ 324C 3E40      	MVI	A,GFFIND
+ 324E CD1504    	CALL	GOVER
+ 3251 47666964  	DB	'Gfid'
+ 3255 DA3D32    	JC	ERREX
+                
+ 3258 CD8B32    	CALL	FOCOPY		; the fields of the FDE
+ 325B CDCD32    	CALL	PICKMD		; B or T
+                
+ 325E 3AF337    	LDA	HNAME
+ 3261 B7        	ORA	A
+ 3262 CCA432    	CZ	FDE2HN		; no host name: use the Exec name
+                
+ 3265 3E02      	MVI	A,CVOPENW
+ 3267 D3B0      	OUT	HBCMD
+ 3269 21F337    	LXI	H,HNAME
+ 326C CDC533    	CALL	SENDZ		; the NUL commits the command
+ 326F DBB0      	IN	HBCMD
+ 3271 E610      	ANI	HERR
+ 3273 C2CE33    	JNZ	REPERR		; read-only board, outside the sandbox, ...
+                
+ 3276 CDA534    	CALL	SAYXFR		; "W: notes.TX -> notes.TX (text)"
+ 3279 CD1033    	CALL	COPY
+ 327C D8        	RC			; CY = it failed and printed why
+                
+                ; The board holds the file in memory and writes it to the host at
+                ; CLOSE. A write that is not closed is discarded.
+ 327D 3E03      	MVI	A,CCLOSE
+ 327F D3B0      	OUT	HBCMD
+ 3281 DBB0      	IN	HBCMD
+ 3283 E610      	ANI	HERR
+ 3285 C2CE33    	JNZ	REPERR		; the host disk is full or read-only
+                
+ 3288 C3C734    	JMP	SAYSEC		; "   3 sectors, 712 bytes"
+                
+                ;-----------------------------------------------------------------------
+                ; FOCOPY: copy the extension, the sector, the count and the two
+                ; addresses from the FDE. FDE+1 has the length of the name in its low
+                ; 5 bits.
+                ;-----------------------------------------------------------------------
+ 328B 21A037    FOCOPY: LXI	H,FDE+1
+ 328E 7E        	MOV	A,M
+ 328F E61F      	ANI	1FH
+ 3291 23        	INX	H
+ 3292 5F        	MOV	E,A
+ 3293 1600      	MVI	D,0
+ 3295 19        	DAD	D		; HL -> the extension in the FDE
+                
+ 3296 119537    	LXI	D,FNEXT		; FNEXT..STADDR are in the FDE's order
+ 3299 060A      	MVI	B,10
+ 329B 7E        FO1:	MOV	A,M
+ 329C 12        	STAX	D
+ 329D 23        	INX	H
+ 329E 13        	INX	D
+ 329F 05        	DCR	B
+ 32A0 C29B32    	JNZ	FO1
+ 32A3 C9        	RET
+                
+                ;-----------------------------------------------------------------------
+                ; FDE2HN: HNAME = the name and the extension in the FDE, as
+                ; "NAME.EX" with a NUL. The drive is not part of it.
+                ;-----------------------------------------------------------------------
+ 32A4 21A037    FDE2HN: LXI	H,FDE+1
+ 32A7 7E        	MOV	A,M
+ 32A8 E61F      	ANI	1FH
+ 32AA 47        	MOV	B,A		; the length of the name
+ 32AB 23        	INX	H
+ 32AC 11F337    	LXI	D,HNAME
+ 32AF 78        FH1:	MOV	A,B
+ 32B0 B7        	ORA	A
+ 32B1 CABC32    	JZ	FH2
+ 32B4 7E        	MOV	A,M
+ 32B5 12        	STAX	D
+ 32B6 23        	INX	H
+ 32B7 13        	INX	D
+ 32B8 05        	DCR	B
+ 32B9 C3AF32    	JMP	FH1
+ 32BC 3E2E      FH2:	MVI	A,'.'
+ 32BE 12        	STAX	D
+ 32BF 13        	INX	D
+ 32C0 3A9537    	LDA	FNEXT
+ 32C3 12        	STAX	D
+ 32C4 13        	INX	D
+ 32C5 3A9637    	LDA	FNEXT+1
+ 32C8 12        	STAX	D
+ 32C9 13        	INX	D
+ 32CA AF        	XRA	A
+ 32CB 12        	STAX	D
+ 32CC C9        	RET
+                
+                ;-----------------------------------------------------------------------
+                ; PICKMD: set XMODE, the mode for the file.
+                ;
+                ; A switch decides. With no switch, W looks for the extension in
+                ; EXTTBL. On the list is T, and AUTO is set so SAYXFR says so. Off the
+                ; list is B.
+                ;-----------------------------------------------------------------------
+ 32CD AF        PICKMD: XRA	A
+ 32CE 329037    	STA	AUTO
+ 32D1 3A8E37    	LDA	MODE
+ 32D4 B7        	ORA	A
+ 32D5 CADC32    	JZ	PM1
+ 32D8 328F37    	STA	XMODE		; the switch
+ 32DB C9        	RET
+                
+ 32DC 3E42      PM1:	MVI	A,'B'
+ 32DE 328F37    	STA	XMODE
+ 32E1 3A9537    	LDA	FNEXT		; the extension, folded to upper case
+ 32E4 CD8A33    	CALL	UPCASE
+ 32E7 5F        	MOV	E,A
+ 32E8 3A9637    	LDA	FNEXT+1
+ 32EB CD8A33    	CALL	UPCASE
+ 32EE 57        	MOV	D,A
+ 32EF 214435    	LXI	H,EXTTBL
+ 32F2 7E        PM2:	MOV	A,M
+ 32F3 B7        	ORA	A
+ 32F4 C8        	RZ			; not on the list: B
+ 32F5 BB        	CMP	E
+ 32F6 C20033    	JNZ	PM3
+ 32F9 23        	INX	H
+ 32FA 7E        	MOV	A,M
+ 32FB 2B        	DCX	H
+ 32FC BA        	CMP	D
+ 32FD CA0533    	JZ	PM4
+ 3300 23        PM3:	INX	H
+ 3301 23        	INX	H
+ 3302 C3F232    	JMP	PM2
+ 3305 3E54      PM4:	MVI	A,'T'
+ 3307 328F37    	STA	XMODE
+ 330A 3E01      	MVI	A,1
+ 330C 329037    	STA	AUTO
+ 330F C9        	RET
+                
+                ;-----------------------------------------------------------------------
+                ; COPY: the sectors of the file -> the host, one sector at a time.
+                ; Returns CY on failure.
+                ;
+                ; There is no wait for TBE. The board stores the file in memory, so it
+                ; always takes the next byte.
+                ;-----------------------------------------------------------------------
+ 3310 210000    COPY:	LXI	H,0
+ 3313 229137    	SHLD	BYTES		; the bytes sent, for the report
+ 3316 229337    	SHLD	SECS		; the sectors read
+                
+ 3319 2A9337    CP0:	LHLD	SECS		; all of them read?
+ 331C EB        	XCHG
+ 331D 2A9937    	LHLD	NUMSEC
+ 3320 7C        	MOV	A,H
+ 3321 BA        	CMP	D
+ 3322 C22A33    	JNZ	CP0A
+ 3325 7D        	MOV	A,L
+ 3326 BB        	CMP	E
+ 3327 CA7933    	JZ	CPEND
+ 332A 2A9737    CP0A:	LHLD	DSKADR		; the sector to read: DSKADR + SECS
+ 332D 19        	DAD	D
+ 332E 3A9F37    	LDA	FDE		; the drive is in the low 4 bits
+ 3331 E60F      	ANI	0FH
+ 3333 4F        	MOV	C,A
+ 3334 110039    	LXI	D,BUF
+ 3337 3E01      	MVI	A,1		; one sector
+ 3339 0601      	MVI	B,1		; read
+ 333B CD0604    	CALL	DIO
+ 333E DA3D32    	JC	ERREX		; a disk error goes to Exec
+                
+ 3341 2A9337    	LHLD	SECS
+ 3344 23        	INX	H
+ 3345 229337    	SHLD	SECS
+                
+ 3348 210039    	LXI	H,BUF
+ 334B 7E        CP1:	MOV	A,M
+ 334C 4F        	MOV	C,A		; keep the byte: LDA changes A
+ 334D 3A8F37    	LDA	XMODE
+ 3350 FE54      	CPI	'T'
+ 3352 79        	MOV	A,C
+ 3353 C26633    	JNZ	CP3		; B: send every byte
+ 3356 B7        	ORA	A
+ 3357 CA7933    	JZ	CPEND		; T: the first NUL ends the file
+ 335A FE0D      	CPI	CR
+ 335C C26633    	JNZ	CP3
+ 335F D3B1      	OUT	HBDATA		; T: a CR becomes CR LF
+ 3361 CD8033    	CALL	INCBYT
+ 3364 3E0A      	MVI	A,LF
+ 3366 D3B1      CP3:	OUT	HBDATA
+ 3368 CD8033    	CALL	INCBYT
+ 336B 2C        	INR	L
+ 336C C24B33    	JNZ	CP1		; BUF is one page
+                
+                ; Check HERR once for each sector. While it streams, a write fails only
+                ; at the board's 8 MB limit, so one IN for each sector finds it soon.
+ 336F DBB0      	IN	HBCMD
+ 3371 E610      	ANI	HERR
+ 3373 C27B33    	JNZ	CPERR
+ 3376 C31933    	JMP	CP0
+                
+ 3379 AF        CPEND:	XRA	A		; also clears CY: success
+ 337A C9        	RET
+                
+ 337B CDCE33    CPERR:	CALL	REPERR
+ 337E 37        	STC
+ 337F C9        	RET
+                
+                ; INCBYT: count one byte sent. Every register is kept.
+ 3380 E5        INCBYT: PUSH	H
+ 3381 2A9137    	LHLD	BYTES
+ 3384 23        	INX	H
+ 3385 229137    	SHLD	BYTES
+ 3388 E1        	POP	H
+ 3389 C9        	RET
+                
+                ; UPCASE: fold a lower case letter in A to upper case.
+ 338A FE61      UPCASE: CPI	'a'
+ 338C D8        	RC
+ 338D FE7B      	CPI	'z'+1
+ 338F D0        	RNC
+ 3390 D620      	SUI	'a'-'A'
+ 3392 C9        	RET
+                
+                ;=======================================================================
+                ; THE HOST BRIDGE
+                ;=======================================================================
+                
+                ;-----------------------------------------------------------------------
+                ; IDENT: check that the board is there before anything else.
+                ;
+                ; An IN from a port that no board decodes reads 0FFH, and 0FFH has
+                ; HERR set. Without this check, W would report an error that does not
+                ; say what is wrong.
+                ;-----------------------------------------------------------------------
+ 3393 3E00      IDENT:	MVI	A,CIDENT
+ 3395 D3B0      	OUT	HBCMD
+                
+ 3397 213738    	LXI	H,IDBUF
+ 339A 0620      	MVI	B,IDMAX
+ 339C DBB1      ID1:	IN	HBDATA
+ 339E 77        	MOV	M,A
+ 339F B7        	ORA	A
+ 33A0 CAAA33    	JZ	ID2		; the terminator
+ 33A3 23        	INX	H
+ 33A4 05        	DCR	B
+ 33A5 C29C33    	JNZ	ID1
+ 33A8 3600      	MVI	M,0		; no terminator: 0FFH, so no board
+                
+ 33AA 213738    ID2:	LXI	H,IDBUF
+ 33AD 112F35    	LXI	D,IDWANT
+ 33B0 1A        ID3:	LDAX	D
+ 33B1 B7        	ORA	A
+ 33B2 C8        	RZ			; all of IDWANT matched
+ 33B3 BE        	CMP	M
+ 33B4 C2BC33    	JNZ	IDBAD
+ 33B7 23        	INX	H
+ 33B8 13        	INX	D
+ 33B9 C3B033    	JMP	ID3
+                
+ 33BC 214F35    IDBAD:	LXI	H,MNOHB
+ 33BF CD8D34    	CALL	PSTR
+ 33C2 C33132    	JMP	EXIT
+                
+                ; SENDZ: send the string at HL to the data port, with its NUL.
+ 33C5 7E        SENDZ:	MOV	A,M
+ 33C6 D3B1      	OUT	HBDATA
+ 33C8 B7        	ORA	A
+ 33C9 C8        	RZ
+ 33CA 23        	INX	H
+ 33CB C3C533    	JMP	SENDZ
+                
+                ; REPERR: print the board's error message, in the host's words.
+ 33CE 3E07      REPERR: MVI	A,CERROR
+ 33D0 D3B0      	OUT	HBCMD
+ 33D2 DBB1      	IN	HBDATA		; the code byte: skip it
+ 33D4 215437    	LXI	H,MERR
+ 33D7 CD8D34    	CALL	PSTR
+ 33DA DBB1      RPE1:	IN	HBDATA		; then the text, one character at a time
+ 33DC B7        	ORA	A
+ 33DD CA8834    	JZ	NEWLN
+ 33E0 CD7C34    	CALL	PUTCH
+ 33E3 C3DA33    	JMP	RPE1
+                
+                ;=======================================================================
+                ; THE COMMAND LINE
+                ;=======================================================================
+                
+                ;-----------------------------------------------------------------------
+                ; PARSE: get up to three words from the command line.
+                ;
+                ;       W notes.TX                ENAME=notes.TX
+                ;       W notes.TX T              ENAME=notes.TX           MODE=T
+                ;       W notes.TX out.txt        ENAME=notes.TX HNAME=out.txt
+                ;       W <2>FOO.AS SRC/FOO.ASM T a folder of hostdir, and the switch
+                ;
+                ; A lone B or T (or b or t) as the second word is the switch. Write a
+                ; host file named T as ./T.
+                ;
+                ; ENAME ends in CR, as Gfid wants it. HNAME and TOK3 end in NUL.
+                ;-----------------------------------------------------------------------
+ 33E6 AF        PARSE:	XRA	A
+ 33E7 32F337    	STA	HNAME
+ 33EA 323438    	STA	TOK3
+ 33ED 328E37    	STA	MODE
+                
+ 33F0 2AC72D    	LHLD	CMPTR
+ 33F3 CD7434    	CALL	SKIPSP
+ 33F6 11CB37    	LXI	D,ENAME		; the Exec name
+ 33F9 0627      	MVI	B,ENMAX-1
+ 33FB CD5B34    	CALL	TOKEN
+ 33FE 3E0D      	MVI	A,CR		; TOKEN ended it with a NUL. Gfid wants CR.
+ 3400 1B        	DCX	D
+ 3401 12        	STAX	D
+                
+ 3402 CD7434    	CALL	SKIPSP
+ 3405 11F337    	LXI	D,HNAME		; the host name or the switch
+ 3408 0640      	MVI	B,HNMAX
+ 340A CD5B34    	CALL	TOKEN
+                
+ 340D CD7434    	CALL	SKIPSP
+ 3410 113438    	LXI	D,TOK3		; the switch
+ 3413 0602      	MVI	B,2
+ 3415 CD5B34    	CALL	TOKEN
+                
+ 3418 3A3438    	LDA	TOK3
+ 341B B7        	ORA	A
+ 341C CA2534    	JZ	PA2		; two words or fewer
+ 341F 213438    	LXI	H,TOK3		; three words: the host name, the switch
+ 3422 C34334    	JMP	SETMOD
+                
+ 3425 3AF437    PA2:	LDA	HNAME+1		; one character in the second word?
+ 3428 B7        	ORA	A
+ 3429 C0        	RNZ			; no: a host name
+ 342A 3AF337    	LDA	HNAME
+ 342D CD8A33    	CALL	UPCASE
+ 3430 FE42      	CPI	'B'
+ 3432 CA3834    	JZ	PA3
+ 3435 FE54      	CPI	'T'
+ 3437 C0        	RNZ			; a host name of one other character
+ 3438 21F337    PA3:	LXI	H,HNAME		; the switch: HNAME is empty again
+ 343B CD4334    	CALL	SETMOD
+ 343E AF        	XRA	A
+ 343F 32F337    	STA	HNAME
+ 3442 C9        	RET
+                
+ 3443 7E        SETMOD: MOV	A,M
+ 3444 CD8A33    	CALL	UPCASE
+ 3447 FE42      	CPI	'B'
+ 3449 CA5134    	JZ	SM1
+ 344C FE54      	CPI	'T'
+ 344E C22035    	JNZ	EBADSW
+ 3451 328E37    SM1:	STA	MODE
+ 3454 23        	INX	H		; a switch is one character
+ 3455 7E        	MOV	A,M
+ 3456 B7        	ORA	A
+ 3457 C22035    	JNZ	EBADSW
+ 345A C9        	RET
+                
+                ; TOKEN: copy one word from (HL) to (DE), and end it with a NUL. DE
+                ; points after the NUL. B = the room, without the NUL. A word that does
+                ; not fit is an error: a cut name can name a different file.
+ 345B 7E        TOKEN:	MOV	A,M
+ 345C FE0D      	CPI	CR
+ 345E CA7034    	JZ	TK2
+ 3461 FE20      	CPI	' '
+ 3463 CA7034    	JZ	TK2
+ 3466 05        	DCR	B
+ 3467 FA2635    	JM	EWORD
+ 346A 12        	STAX	D
+ 346B 23        	INX	H
+ 346C 13        	INX	D
+ 346D C35B34    	JMP	TOKEN
+ 3470 AF        TK2:	XRA	A
+ 3471 12        	STAX	D
+ 3472 13        	INX	D
+ 3473 C9        	RET
+                
+ 3474 7E        SKIPSP: MOV	A,M
+ 3475 FE20      	CPI	' '
+ 3477 C0        	RNZ
+ 3478 23        	INX	H
+ 3479 C37434    	JMP	SKIPSP
+                
+                ;=======================================================================
+                ; THE CONSOLE
+                ;=======================================================================
+                
+                ; PUTCH: print the character in A. Every register is kept.
+ 347C F5        PUTCH:	PUSH	PSW
+ 347D C5        	PUSH	B
+ 347E D5        	PUSH	D
+ 347F E5        	PUSH	H
+ 3480 CD240C    	CALL	CONOUT
+ 3483 E1        	POP	H
+ 3484 D1        	POP	D
+ 3485 C1        	POP	B
+ 3486 F1        	POP	PSW
+ 3487 C9        	RET
+                
+ 3488 3E0D      NEWLN:	MVI	A,CR
+ 348A C37C34    	JMP	PUTCH
+                
+                ; PSTR: print the string at HL, up to its NUL.
+ 348D 7E        PSTR:	MOV	A,M
+ 348E B7        	ORA	A
+ 348F C8        	RZ
+ 3490 CD7C34    	CALL	PUTCH
+ 3493 23        	INX	H
+ 3494 C38D34    	JMP	PSTR
+                
+                ; PENAME: print ENAME, up to its CR.
+ 3497 21CB37    PENAME: LXI	H,ENAME
+ 349A 7E        PE1:	MOV	A,M
+ 349B FE0D      	CPI	CR
+ 349D C8        	RZ
+ 349E CD7C34    	CALL	PUTCH
+ 34A1 23        	INX	H
+ 34A2 C39A34    	JMP	PE1
+                
+                ; "W: notes.TX -> notes.TX (text)"
+ 34A5 212B37    SAYXFR: LXI	H,MPFX
+ 34A8 CD8D34    	CALL	PSTR
+ 34AB CD9734    	CALL	PENAME
+ 34AE 212F37    	LXI	H,MARROW
+ 34B1 CD8D34    	CALL	PSTR
+ 34B4 21F337    	LXI	H,HNAME
+ 34B7 CD8D34    	CALL	PSTR
+ 34BA 3A9037    	LDA	AUTO
+ 34BD B7        	ORA	A
+ 34BE CA8834    	JZ	NEWLN
+ 34C1 213437    	LXI	H,MAUTO
+ 34C4 C38D34    	JMP	PSTR
+                
+                ; "   3 sectors, 712 bytes"
+ 34C7 213D37    SAYSEC: LXI	H,MINDNT
+ 34CA CD8D34    	CALL	PSTR
+ 34CD 2A9337    	LHLD	SECS
+ 34D0 CDE534    	CALL	PRDEC
+ 34D3 214137    	LXI	H,MSECS
+ 34D6 CD8D34    	CALL	PSTR
+ 34D9 2A9137    	LHLD	BYTES
+ 34DC CDE534    	CALL	PRDEC
+ 34DF 214C37    	LXI	H,MBYTES
+ 34E2 C38D34    	JMP	PSTR
+                
+                ; PRDEC: print HL in decimal.
+ 34E5 115E38    PRDEC:	LXI	D,NUMEND
+ 34E8 AF        	XRA	A
+ 34E9 12        	STAX	D
+ 34EA 1B        PD1:	DCX	D
+ 34EB CDFA34    	CALL	DIV10		; HL = HL/10, A = the remainder
+ 34EE C630      	ADI	'0'
+ 34F0 12        	STAX	D
+ 34F1 7C        	MOV	A,H
+ 34F2 B5        	ORA	L
+ 34F3 C2EA34    	JNZ	PD1
+ 34F6 EB        	XCHG
+ 34F7 C38D34    	JMP	PSTR		; HL points at the first digit
+                
+                ; DIV10: HL = HL/10, A = the remainder, by repeated subtraction.
+ 34FA C5        DIV10:	PUSH	B
+ 34FB 010000    	LXI	B,0
+ 34FE 7C        DV1:	MOV	A,H
+ 34FF B7        	ORA	A
+ 3500 C20935    	JNZ	DV2
+ 3503 7D        	MOV	A,L
+ 3504 FE0A      	CPI	10
+ 3506 DA1535    	JC	DV3
+ 3509 7D        DV2:	MOV	A,L
+ 350A D60A      	SUI	10
+ 350C 6F        	MOV	L,A
+ 350D 7C        	MOV	A,H
+ 350E DE00      	SBI	0
+ 3510 67        	MOV	H,A
+ 3511 03        	INX	B
+ 3512 C3FE34    	JMP	DV1
+ 3515 7D        DV3:	MOV	A,L		; the remainder, before L changes
+ 3516 60        	MOV	H,B
+ 3517 69        	MOV	L,C
+ 3518 C1        	POP	B
+ 3519 C9        	RET
+                
+                ;=======================================================================
+                ; ERRORS
+                ;=======================================================================
+ 351A 21B235    USAGE:	LXI	H,MUSAGE
+ 351D C32935    	JMP	EPRT
+ 3520 215837    EBADSW: LXI	H,MEBADS
+ 3523 C32935    	JMP	EPRT
+ 3526 217237    EWORD:	LXI	H,MEWORD
+ 3529 CD8D34    EPRT:	CALL	PSTR
+ 352C C33132    	JMP	EXIT
+                
+                ;=======================================================================
+                ; DATA
+                ;=======================================================================
+ 352F 414C544149IDWANT: DB	'ALTAIRSIM HOSTBRIDGE',0
+                
+                ; The text extensions, from PCPUT 1.1.
+ 3544 5458454448EXTTBL: DB	'TX','ED','HF','AS','BS',0
+                
+ 354F 573A206E6FMNOHB:	DB	'W: no hostbridge board at port B0H.',CR
+ 3573 4164642061	DB	'Add a hostbridge board to the machine, or set its port'
+ 35A9 20746F2042	DB	' to B0.',CR,0
+                
+ 35B2 57202D2D20MUSAGE: DB	'W -- copy a file from Exec to the host.  (1.0)',CR,CR
+ 35E2 2020205720	DB	'   W <execfile> [hostfile] [B|T]',CR,CR
+ 3604 2020205720	DB	'   W notes.TX           -> host notes.TX',CR
+ 362D 2020205720	DB	'   W <2>FOO.GO foo.bin  from drive 2, another name',CR
+ 3660 2020205720	DB	'   W FOO.AS SRC/FOO.ASM into a folder of hostdir',CR
+ 3691 2020205720	DB	'   W FOO.XX T           as text',CR,CR
+ 36B2 542073746F	DB	'T stops at the NUL and makes CR into CR LF. B copies'
+ 36E6 2065766572	DB	' every byte.',CR
+ 36F3 5458204544	DB	'TX ED HF AS BS are T, the rest B. HDIR lists the host.'
+ 3729 0D00      	DB	CR,0
+                
+ 372B 573A2000  MPFX:	DB	'W: ',0
+ 372F 202D3E2000MARROW: DB	' -> ',0
+ 3734 2028746578MAUTO:	DB	' (text)',CR,0
+ 373D 20202000  MINDNT: DB	'   ',0
+ 3741 2073656374MSECS:	DB	' sectors, ',0
+ 374C 2062797465MBYTES: DB	' bytes',CR,0
+ 3754 573A2000  MERR:	DB	'W: ',0
+ 3758 573A207468MEBADS: DB	'W: the switch is B or T.',CR,0
+ 3772 573A206120MEWORD: DB	'W: a name is too long.',CR,0
+                
+                ;---- variables --------------------------------------------------------
+ 378A           SAVSP:	DS	2		; Exec's SP at the start
+ 378C           SAVPV:	DS	2		; Exec's Ctrl-Y vector
+ 378E           MODE:	DS	1		; the switch, B or T, or 0
+ 378F           XMODE:	DS	1		; the mode in force, B or T
+ 3790           AUTO:	DS	1		; 1 if the extension chose T
+ 3791           BYTES:	DS	2		; the bytes sent to the host
+ 3793           SECS:	DS	2		; the sectors read
+                
+                ; The fields from the FDE, in the FDE's order. Keep the order.
+ 3795           FNEXT:	DS	2		; the extension
+ 3797           DSKADR: DS	2		; the first sector
+ 3799           NUMSEC: DS	2		; the sectors
+ 379B           LDADDR: DS	2		; the load address
+ 379D           STADDR: DS	2		; the start address
+                
+ 379F           FDE:	DS	44		; the FDE from Gfid
+ 37CB           ENAME:	DS	ENMAX		; the Exec name, ended with CR
+ 37F3           HNAME:	DS	HNMAX+1		; the host name
+ 3834           TOK3:	DS	3		; the third word
+ 3837           IDBUF:	DS	IDMAX+1
+ 3858           NUMBUF: DS	6
+ 385E           NUMEND: DS	1		; PRDEC ends here
+                
+                ; BUF is one page, for one sector. COPY steps through it with L only.
+ 3900           	ORG	($+0FFH) AND 0FF00H
+ 3900           BUF:	DS	256
+                
+ 3A00           	END

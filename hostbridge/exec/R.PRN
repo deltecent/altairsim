@@ -1,0 +1,1062 @@
+
+
+                ;-----------------------------------------------------------------------
+                ; R.GO: copy a file from the host to an Exec disk.
+                ;
+                ;       R <hostfile> [execfile]
+                ;       R <hostfile> <d>                e.g.  R notes.txt <2>
+                ;       R <pattern> [<d>]               e.g.  R *.TX     R SRC/*.AS <2>
+                ;
+                ; <d> alone, such as <2>, is a drive: the file gets its name from the
+                ; host name, on that drive. Without it the file goes to drive 1.
+                ;
+                ; Part of the altairsim Host Bridge. Assemble it with DRI ASM:
+                ;
+                ;       ASM R                   -> R.HEX, which loads at 3200H
+                ;
+                ; Revisions:
+                ;       1.0  2026-12-21  First version, from the CP/M R 1.3.
+                ;
+                ; R does all disk work with Exec's own calls: the Gfid overlay finds
+                ; and makes the directory entry, and the PROM's Dio writes the sectors.
+                ; Exec keeps the directory, its checksum and its free space. The only
+                ; ports R uses are B0H and B1H. The Gfid calls follow PCGET 1.1 by
+                ; Mike Douglas (deramp.com, PolyMorphic, PCGET and PCPUT (System-88)).
+                ;
+                ; An Exec file is one run of whole 256-byte sectors. R reads the whole
+                ; host file into memory, then writes it with one Dio call. The file
+                ; must fit in memory, from the end of R to F7FFH: about 47K.
+                ;
+                ; The extension sets the kind of file:
+                ;   TX ED HF AS BS   text. A host line ends in LF or CR LF; on Exec it
+                ;                    ends in CR. A ^Z ends the file. A NUL ends the
+                ;                    text on Exec and fills the last sector.
+                ;   GO               a program: load and start address 3200H
+                ;   OV               an overlay: 2000H      PS  a printer driver: 3000H
+                ;   any other        the bytes as they are, addresses 0
+                ; A file that is already on the disk keeps its addresses, and it is
+                ; written in its old place. The new file must not be bigger.
+                ;-----------------------------------------------------------------------
+                
+ 3200           	ORG	3200H		; where Exec loads and starts a .GO file
+                
+                ;---- Exec and the disk PROMs -----------------------------------------
+ 0406 =         DIO	EQU	0406H		; disk I/O. B=0 write, B=1 read. C = drive,
+                				; HL = sector, DE = memory, A = sectors.
+                				; CY = error, and DE = the error code.
+ 040F =         ERR	EQU	040FH		; show the error in DE, and go to Exec
+ 0415 =         GOVER	EQU	0415H		; run the overlay named in the 4 bytes
+                				; after the CALL
+ 0C24 =         CONOUT	EQU	0C24H		; A = the character. CR starts a new line.
+ 2D93 =         PVEC	EQU	2D93H		; -> what Ctrl-Y runs
+ 2DC7 =         CMPTR	EQU	2DC7H		; -> the command line after the command
+                				; name. It ends in CR. Exec keeps the
+                				; case that was typed.
+                
+ 0040 =         GFFIND	EQU	40H		; Gfid: find the name at HL, FDE to DE
+ 0001 =         GFNEW	EQU	01H		; Gfid: enter the FDE at HL as a new file
+ 0081 =         GFREPL	EQU	81H		; Gfid: replace the FDE at HL
+ 0300 =         ENOTF	EQU	0300H		; Gfid: no such file
+ 0101 =         EDIO	EQU	0101H		; Dio: a sector past the end of the disk
+ 0505 =         EFULL	EQU	0505H		; Exec: no room on the disk
+                
+ F800 =         MAXRAM	EQU	0F800H		; R uses no memory from here up
+ 0040 =         HNMAX	EQU	64		; a host name can be a path
+ 0028 =         ENMAX	EQU	40		; an Exec name: <d<, 31, '.', 2, and CR
+ 0020 =         IDMAX	EQU	32		; room for the board's signature
+ 001A =         CPMEOF	EQU	1AH		; ^Z
+ 000D =         CR	EQU	0DH
+ 000A =         LF	EQU	0AH
+                
+                ;---- The Host Bridge (hostbridge/cpm/HB.INC has the full list) -------
+ 00B0 =         HBCMD	EQU	0B0H		; OUT = command   IN = status
+ 00B1 =         HBDATA	EQU	0B1H		; data, both ways
+                
+ 0002 =         DAV	EQU	02H		; a byte is waiting
+ 0008 =         HEOF	EQU	08H		; the stream has no more data
+ 0010 =         HERR	EQU	10H		; the last operation failed
+                
+ 0000 =         CIDENT	EQU	0
+ 0001 =         CVOPENR EQU	1
+ 0004 =         CDIRF	EQU	4
+ 0005 =         CDIRN	EQU	5
+ 0007 =         CERROR	EQU	7
+ 0008 =         CRESET	EQU	8
+                
+                ;=======================================================================
+                ; MAIN
+                ;=======================================================================
+ 3200 C30632    	JMP	START		; Exec's entry
+ 3203 C30632    	JMP	START		; Exec's re-entry
+                
+                ; R runs on Exec's stack. EXIT puts SP back from anywhere, and then a
+                ; RET goes back to Exec. Ctrl-Y comes to EXIT too.
+ 3206 210000    START:	LXI	H,0
+ 3209 39        	DAD	SP
+ 320A 22B33A    	SHLD	SAVSP
+ 320D 2A932D    	LHLD	PVEC
+ 3210 22B53A    	SHLD	SAVPV
+ 3213 213A32    	LXI	H,EXIT
+ 3216 22932D    	SHLD	PVEC
+                
+ 3219 3E08      	MVI	A,CRESET	; one byte puts the board in a known state
+ 321B D3B0      	OUT	HBCMD
+                
+ 321D CDAD35    	CALL	IDENT		; exits if there is no board
+ 3220 CD9635    	CALL	SIZRAM		; LASTPG = the last page R can use
+ 3223 CD0D36    	CALL	PARSE		; the command line -> HNAME, ENAME
+                
+ 3226 3A023B    	LDA	HNAME
+ 3229 B7        	ORA	A
+ 322A CA1937    	JZ	USAGE		; no arguments
+                
+ 322D CD5E35    	CALL	HASWLD		; a * or ? in the host name?
+ 3230 B7        	ORA	A
+ 3231 C24F32    	JNZ	MANY		; yes: walk the host directory
+ 3234 CD8C32    	CALL	ONE		; no: one file
+ 3237 C33A32    	JMP	EXIT
+                
+ 323A 2AB53A    EXIT:	LHLD	SAVPV		; Exec's Ctrl-Y again
+ 323D 22932D    	SHLD	PVEC
+ 3240 2AB33A    	LHLD	SAVSP
+ 3243 F9        	SPHL
+ 3244 FB        	EI			; Ctrl-Y can come with interrupts off
+ 3245 C9        	RET			; back to Exec
+                
+                ; ERREX: show the Exec error in DE, and go to Exec.
+ 3246 2AB53A    ERREX:	LHLD	SAVPV
+ 3249 22932D    	SHLD	PVEC
+ 324C C30F04    	JMP	ERR
+                
+                ;-----------------------------------------------------------------------
+                ; MANY: a wildcard. Copy each host file that matches.
+                ;
+                ; DIR_FIRST and DIR_NEXT keep their place across an OPEN_READ, so R
+                ; copies each match as the board lists it.
+                ;-----------------------------------------------------------------------
+ 324F 3AB83A    MANY:	LDA	EGIVEN
+ 3252 B7        	ORA	A
+ 3253 C22237    	JNZ	EWILD		; a wildcard takes no Exec name
+                
+ 3256 3E04      	MVI	A,CDIRF
+ 3258 D3B0      	OUT	HBCMD
+ 325A 21023B    	LXI	H,HNAME		; the pattern
+ 325D CDDF35    	CALL	SENDZ
+                
+ 3260 DBB0      MANY1:	IN	HBCMD
+ 3262 E610      	ANI	HERR
+ 3264 C28632    	JNZ	MANYE		; a bad pattern or a bad folder
+                
+ 3267 DBB0      	IN	HBCMD
+ 3269 E608      	ANI	HEOF
+ 326B C23A32    	JNZ	EXIT		; no more names
+                
+ 326E 21023B    	LXI	H,HNAME		; the match replaces the pattern. The
+ 3271 0640      	MVI	B,HNMAX		; board keeps the pattern.
+ 3273 CDE835    	CALL	RECVZ
+                
+ 3276 CD7535    	CALL	ISDIR		; a folder ends in '/'
+ 3279 CA7F32    	JZ	MANY2		; and is not copied
+                
+ 327C CD8C32    	CALL	ONE
+                
+ 327F 3E05      MANY2:	MVI	A,CDIRN
+ 3281 D3B0      	OUT	HBCMD
+ 3283 C36032    	JMP	MANY1
+                
+ 3286 CDF535    MANYE:	CALL	REPERR
+ 3289 C33A32    	JMP	EXIT
+                
+                ;=======================================================================
+                ; ONE: copy the host file named in HNAME to the Exec disk.
+                ;
+                ; It runs once for one file, and once for each match of a wildcard. An
+                ; error that R finds returns. An error from Exec goes to Exec.
+                ;=======================================================================
+ 328C 3AB83A    ONE:	LDA	EGIVEN		; the Exec name: the one typed, or one
+ 328F B7        	ORA	A		; made from the host name
+ 3290 C46934    	CNZ	ECOPY
+ 3293 3AB83A    	LDA	EGIVEN
+ 3296 B7        	ORA	A
+ 3297 C29E32    	JNZ	ONE1
+ 329A CD8734    	CALL	MKNAME
+ 329D D8        	RC			; no Exec name can be made
+                
+                ; R opens the host file before it changes the disk. If the host file
+                ; is not there, the Exec file of that name stays as it was.
+ 329E 3E01      ONE1:	MVI	A,CVOPENR
+ 32A0 D3B0      	OUT	HBCMD
+ 32A2 21023B    	LXI	H,HNAME
+ 32A5 CDDF35    	CALL	SENDZ
+ 32A8 DBB0      	IN	HBCMD
+ 32AA E610      	ANI	HERR
+ 32AC C2F535    	JNZ	REPERR		; no such host file, outside the sandbox, ...
+                
+ 32AF CDC632    	CALL	FOPEN		; find or start the directory entry
+ 32B2 CD0A33    	CALL	GETTYP		; text or binary, and the addresses
+ 32B5 CDA136    	CALL	SAYXFR		; "R: notes.txt -> notes.TX"
+ 32B8 CD5E33    	CALL	READ		; the host file -> BUF. CY = too big.
+ 32BB D8        	RC
+ 32BC CDF333    	CALL	WRITE		; BUF -> the disk
+ 32BF D8        	RC
+ 32C0 CD3134    	CALL	FCLOSE		; the directory entry
+ 32C3 C3B936    	JMP	SAYSEC		; "  text, 3 sectors, 712 bytes"
+                
+                ;-----------------------------------------------------------------------
+                ; FOPEN: look up ENAME with Gfid. It fills FDE: for a new file, with
+                ; the first free sector and 0 sectors.
+                ;
+                ; GFCMD is GFREPL if the file is there, GFNEW if it is not.
+                ;-----------------------------------------------------------------------
+ 32C6 3E81      FOPEN:	MVI	A,GFREPL
+ 32C8 32C93A    	STA	GFCMD
+                
+ 32CB 21433B    	LXI	H,ENAME
+ 32CE 11D63A    	LXI	D,FDE
+ 32D1 3E40      	MVI	A,GFFIND
+ 32D3 CD1504    	CALL	GOVER
+ 32D6 47666964  	DB	'Gfid'
+ 32DA D2EE32    	JNC	FOCOPY		; the file is there
+                
+ 32DD 7A        	MOV	A,D		; not found is the one error that is not
+ 32DE FE03      	CPI	ENOTF/256	; an error
+ 32E0 C24632    	JNZ	ERREX
+ 32E3 7B        	MOV	A,E
+ 32E4 FE00      	CPI	ENOTF AND 0FFH
+ 32E6 C24632    	JNZ	ERREX
+ 32E9 3E01      	MVI	A,GFNEW
+ 32EB 32C93A    	STA	GFCMD
+                
+                ; Copy the extension, the sector, the count and the two addresses from
+                ; the FDE. FDE+1 has the length of the name in its low 5 bits.
+ 32EE 21D73A    FOCOPY: LXI	H,FDE+1
+ 32F1 7E        	MOV	A,M
+ 32F2 E61F      	ANI	1FH
+ 32F4 23        	INX	H
+ 32F5 5F        	MOV	E,A
+ 32F6 1600      	MVI	D,0
+ 32F8 19        	DAD	D		; HL -> the extension in the FDE
+ 32F9 22CA3A    	SHLD	EXTPTR
+                
+ 32FC 11CC3A    	LXI	D,FNEXT		; FNEXT..STADDR are in the FDE's order
+ 32FF 060A      	MVI	B,10
+ 3301 7E        FO1:	MOV	A,M
+ 3302 12        	STAX	D
+ 3303 23        	INX	H
+ 3304 13        	INX	D
+ 3305 05        	DCR	B
+ 3306 C20133    	JNZ	FO1
+ 3309 C9        	RET
+                
+                ;-----------------------------------------------------------------------
+                ; GETTYP: set TXTF from the extension. A new file gets its load and
+                ; start address from the table too. A file that is there keeps them.
+                ;-----------------------------------------------------------------------
+ 330A AF        GETTYP: XRA	A
+ 330B 32C43A    	STA	TXTF
+ 330E 2AD03A    	LHLD	NUMSEC
+ 3311 7C        	MOV	A,H
+ 3312 B5        	ORA	L
+ 3313 C21F33    	JNZ	GT1		; there already: keep its addresses
+ 3316 210000    	LXI	H,0
+ 3319 22D23A    	SHLD	LDADDR
+ 331C 22D43A    	SHLD	STADDR
+                
+ 331F 3ACC3A    GT1:	LDA	FNEXT		; the extension, folded to upper case
+ 3322 CD8D35    	CALL	UPCASE
+ 3325 5F        	MOV	E,A
+ 3326 3ACD3A    	LDA	FNEXT+1
+ 3329 CD8D35    	CALL	UPCASE
+ 332C 57        	MOV	D,A
+ 332D 215D37    	LXI	H,EXTTBL
+                
+ 3330 7E        GT2:	MOV	A,M
+ 3331 B7        	ORA	A
+ 3332 C8        	RZ			; not in the table: binary, addresses 0
+ 3333 BB        	CMP	E
+ 3334 C23E33    	JNZ	GT3
+ 3337 23        	INX	H
+ 3338 7E        	MOV	A,M
+ 3339 2B        	DCX	H
+ 333A BA        	CMP	D
+ 333B CA4633    	JZ	GT4
+ 333E 23        GT3:	INX	H		; the next entry: 2 + 1 + 2 bytes
+ 333F 23        	INX	H
+ 3340 23        	INX	H
+ 3341 23        	INX	H
+ 3342 23        	INX	H
+ 3343 C33033    	JMP	GT2
+                
+ 3346 23        GT4:	INX	H
+ 3347 23        	INX	H
+ 3348 7E        	MOV	A,M		; the text flag
+ 3349 32C43A    	STA	TXTF
+ 334C 23        	INX	H
+ 334D 5E        	MOV	E,M
+ 334E 23        	INX	H
+ 334F 56        	MOV	D,M		; DE = the address
+ 3350 2AD03A    	LHLD	NUMSEC
+ 3353 7C        	MOV	A,H
+ 3354 B5        	ORA	L
+ 3355 C0        	RNZ			; there already: keep its addresses
+ 3356 EB        	XCHG
+ 3357 22D23A    	SHLD	LDADDR
+ 335A 22D43A    	SHLD	STADDR
+ 335D C9        	RET
+                
+                ;-----------------------------------------------------------------------
+                ; READ: the host stream -> BUF, then the end of the last sector.
+                ;
+                ; Text: CR and LF become one CR, a lone LF becomes CR, and a ^Z or a
+                ; NUL ends the file. A NUL goes on the end. Binary: the bytes as they
+                ; are. The rest of the last sector is zeros. NEWSEC = the sectors.
+                ; CY = the file does not fit in memory.
+                ;-----------------------------------------------------------------------
+ 335E 210000    READ:	LXI	H,0
+ 3361 22C63A    	SHLD	BYTES		; the host bytes, for the report
+ 3364 AF        	XRA	A
+ 3365 32C53A    	STA	LASTCR
+ 3368 21003C    	LXI	H,BUF
+                
+ 336B DBB0      RD1:	IN	HBCMD
+ 336D E602      	ANI	DAV
+ 336F CAB833    	JZ	RDEND		; no more data
+ 3372 DBB1      	IN	HBDATA
+ 3374 47        	MOV	B,A
+ 3375 EB        	XCHG
+ 3376 2AC63A    	LHLD	BYTES
+ 3379 23        	INX	H
+ 337A 22C63A    	SHLD	BYTES
+ 337D EB        	XCHG
+ 337E 3AC43A    	LDA	TXTF
+ 3381 B7        	ORA	A
+ 3382 78        	MOV	A,B
+ 3383 CAB133    	JZ	RDPUT		; binary: every byte
+                
+ 3386 FE1A      	CPI	CPMEOF		; text: a ^Z or a NUL ends it
+ 3388 CAB833    	JZ	RDEND
+ 338B B7        	ORA	A
+ 338C CAB833    	JZ	RDEND
+ 338F FE0A      	CPI	LF
+ 3391 C2A533    	JNZ	RD2
+ 3394 3AC53A    	LDA	LASTCR		; the LF of a CR LF: drop it
+ 3397 B7        	ORA	A
+ 3398 3E00      	MVI	A,0
+ 339A 32C53A    	STA	LASTCR
+ 339D C26B33    	JNZ	RD1
+ 33A0 060D      	MVI	B,CR		; a lone LF ends a line too
+ 33A2 C3B033    	JMP	RD3
+ 33A5 FE0D      RD2:	CPI	CR
+ 33A7 3E00      	MVI	A,0
+ 33A9 C2AD33    	JNZ	RD2A
+ 33AC 3C        	INR	A
+ 33AD 32C53A    RD2A:	STA	LASTCR		; 1 after a CR, else 0
+ 33B0 78        RD3:	MOV	A,B
+                
+ 33B1 CDE733    RDPUT:	CALL	PUTBUF
+ 33B4 D8        	RC
+ 33B5 C36B33    	JMP	RD1
+                
+ 33B8 3AC43A    RDEND:	LDA	TXTF		; text ends in a NUL
+ 33BB B7        	ORA	A
+ 33BC CAC433    	JZ	RDE1
+ 33BF AF        	XRA	A
+ 33C0 CDE733    	CALL	PUTBUF
+ 33C3 D8        	RC
+                
+ 33C4 7D        RDE1:	MOV	A,L		; zeros to the end of the sector
+ 33C5 B7        	ORA	A
+ 33C6 CAD033    	JZ	RDE3
+ 33C9 3600      RDE2:	MVI	M,0
+ 33CB 2C        	INR	L
+ 33CC C2C933    	JNZ	RDE2
+ 33CF 24        	INR	H
+                
+ 33D0 7C        RDE3:	MOV	A,H		; the sectors, = the pages used
+ 33D1 D63C      	SUI	BUF/256
+ 33D3 C2E233    	JNZ	RDE4
+ 33D6 3E01      	MVI	A,1		; an empty binary file: one zero sector,
+ 33D8 3600      	MVI	M,0		; because Dio reads a count of 0 as 256
+ 33DA 2E01      	MVI	L,1
+ 33DC 3600      RDE3A:	MVI	M,0
+ 33DE 2C        	INR	L
+ 33DF C2DC33    	JNZ	RDE3A
+ 33E2 32C83A    RDE4:	STA	NEWSEC
+ 33E5 B7        	ORA	A		; clear CY
+ 33E6 C9        	RET
+                
+                ; PUTBUF: store A at HL and step HL. CY = no room. A is lost.
+ 33E7 47        PUTBUF: MOV	B,A
+ 33E8 3AB73A    	LDA	LASTPG
+ 33EB BC        	CMP	H
+ 33EC DA3A37    	JC	EBIG		; HL is past the last page
+ 33EF 70        	MOV	M,B
+ 33F0 23        	INX	H
+ 33F1 B7        	ORA	A
+ 33F2 C9        	RET
+                
+                ;-----------------------------------------------------------------------
+                ; WRITE: BUF -> the disk, at the FDE's sector, with one Dio call.
+                ;
+                ; A file that is there is written in its old place, so it must not be
+                ; bigger than it was.
+                ;-----------------------------------------------------------------------
+ 33F3 2AD03A    WRITE:	LHLD	NUMSEC
+ 33F6 7C        	MOV	A,H
+ 33F7 B5        	ORA	L
+ 33F8 CA0A34    	JZ	WR1		; a new file
+ 33FB 7C        	MOV	A,H
+ 33FC B7        	ORA	A
+ 33FD C20A34    	JNZ	WR1		; more than 255 sectors before: it fits
+ 3400 3AC83A    	LDA	NEWSEC
+ 3403 BD        	CMP	L
+ 3404 CA0A34    	JZ	WR1
+ 3407 D24037    	JNC	EREPL		; bigger than the old file
+                
+ 340A 3AD63A    WR1:	LDA	FDE		; the drive is in the low 4 bits
+ 340D E60F      	ANI	0FH
+ 340F 4F        	MOV	C,A
+ 3410 11003C    	LXI	D,BUF
+ 3413 2ACE3A    	LHLD	DSKADR
+ 3416 3AC83A    	LDA	NEWSEC
+ 3419 0600      	MVI	B,0		; write
+ 341B CD0604    	CALL	DIO
+ 341E D0        	RNC
+                
+ 341F 7A        	MOV	A,D		; 0101 here means the disk has no room
+ 3420 FE01      	CPI	EDIO/256
+ 3422 C24632    	JNZ	ERREX
+ 3425 7B        	MOV	A,E
+ 3426 FE01      	CPI	EDIO AND 0FFH
+ 3428 C24632    	JNZ	ERREX
+ 342B 110505    	LXI	D,EFULL
+ 342E C34632    	JMP	ERREX
+                
+                ;-----------------------------------------------------------------------
+                ; FCLOSE: put the new count and the addresses in the FDE, and give it
+                ; to Gfid. The flag byte keeps the length of the name and gets the
+                ; "new" bit, 20H, as PCGET does.
+                ;-----------------------------------------------------------------------
+ 3431 3AC83A    FCLOSE: LDA	NEWSEC
+ 3434 6F        	MOV	L,A
+ 3435 2600      	MVI	H,0
+ 3437 22D03A    	SHLD	NUMSEC
+                
+ 343A 3AD73A    	LDA	FDE+1
+ 343D E61F      	ANI	1FH
+ 343F F620      	ORI	20H
+ 3441 32D73A    	STA	FDE+1
+                
+ 3444 2ACA3A    	LHLD	EXTPTR		; NUMSEC..STADDR -> the FDE
+ 3447 110400    	LXI	D,NUMSEC-FNEXT
+ 344A 19        	DAD	D
+ 344B 11D03A    	LXI	D,NUMSEC
+ 344E 0606      	MVI	B,6
+ 3450 1A        FC1:	LDAX	D
+ 3451 77        	MOV	M,A
+ 3452 23        	INX	H
+ 3453 13        	INX	D
+ 3454 05        	DCR	B
+ 3455 C25034    	JNZ	FC1
+                
+ 3458 21D63A    	LXI	H,FDE
+ 345B 3AC93A    	LDA	GFCMD
+ 345E CD1504    	CALL	GOVER
+ 3461 47666964  	DB	'Gfid'
+ 3465 DA4632    	JC	ERREX
+ 3468 C9        	RET
+                
+                ;=======================================================================
+                ; THE EXEC NAME
+                ;=======================================================================
+                
+                ;-----------------------------------------------------------------------
+                ; ECOPY: the Exec name as typed -> ENAME, ended with CR. It can have a
+                ; drive, as <2>NAME.TX. Gfid checks it.
+                ;-----------------------------------------------------------------------
+ 3469 2ABE3A    ECOPY:	LHLD	EPTR
+ 346C 11433B    	LXI	D,ENAME
+ 346F 0627      	MVI	B,ENMAX-1
+ 3471 7E        EC1:	MOV	A,M
+ 3472 FE20      	CPI	' '
+ 3474 CA8334    	JZ	EC2
+ 3477 FE0D      	CPI	CR
+ 3479 CA8334    	JZ	EC2
+ 347C 12        	STAX	D
+ 347D 23        	INX	H
+ 347E 13        	INX	D
+ 347F 05        	DCR	B
+ 3480 C27134    	JNZ	EC1
+ 3483 3E0D      EC2:	MVI	A,CR
+ 3485 12        	STAX	D
+ 3486 C9        	RET
+                
+                ;-----------------------------------------------------------------------
+                ; MKNAME: make ENAME from the last part of HNAME.
+                ;
+                ; SRC/notes.txt -> notes.TX. The name keeps its case; Exec's names
+                ; can have both cases, and Gfid matches the case. The extension is the
+                ; text after the last '.', folded to upper case and cut to 2. A space,
+                ; a control character, '<', '.' and a byte of 7FH or more are dropped.
+                ; The name is cut to 31. CY = no name is left: R says so.
+                ;-----------------------------------------------------------------------
+ 3487 CD3C35    MKNAME: CALL	BASENM		; HL -> the last part
+ 348A 22C03A    	SHLD	BASEP
+ 348D 110000    	LXI	D,0		; DE -> the last '.', or 0
+ 3490 7E        MK1:	MOV	A,M
+ 3491 B7        	ORA	A
+ 3492 CAA034    	JZ	MK2
+ 3495 FE2E      	CPI	'.'
+ 3497 C29C34    	JNZ	MK1A
+ 349A 54        	MOV	D,H
+ 349B 5D        	MOV	E,L
+ 349C 23        MK1A:	INX	H
+ 349D C39034    	JMP	MK1
+ 34A0 EB        MK2:	XCHG
+ 34A1 22C23A    	SHLD	DOTP		; 0 if there is no '.'
+                
+ 34A4 2AC03A    	LHLD	BASEP		; the name, up to the last '.'
+ 34A7 11433B    	LXI	D,ENAME
+ 34AA 3AB93A    	LDA	EDRV		; a drive first, if one was typed
+ 34AD B7        	ORA	A
+ 34AE CABD34    	JZ	MK2B
+ 34B1 12        	STAX	D
+ 34B2 13        	INX	D
+ 34B3 3ABA3A    	LDA	EDRV+1
+ 34B6 12        	STAX	D
+ 34B7 13        	INX	D
+ 34B8 3ABB3A    	LDA	EDRV+2
+ 34BB 12        	STAX	D
+ 34BC 13        	INX	D
+ 34BD EB        MK2B:	XCHG
+ 34BE 22BC3A    	SHLD	NAMST		; where the name starts in ENAME
+ 34C1 EB        	XCHG
+ 34C2 061F      	MVI	B,31
+ 34C4 CD1935    MK3:	CALL	ATDOT		; Z at the last '.' or the end
+ 34C7 CAD834    	JZ	MK4
+ 34CA 7E        	MOV	A,M
+ 34CB 23        	INX	H
+ 34CC CD2B35    	CALL	LEGAL
+ 34CF DAC434    	JC	MK3		; dropped
+ 34D2 12        	STAX	D
+ 34D3 13        	INX	D
+ 34D4 05        	DCR	B
+ 34D5 C2C434    	JNZ	MK3
+ 34D8 3ABC3A    MK4:	LDA	NAMST		; is the name empty?
+ 34DB BB        	CMP	E
+ 34DC C2E634    	JNZ	MK5
+ 34DF 3ABD3A    	LDA	NAMST+1
+ 34E2 BA        	CMP	D
+ 34E3 CA3437    	JZ	ENONAM
+                
+ 34E6 2AC23A    MK5:	LHLD	DOTP		; the extension, if there is a '.'
+ 34E9 7C        	MOV	A,H
+ 34EA B5        	ORA	L
+ 34EB CA1435    	JZ	MK9
+ 34EE 23        	INX	H		; the character after the '.'
+ 34EF 0602      	MVI	B,2
+ 34F1 0E00      	MVI	C,0		; the characters put in
+ 34F3 7E        MK6:	MOV	A,M
+ 34F4 B7        	ORA	A
+ 34F5 CA1435    	JZ	MK8
+ 34F8 23        	INX	H
+ 34F9 CD2B35    	CALL	LEGAL
+ 34FC DAF334    	JC	MK6
+ 34FF CD8D35    	CALL	UPCASE
+ 3502 F5        	PUSH	PSW
+ 3503 79        	MOV	A,C
+ 3504 B7        	ORA	A
+ 3505 C20C35    	JNZ	MK7
+ 3508 3E2E      	MVI	A,'.'		; the '.' goes in before the first one
+ 350A 12        	STAX	D
+ 350B 13        	INX	D
+ 350C F1        MK7:	POP	PSW
+ 350D 12        	STAX	D
+ 350E 13        	INX	D
+ 350F 0C        	INR	C
+ 3510 05        	DCR	B
+ 3511 C2F334    	JNZ	MK6
+                MK8:
+ 3514 3E0D      MK9:	MVI	A,CR
+ 3516 12        	STAX	D
+ 3517 B7        	ORA	A		; clear CY
+ 3518 C9        	RET
+                
+                ; ATDOT: Z if HL is at the end of the string or at the last '.'.
+ 3519 7E        ATDOT:	MOV	A,M
+ 351A B7        	ORA	A
+ 351B C8        	RZ
+ 351C D5        	PUSH	D
+ 351D EB        	XCHG
+ 351E 2AC23A    	LHLD	DOTP
+ 3521 7C        	MOV	A,H
+ 3522 BA        	CMP	D
+ 3523 C22835    	JNZ	AD1
+ 3526 7D        	MOV	A,L
+ 3527 BB        	CMP	E
+ 3528 EB        AD1:	XCHG
+ 3529 D1        	POP	D
+ 352A C9        	RET
+                
+                ; LEGAL: CY if the character in A does not go into an Exec name.
+ 352B FE21      LEGAL:	CPI	21H		; a space, or below
+ 352D D8        	RC
+ 352E FE7F      	CPI	7FH		; DEL, or bit 7 set
+ 3530 3F        	CMC
+ 3531 D8        	RC
+ 3532 FE3C      	CPI	'<'		; the drive mark: <2<
+ 3534 37        	STC
+ 3535 C8        	RZ
+ 3536 FE2E      	CPI	'.'		; only the one before the extension
+ 3538 37        	STC
+ 3539 C8        	RZ
+ 353A B7        	ORA	A
+ 353B C9        	RET
+                
+                ;-----------------------------------------------------------------------
+                ; BASENM: HL = the last part of the path in HNAME.
+                ;-----------------------------------------------------------------------
+ 353C 21023B    BASENM: LXI	H,HNAME
+ 353F 01023B    	LXI	B,HNAME		; BC = the start of the last part so far
+ 3542 7E        BN1:	MOV	A,M
+ 3543 B7        	ORA	A
+ 3544 CA5B35    	JZ	BN9
+ 3547 FE2F      	CPI	'/'
+ 3549 CA5535    	JZ	BN2
+ 354C FE5C      	CPI	5CH		; backslash. The board accepts both
+ 354E CA5535    	JZ	BN2		; separators on every host.
+ 3551 23        	INX	H
+ 3552 C34235    	JMP	BN1
+ 3555 23        BN2:	INX	H		; the character after the separator
+ 3556 44        	MOV	B,H
+ 3557 4D        	MOV	C,L
+ 3558 C34235    	JMP	BN1
+ 355B 60        BN9:	MOV	H,B
+ 355C 69        	MOV	L,C
+ 355D C9        	RET
+                
+                ;-----------------------------------------------------------------------
+                ; HASWLD: A=1 if HNAME has a * or a ?, else A=0.
+                ;-----------------------------------------------------------------------
+ 355E 21023B    HASWLD: LXI	H,HNAME
+ 3561 7E        HW1:	MOV	A,M
+ 3562 B7        	ORA	A
+ 3563 C8        	RZ
+ 3564 FE2A      	CPI	'*'
+ 3566 CA7235    	JZ	HWYES
+ 3569 FE3F      	CPI	'?'
+ 356B CA7235    	JZ	HWYES
+ 356E 23        	INX	H
+ 356F C36135    	JMP	HW1
+ 3572 3E01      HWYES:	MVI	A,1
+ 3574 C9        	RET
+                
+                ;-----------------------------------------------------------------------
+                ; ISDIR: Z if HNAME ends in '/'. The board marks a folder that way.
+                ;-----------------------------------------------------------------------
+ 3575 21023B    ISDIR:	LXI	H,HNAME
+ 3578 7E        	MOV	A,M
+ 3579 B7        	ORA	A
+ 357A C27F35    	JNZ	IS1
+ 357D 3C        	INR	A		; empty name: not a folder (NZ)
+ 357E C9        	RET
+ 357F 7E        IS1:	MOV	A,M
+ 3580 B7        	ORA	A
+ 3581 CA8835    	JZ	IS2
+ 3584 23        	INX	H
+ 3585 C37F35    	JMP	IS1
+ 3588 2B        IS2:	DCX	H		; the last character
+ 3589 7E        	MOV	A,M
+ 358A FE2F      	CPI	'/'
+ 358C C9        	RET
+                
+                ; UPCASE: fold a lower case letter in A to upper case.
+ 358D FE61      UPCASE: CPI	'a'
+ 358F D8        	RC
+ 3590 FE7B      	CPI	'z'+1
+ 3592 D0        	RNC
+ 3593 D620      	SUI	'a'-'A'
+ 3595 C9        	RET
+                
+                ;=======================================================================
+                ; MEMORY
+                ;=======================================================================
+                
+                ;-----------------------------------------------------------------------
+                ; SIZRAM: LASTPG = the last page of RAM that R can use for BUF. It
+                ; stops at the first page that does not keep a write, or at MAXRAM.
+                ;-----------------------------------------------------------------------
+ 3596 21003C    SIZRAM: LXI	H,BUF
+ 3599 7E        SZ1:	MOV	A,M
+ 359A 34        	INR	M
+ 359B BE        	CMP	M
+ 359C 77        	MOV	M,A
+ 359D CAA735    	JZ	SZ2		; it did not change: no RAM here
+ 35A0 24        	INR	H
+ 35A1 7C        	MOV	A,H
+ 35A2 FEF8      	CPI	MAXRAM/256
+ 35A4 C29935    	JNZ	SZ1
+ 35A7 25        SZ2:	DCR	H
+ 35A8 7C        	MOV	A,H
+ 35A9 32B73A    	STA	LASTPG
+ 35AC C9        	RET
+                
+                ;=======================================================================
+                ; THE HOST BRIDGE
+                ;=======================================================================
+                
+                ;-----------------------------------------------------------------------
+                ; IDENT: check that the board is there before anything else.
+                ;
+                ; An IN from a port that no board decodes reads 0FFH, and 0FFH has DAV
+                ; set. Without this check, R would fill the file with 0FFH bytes.
+                ;-----------------------------------------------------------------------
+ 35AD 3E00      IDENT:	MVI	A,CIDENT
+ 35AF D3B0      	OUT	HBCMD
+                
+ 35B1 216B3B    	LXI	H,IDBUF
+ 35B4 0620      	MVI	B,IDMAX
+ 35B6 DBB1      ID1:	IN	HBDATA
+ 35B8 77        	MOV	M,A
+ 35B9 B7        	ORA	A
+ 35BA CAC435    	JZ	ID2		; the terminator
+ 35BD 23        	INX	H
+ 35BE 05        	DCR	B
+ 35BF C2B635    	JNZ	ID1
+ 35C2 3600      	MVI	M,0		; no terminator: 0FFH, so no board
+                
+ 35C4 216B3B    ID2:	LXI	H,IDBUF
+ 35C7 114837    	LXI	D,IDWANT
+ 35CA 1A        ID3:	LDAX	D
+ 35CB B7        	ORA	A
+ 35CC C8        	RZ			; all of IDWANT matched
+ 35CD BE        	CMP	M
+ 35CE C2D635    	JNZ	IDBAD
+ 35D1 23        	INX	H
+ 35D2 13        	INX	D
+ 35D3 C3CA35    	JMP	ID3
+                
+ 35D6 218637    IDBAD:	LXI	H,MNOHB
+ 35D9 CD8936    	CALL	PSTR
+ 35DC C33A32    	JMP	EXIT
+                
+                ; SENDZ: send the string at HL to the data port, with its NUL.
+ 35DF 7E        SENDZ:	MOV	A,M
+ 35E0 D3B1      	OUT	HBDATA
+ 35E2 B7        	ORA	A
+ 35E3 C8        	RZ
+ 35E4 23        	INX	H
+ 35E5 C3DF35    	JMP	SENDZ
+                
+                ; RECVZ: read a string from the data port into HL. B = the room.
+ 35E8 DBB1      RECVZ:	IN	HBDATA
+ 35EA 77        	MOV	M,A
+ 35EB B7        	ORA	A
+ 35EC C8        	RZ
+ 35ED 23        	INX	H
+ 35EE 05        	DCR	B
+ 35EF C2E835    	JNZ	RECVZ
+ 35F2 3600      	MVI	M,0		; no room left: cut the string here
+ 35F4 C9        	RET
+                
+                ; REPERR: print the board's error message, in the host's words.
+ 35F5 3E07      REPERR: MVI	A,CERROR
+ 35F7 D3B0      	OUT	HBCMD
+ 35F9 DBB1      	IN	HBDATA		; the code byte: skip it
+ 35FB 21B239    	LXI	H,MERR
+ 35FE CD8936    	CALL	PSTR
+ 3601 DBB1      RPE1:	IN	HBDATA		; then the text, one character at a time
+ 3603 B7        	ORA	A
+ 3604 CA8436    	JZ	NEWLN
+ 3607 CD7836    	CALL	PUTCH
+ 360A C30136    	JMP	RPE1
+                
+                ;=======================================================================
+                ; THE COMMAND LINE
+                ;=======================================================================
+                
+                ;-----------------------------------------------------------------------
+                ; PARSE: the first word -> HNAME. EPTR -> the second word, if there is
+                ; one, and EGIVEN = 1. A second word that is only a drive, as <2>, goes
+                ; to EDRV instead, and EGIVEN stays 0.
+                ;-----------------------------------------------------------------------
+ 360D AF        PARSE:	XRA	A
+ 360E 32B83A    	STA	EGIVEN
+ 3611 32B93A    	STA	EDRV
+ 3614 2AC72D    	LHLD	CMPTR
+ 3617 CD7036    	CALL	SKIPSP
+ 361A 11023B    	LXI	D,HNAME
+ 361D 0640      	MVI	B,HNMAX
+ 361F 7E        PA1:	MOV	A,M
+ 3620 FE0D      	CPI	CR
+ 3622 CA3436    	JZ	PA2
+ 3625 FE20      	CPI	' '
+ 3627 CA3436    	JZ	PA2
+ 362A 05        	DCR	B
+ 362B CA2B37    	JZ	EWORD		; R does not cut a host name: a cut name
+ 362E 12        	STAX	D		; can name a different file
+ 362F 23        	INX	H
+ 3630 13        	INX	D
+ 3631 C31F36    	JMP	PA1
+ 3634 AF        PA2:	XRA	A
+ 3635 12        	STAX	D
+ 3636 CD7036    	CALL	SKIPSP
+ 3639 7E        	MOV	A,M
+ 363A FE0D      	CPI	CR
+ 363C C8        	RZ			; no second word
+ 363D 22BE3A    	SHLD	EPTR
+                
+ 3640 FE3C      	CPI	'<'		; <d> and then the end of the word?
+ 3642 C26A36    	JNZ	PA3
+ 3645 23        	INX	H
+ 3646 23        	INX	H
+ 3647 7E        	MOV	A,M
+ 3648 FE3E      	CPI	'>'
+ 364A C26A36    	JNZ	PA3
+ 364D 23        	INX	H
+ 364E 7E        	MOV	A,M
+ 364F FE20      	CPI	' '
+ 3651 CA5936    	JZ	PA2A
+ 3654 FE0D      	CPI	CR
+ 3656 C26A36    	JNZ	PA3
+ 3659 2ABE3A    PA2A:	LHLD	EPTR		; yes: only a drive
+ 365C 11B93A    	LXI	D,EDRV
+ 365F 0603      	MVI	B,3
+ 3661 7E        PA2B:	MOV	A,M
+ 3662 12        	STAX	D
+ 3663 23        	INX	H
+ 3664 13        	INX	D
+ 3665 05        	DCR	B
+ 3666 C26136    	JNZ	PA2B
+ 3669 C9        	RET
+                
+ 366A 3E01      PA3:	MVI	A,1		; an Exec name
+ 366C 32B83A    	STA	EGIVEN
+ 366F C9        	RET
+                
+ 3670 7E        SKIPSP: MOV	A,M
+ 3671 FE20      	CPI	' '
+ 3673 C0        	RNZ
+ 3674 23        	INX	H
+ 3675 C37036    	JMP	SKIPSP
+                
+                ;=======================================================================
+                ; THE CONSOLE
+                ;=======================================================================
+                
+                ; PUTCH: print the character in A. Every register is kept.
+ 3678 F5        PUTCH:	PUSH	PSW
+ 3679 C5        	PUSH	B
+ 367A D5        	PUSH	D
+ 367B E5        	PUSH	H
+ 367C CD240C    	CALL	CONOUT
+ 367F E1        	POP	H
+ 3680 D1        	POP	D
+ 3681 C1        	POP	B
+ 3682 F1        	POP	PSW
+ 3683 C9        	RET
+                
+ 3684 3E0D      NEWLN:	MVI	A,CR
+ 3686 C37836    	JMP	PUTCH
+                
+                ; PSTR: print the string at HL, up to its NUL.
+ 3689 7E        PSTR:	MOV	A,M
+ 368A B7        	ORA	A
+ 368B C8        	RZ
+ 368C CD7836    	CALL	PUTCH
+ 368F 23        	INX	H
+ 3690 C38936    	JMP	PSTR
+                
+                ; PENAME: print ENAME, up to its CR.
+ 3693 21433B    PENAME: LXI	H,ENAME
+ 3696 7E        PE1:	MOV	A,M
+ 3697 FE0D      	CPI	CR
+ 3699 C8        	RZ
+ 369A CD7836    	CALL	PUTCH
+ 369D 23        	INX	H
+ 369E C39636    	JMP	PE1
+                
+                ; "R: SRC/notes.txt -> notes.TX"
+ 36A1 218039    SAYXFR: LXI	H,MPFX
+ 36A4 CD8936    	CALL	PSTR
+ 36A7 21023B    	LXI	H,HNAME
+ 36AA CD8936    	CALL	PSTR
+ 36AD 218439    	LXI	H,MARROW
+ 36B0 CD8936    	CALL	PSTR
+ 36B3 CD9336    	CALL	PENAME
+ 36B6 C38436    	JMP	NEWLN
+                
+                ; "   text, 3 sectors, 712 bytes"
+ 36B9 218939    SAYSEC: LXI	H,MTEXT
+ 36BC 3AC43A    	LDA	TXTF
+ 36BF B7        	ORA	A
+ 36C0 C2C636    	JNZ	SS1
+ 36C3 219339    	LXI	H,MBIN
+ 36C6 CD8936    SS1:	CALL	PSTR
+ 36C9 3AC83A    	LDA	NEWSEC
+ 36CC 6F        	MOV	L,A
+ 36CD 2600      	MVI	H,0
+ 36CF CDE436    	CALL	PRDEC
+ 36D2 219F39    	LXI	H,MSECS
+ 36D5 CD8936    	CALL	PSTR
+ 36D8 2AC63A    	LHLD	BYTES
+ 36DB CDE436    	CALL	PRDEC
+ 36DE 21AA39    	LXI	H,MBYTES
+ 36E1 C38936    	JMP	PSTR
+                
+                ; PRDEC: print HL in decimal.
+ 36E4 11923B    PRDEC:	LXI	D,NUMEND
+ 36E7 AF        	XRA	A
+ 36E8 12        	STAX	D
+ 36E9 1B        PD1:	DCX	D
+ 36EA CDF936    	CALL	DIV10		; HL = HL/10, A = the remainder
+ 36ED C630      	ADI	'0'
+ 36EF 12        	STAX	D
+ 36F0 7C        	MOV	A,H
+ 36F1 B5        	ORA	L
+ 36F2 C2E936    	JNZ	PD1
+ 36F5 EB        	XCHG
+ 36F6 C38936    	JMP	PSTR		; HL points at the first digit
+                
+                ; DIV10: HL = HL/10, A = the remainder, by repeated subtraction.
+ 36F9 C5        DIV10:	PUSH	B
+ 36FA 010000    	LXI	B,0
+ 36FD 7C        DV1:	MOV	A,H
+ 36FE B7        	ORA	A
+ 36FF C20837    	JNZ	DV2
+ 3702 7D        	MOV	A,L
+ 3703 FE0A      	CPI	10
+ 3705 DA1437    	JC	DV3
+ 3708 7D        DV2:	MOV	A,L
+ 3709 D60A      	SUI	10
+ 370B 6F        	MOV	L,A
+ 370C 7C        	MOV	A,H
+ 370D DE00      	SBI	0
+ 370F 67        	MOV	H,A
+ 3710 03        	INX	B
+ 3711 C3FD36    	JMP	DV1
+ 3714 7D        DV3:	MOV	A,L		; the remainder, before L changes
+ 3715 60        	MOV	H,B
+ 3716 69        	MOV	L,C
+ 3717 C1        	POP	B
+ 3718 C9        	RET
+                
+                ;=======================================================================
+                ; ERRORS
+                ;=======================================================================
+ 3719 21E937    USAGE:	LXI	H,MUSAGE
+ 371C CD8936    	CALL	PSTR
+ 371F C33A32    	JMP	EXIT
+                
+ 3722 21B639    EWILD:	LXI	H,MEWILD
+ 3725 CD8936    	CALL	PSTR
+ 3728 C33A32    	JMP	EXIT
+                
+ 372B 21023A    EWORD:	LXI	H,MEWORD
+ 372E CD8936    	CALL	PSTR
+ 3731 C33A32    	JMP	EXIT
+                
+                ; These come from inside ONE. They print, and return with CY set, so a
+                ; wildcard goes on to the next file.
+ 3734 211A3A    ENONAM: LXI	H,MENONM
+ 3737 C34337    	JMP	ESAY
+ 373A 21513A    EBIG:	LXI	H,MEBIG
+ 373D C34337    	JMP	ESAY
+ 3740 21753A    EREPL:	LXI	H,MEREPL
+ 3743 CD8936    ESAY:	CALL	PSTR
+ 3746 37        	STC
+ 3747 C9        	RET
+                
+                ;=======================================================================
+                ; DATA
+                ;=======================================================================
+ 3748 414C544149IDWANT: DB	'ALTAIRSIM HOSTBRIDGE',0
+                
+                ; The extensions R knows: 2 letters, 1 if text, the load and start
+                ; address. From PCGET 1.1.
+ 375D 4F5600    EXTTBL: DB	'OV',0
+ 3760 0020      	DW	2000H		; an overlay
+ 3762 474F00    	DB	'GO',0
+ 3765 0032      	DW	3200H		; a program
+ 3767 545801    	DB	'TX',1
+ 376A 0000      	DW	0		; text
+ 376C 454401    	DB	'ED',1
+ 376F 0000      	DW	0		; editor definitions
+ 3771 505300    	DB	'PS',0
+ 3774 0030      	DW	3000H		; a printer driver
+ 3776 484601    	DB	'HF',1
+ 3779 0000      	DW	0		; a help file
+ 377B 415301    	DB	'AS',1
+ 377E 0000      	DW	0		; assembler source
+ 3780 425301    	DB	'BS',1
+ 3783 0000      	DW	0		; a BASIC program
+ 3785 00        	DB	0
+                
+ 3786 523A206E6FMNOHB:	DB	'R: no hostbridge board at port B0H.',CR
+ 37AA 4164642061	DB	'Add a hostbridge board to the machine, or set its port'
+ 37E0 20746F2042	DB	' to B0.',CR,0
+                
+ 37E9 52202D2D20MUSAGE: DB	'R -- copy a file from the host to Exec.  (1.0)',CR,CR
+ 3819 2020205220	DB	'   R <hostfile> [execfile | <d>]',CR
+ 383A 2020205220	DB	'   R <pattern> [<d>]',CR,CR
+ 3850 2020205220	DB	'   R notes.txt          host notes.txt -> notes.TX',CR
+ 3883 2020205220	DB	'   R FOO.GO <2>BAR.GO   to drive 2, under another name',CR
+ 38BA 2020205220	DB	'   R SRC/FOO.AS         out of a folder of hostdir',CR
+ 38ED 2020205220	DB	'   R notes.txt <2>      to drive 2, as notes.TX',CR
+ 391D 2020205220	DB	'   R *.TX [<2>]         every match',CR,CR
+ 3942 5458204544	DB	'TX ED HF AS BS are text: LF becomes CR. HDIR lists the'
+ 3978 20686F7374	DB	' host.',CR,0
+                
+ 3980 523A2000  MPFX:	DB	'R: ',0
+ 3984 202D3E2000MARROW: DB	' -> ',0
+ 3989 2020207465MTEXT:	DB	'   text, ',0
+ 3993 2020206269MBIN:	DB	'   binary, ',0
+ 399F 2073656374MSECS:	DB	' sectors, ',0
+ 39AA 2062797465MBYTES: DB	' bytes',CR,0
+ 39B2 523A2000  MERR:	DB	'R: ',0
+                
+ 39B6 523A206120MEWILD: DB	'R: a wildcard copies each file under its own name.',CR
+ 39E9 2020204769	DB	'   Give no second name.',CR,0
+ 3A02 523A206120MEWORD: DB	'R: a name is too long.',CR,0
+ 3A1A 523A206E6FMENONM: DB	'R: no Exec name can be made from that name. Give one.'
+ 3A4F 0D00      	DB	CR,0
+ 3A51 523A207468MEBIG:	DB	'R: the file is too big for memory.',CR,0
+ 3A75 523A207468MEREPL: DB	'R: the file on the disk is smaller. DELETE it, then R'
+ 3AAA 2061676169	DB	' again.',CR,0
+                
+                ;---- variables --------------------------------------------------------
+ 3AB3           SAVSP:	DS	2		; Exec's SP at the start
+ 3AB5           SAVPV:	DS	2		; Exec's Ctrl-Y vector
+ 3AB7           LASTPG: DS	1		; the last page BUF can use
+ 3AB8           EGIVEN: DS	1		; 1 if an Exec name was typed
+ 3AB9           EDRV:	DS	3		; a drive alone, as <2>, or 0
+ 3ABC           NAMST:	DS	2		; -> where the name starts in ENAME
+ 3ABE           EPTR:	DS	2		; -> it, on the command line
+ 3AC0           BASEP:	DS	2		; -> the last part of HNAME
+ 3AC2           DOTP:	DS	2		; -> its last '.', or 0
+ 3AC4           TXTF:	DS	1		; 1 for a text file
+ 3AC5           LASTCR: DS	1		; 1 if the last byte was a CR
+ 3AC6           BYTES:	DS	2		; the bytes from the host
+ 3AC8           NEWSEC: DS	1		; the sectors to write
+ 3AC9           GFCMD:	DS	1		; GFNEW or GFREPL
+ 3ACA           EXTPTR: DS	2		; -> the extension in FDE
+                
+                ; The fields from the FDE, in the FDE's order. Keep the order.
+ 3ACC           FNEXT:	DS	2		; the extension
+ 3ACE           DSKADR: DS	2		; the first sector
+ 3AD0           NUMSEC: DS	2		; the sectors
+ 3AD2           LDADDR: DS	2		; the load address
+ 3AD4           STADDR: DS	2		; the start address
+                
+ 3AD6           FDE:	DS	44		; the FDE from Gfid
+ 3B02           HNAME:	DS	HNMAX+1		; the host name, the pattern, or a match
+ 3B43           ENAME:	DS	ENMAX		; the Exec name, ended with CR
+ 3B6B           IDBUF:	DS	IDMAX+1
+ 3B8C           NUMBUF: DS	6
+ 3B92           NUMEND: DS	1		; PRDEC ends here
+                
+                ; BUF goes from the next page to LASTPG. The file is read into it.
+ 3C00           	ORG	($+0FFH) AND 0FF00H
+ 3C00 =         BUF	EQU	$
+                
+ 3C00           	END

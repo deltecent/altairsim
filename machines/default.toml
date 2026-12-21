@@ -189,7 +189,7 @@ drives = 4
 #     W  FOO.ASM        CP/M -> host
 #     HDIR              what is on the host
 #
-# ...typed at the A> prompt, from cpm/hostbridge/*.ASM. They are ours, they are 8080,
+# ...typed at the A> prompt, from hostbridge/cpm/*.ASM. They are ours, they are 8080,
 # and they do every file operation through BDOS -- so they work on this 8" controller,
 # on the minidisk, and on any BIOS anybody writes later.
 #
