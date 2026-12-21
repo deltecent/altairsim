@@ -12,7 +12,7 @@ what the program is first, read [What altairsim is](introduction.md).
 1. [What altairsim is](introduction.md): what the program does, and what it does not do.
 2. [What is in the package](package.md): the program, the documents, the built-in machines, the
    examples, and what is not in the package.
-3. [Running it](running.md): unzip the package and run the program.
+3. [Running it](running.md): download the package, unpack it and run the program.
 4. [Quick start](quick-start.md): CP/M with one command. Stop with `Ctrl-E`, continue with
    `RUN`, leave with `QUIT`.
 5. [Quick reference](ref/cheatsheet.md): the command line, every command, the outline of a

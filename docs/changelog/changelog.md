@@ -12,6 +12,12 @@ register, the bit or the command that was wrong.
 
 ## Unreleased
 
+**The Quick Start tells you where to get the package and how to unpack it.** `QUICK-START.pdf`
+and the *Running it* chapter of the *User Manual* now give the download address,
+https://altairsim.com, and the file for each computer. They also give the commands that unpack
+the file on macOS, Linux and Windows. A new section tells you how to put the program on your
+`PATH`, so that you can type `altairsim` in any folder.
+
 **New board: the PolyMorphic Systems Video Terminal Interface, `polyvti`.** It is the screen and the
 keyboard port of the POLY 88 and the System 88, and it also works in an Altair. It shows 16 lines of
 64 characters from 1K of memory, with block graphics of 128 by 48. The `base` property moves the
