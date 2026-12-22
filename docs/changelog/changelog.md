@@ -158,8 +158,10 @@ starts as it does at power-on.
 divides decimal values of 2 to 14 digits for North Star `FPBASIC`. It decodes the 16 bytes from
 `DFF0` to `DFFF` in memory, and takes its operands from the memory reads that the program makes. Add it
 with `BOARDS ADD fpb fpb0`. For the `FPBASIC` of North Star DOS, set `base=EFF0`. Every
-`FPBASIC` reads `EFFE` and `EFFD`, but the FPB-A manual gives only `+2` and `+1`. The board
-therefore answers RESTART at `+2`, `+6`, `+A` and `+E`, and DATAIN at `+1`, `+5`, `+9` and `+D`. At the default `DFF0`, no RAM can be in the page of the board, so RAM must end at `DEFF`.
+`FPBASIC` reads `EFFE` and `EFFD`, but the FPB-A manual's text gives only `+2` and `+1`. The
+board's schematic decodes A1 as RESTART and A0 as DATAIN, and does not decode A3 and A2. The
+board therefore answers RESTART at `+2`, `+6`, `+A` and `+E`, and DATAIN at `+1`, `+5`, `+9` and
+`+D`. A read at `+3`, `+7`, `+B` or `+F` is both. At the default `DFF0`, no RAM can be in the page of the board, so RAM must end at `DEFF`.
 
 ## 1.4.1
 

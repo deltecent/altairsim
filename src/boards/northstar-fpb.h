@@ -6,7 +6,8 @@
 //
 // MEMORY-MAPPED, READS ONLY. The board owns the 16 bytes xFF0-xFFF, where the jumpers
 // set x (A15-A12). A read of xFF2 is RESTART. A read of xFF1 is DATAIN: the status
-// byte, then the result. Both are aliased in the block (see ALIASES below). The manual gives no write function, so writes are not decoded.
+// byte, then the result. Both are aliased in the block (see ALIASES below). The manual gives
+// no write function, so writes are not decoded.
 //
 // THE OPERANDS ARE SNOOPED, NOT WRITTEN. After RESTART, every memory read that is not an
 // opcode fetch (SM1) and not a DMA cycle (pHLDA) is the next byte: the command byte,
@@ -24,10 +25,13 @@
 // THE PAGE DECODE IS NOT UNIFORM: 16 bytes of one page. The memory board decodes whole
 // pages, so RAM must end at xF00, or it decodes the block too.
 //
-// ALIASES. A3 and A2 are not decoded: RESTART is xFF2, xFF6, xFFA and xFFE, and DATAIN is
-// xFF1, xFF5, xFF9 and xFFD. The manual gives xFF2 and xFF1 only, but its own check-out
-// runs the factory FPBASIC, and every FPBASIC found reads EFFE and polls EFFD. The pairs
-// differ only in A3 and A2. The schematics are missing from the scan, so this is inferred.
+// ALIASES. The schematic (Rev 5 manual, Appendix C, p. 25) decodes A15-A4 only. Inside the
+// block, A1 alone makes GO (RESTART) and A0 alone drives the busy/done response (DATAIN):
+//   A1 A0 = 0 1   DATAIN    xFF1, xFF5, xFF9, xFFD
+//   A1 A0 = 1 0   RESTART   xFF2, xFF6, xFFA, xFFE
+//   A1 A0 = 1 1   both: the read gives the response, and the board restarts
+//   A1 A0 = 0 0   nothing, and the board drives nothing
+// The manual's text gives xFF2 and xFF1 only. Every FPBASIC found reads EFFE and polls EFFD.
 //
 // NO RESET LINE. The manual's list of S-100 signals has no RESET* and no POC*, so a bus
 // reset does not touch the board. Only a RESTART read, or power, starts it over.
@@ -72,9 +76,9 @@ public:
     Phase phase() const { return phase_; }
 
 private:
-    // Inside the block only: A3 and A2 are not decoded (ALIASES above).
-    static bool isRestart(uint16_t addr) { return (addr & 0x3) == 0x2; }
-    static bool isDatain(uint16_t addr) { return (addr & 0x3) == 0x1; }
+    // Inside the block only: A1 is RESTART and A0 is DATAIN (ALIASES above).
+    static bool isRestart(uint16_t addr) { return (addr & 0x2) != 0; }
+    static bool isDatain(uint16_t addr) { return (addr & 0x1) != 0; }
     int need() const { return 1 + 2 * fpbBytes(cmd_); }  // command + right + left
     void take(uint8_t byte);
 

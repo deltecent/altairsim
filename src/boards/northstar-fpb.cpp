@@ -8,7 +8,7 @@ namespace altair {
 
 // ---------------------------------------------------------------------------
 // Bus: memory reads of xFF0-xFFF. reference/NorthStar FPB-A Manual.md §1, §2.
-// RESTART and DATAIN are aliased four times each: see ALIASES in the header.
+// A1 is RESTART and A0 is DATAIN, from the schematic: see ALIASES in the header.
 // ---------------------------------------------------------------------------
 bool NorthStarFpb::decodes(const BusCycle& c) const {
     if (!enabled_) return false;
@@ -16,8 +16,10 @@ bool NorthStarFpb::decodes(const BusCycle& c) const {
 }
 
 uint8_t NorthStarFpb::read(const BusCycle& c) {
-    // The manual does not say what the other addresses, or the RESTART read itself, put
-    // on DI. They read FF here, as a bus with nothing driving it does.
+    // Only A0 enables the board's drivers (schematic, p. 25). The other reads, RESTART
+    // included, drive nothing, and read FF, as a bus with nothing driving it does. A read
+    // with A1 and A0 both set gives the response here, then restarts in snoop(), which
+    // the bus calls after read().
     if (!isDatain(c.addr)) return 0xFF;
 
     // Before the answer, DATAIN is the "busy response": RD = 0, and the other bits are
@@ -128,7 +130,8 @@ std::vector<Property> NorthStarFpb::properties() {
     Property x;
     x.name  = "base";
     x.help  = "The first address of the 16-byte block (jumpers 15..12 set A15..A12): "
-              "0FF0, 1FF0 ... FFF0. RESTART is +2, +6, +A or +E, and DATAIN is +1, +5, +9 or +D. "
+              "0FF0, 1FF0 ... FFF0. A read with A1 set is RESTART (+2, +6, +A, +E), and a read with "
+              "A0 set is DATAIN (+1, +5, +9, +D). +3, +7, +B and +F are both. "
               "Default DFF0";
     x.kind  = Kind::Int;
     x.radix = 16;  // ON THE WIRE -> HEX (DESIGN.md 10.0.1)
@@ -202,8 +205,8 @@ std::vector<std::string> NorthStarFpb::statusLines() const {
 std::vector<MapEntry> NorthStarFpb::memMap() const {
     return {
         {(uint32_t)base_, (uint32_t)(base_ + 0xF), "read",
-         "FPB-A -- DATAIN at +1/5/9/D, RESTART at +2/6/A/E; operands are taken from data "
-         "reads"},
+         "FPB-A -- DATAIN at +1/5/9/D, RESTART at +2/6/A/E, both at +3/7/B/F; operands are "
+         "taken from data reads"},
     };
 }
 

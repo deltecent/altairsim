@@ -170,9 +170,9 @@ void busTests() {
     {
         Rig g;
         CHECK(g.m.bus.memRead(0xDFF0) == 0xFF && g.m.bus.memRead(0xDFF4) == 0xFF &&
-                  g.m.bus.memRead(0xDFFF) == 0xFF,
-              "the other addresses of the block read FF");
-        CHECK(g.m.bus.lastResponder() == g.fpb, "and the board drives them");
+                  g.m.bus.memRead(0xDFFC) == 0xFF,
+              "the A1 A0 = 00 addresses of the block read FF");
+        CHECK(g.m.bus.lastResponder() == g.fpb, "and the board decodes them");
         CHECK(g.m.bus.memRead(0xDFEF) == 0xFF && g.m.bus.lastResponder() == nullptr,
               "DFEF, below the block, is not decoded");
         CHECK(g.m.bus.memRead(0xE000) == 0xFF && g.m.bus.lastResponder() == nullptr,
@@ -307,7 +307,7 @@ void busTests() {
         CHECK(setProperty(*g.fpb, "base", "FFF0", g.err), "FFF0, all four jumpers G");
     }
 
-    SECTION("FPB-A board -- RESTART and DATAIN are aliased: A3 and A2 are not decoded");
+    SECTION("FPB-A board -- A1 is RESTART, A0 is DATAIN: A3 and A2 are not decoded");
     {
         Rig g;
         CHECK(setProperty(*g.fpb, "base", "EFF0", g.err), "base = EFF0");
@@ -334,13 +334,38 @@ void busTests() {
             CHECK(res == V({0x40, 0x67, 0x66, 0x66, 0x66}), "2 / 3 = .66666667 at the aliases");
         }
 
-        // The other addresses read FF and start nothing.
+        // A1 A0 = 00: the board drives nothing, starts nothing, and takes no byte.
         g.m.bus.memRead(0xEFFE);
         g.feed(0x84);
-        for (uint16_t a : {0xEFF0, 0xEFF3, 0xEFF4, 0xEFF7, 0xEFF8, 0xEFFB, 0xEFFC, 0xEFFF}) {
-            CHECK(g.m.bus.memRead(a) == 0xFF, "a non-RESTART, non-DATAIN address reads FF");
+        for (uint16_t a : {0xEFF0, 0xEFF4, 0xEFF8, 0xEFFC}) {
+            CHECK(g.m.bus.memRead(a) == 0xFF, "an A1 A0 = 00 address reads FF");
         }
         CHECK(g.fpb->phase() == NorthStarFpb::Phase::Intake, "and starts nothing over");
+        g.feed(V({0x41, 0x00, 0x00, 0x00, 0x30}), 5);
+        g.feed(V({0x41, 0x00, 0x00, 0x00, 0x20}), 5);
+        CHECK(g.m.bus.memRead(0xEFF1) == 0x80, "the 00 reads were not operands: RD");
+
+        // A1 A0 = 11: the read gives the DATAIN response, and the board restarts.
+        for (uint16_t a : {0xEFF3, 0xEFF7, 0xEFFB, 0xEFFF}) {
+            // With a result ready: the status byte, then a new operation.
+            g.m.bus.memRead(0xEFF2);
+            g.feed(0x84);
+            g.feed(V({0x41, 0x00, 0x00, 0x00, 0x30}), 5);
+            g.feed(V({0x41, 0x00, 0x00, 0x00, 0x20}), 5);
+            CHECK(g.m.bus.memRead(a) == 0x80, "an 11 read gives the status: RD");
+            CHECK(g.fpb->phase() == NorthStarFpb::Phase::Intake, "and restarts");
+            // While busy: the busy response, then a new operation that runs.
+            g.feed(0x84);
+            CHECK(g.m.bus.memRead(a) == 0x00, "an 11 read while busy gives RD = 0");
+            CHECK(g.fpb->phase() == NorthStarFpb::Phase::Intake, "and restarts again");
+            g.feed(0x84);
+            g.feed(V({0x41, 0x00, 0x00, 0x00, 0x30}), 5);
+            g.feed(V({0x41, 0x00, 0x00, 0x00, 0x20}), 5);
+            CHECK(g.m.bus.memRead(0xEFFD) == 0x80, "the restarted operation runs: RD");
+            FpbValue res{};
+            for (int i = 0; i < 5; ++i) res[(size_t)i] = g.m.bus.memRead(0xEFFD);
+            CHECK(res == V({0x40, 0x67, 0x66, 0x66, 0x66}), "2 / 3 = .66666667 after an 11 read");
+        }
     }
 
     SECTION("FPB-A board -- SNAPSHOT and RESTORE in the middle of an operation");

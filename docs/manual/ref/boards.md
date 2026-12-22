@@ -1828,7 +1828,7 @@ North Star FPB-A: a hardware floating point board that adds, subtracts, multipli
 
 | Key | Kind | Default | Legal | Meaning |
 |---|---|---|---|---|
-| `base` | int | `0xDFF0` | `0xFF0` .. `0xFFF0` | The first address of the 16-byte block (jumpers 15..12 set A15..A12): 0FF0, 1FF0 ... FFF0. RESTART is +2, +6, +A or +E, and DATAIN is +1, +5, +9 or +D. Default DFF0 |
+| `base` | int | `0xDFF0` | `0xFF0` .. `0xFFF0` | The first address of the 16-byte block (jumpers 15..12 set A15..A12): 0FF0, 1FF0 ... FFF0. A read with A1 set is RESTART (+2, +6, +A, +E), and a read with A0 set is DATAIN (+1, +5, +9, +D). +3, +7, +B and +F are both. Default DFF0 |
 
 
 ### `hostbridge`
