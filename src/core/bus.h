@@ -269,6 +269,15 @@ public:
     // A board's pHOLD moved. Called by Board::holdChanged(), and by nothing else.
     void holdWireChanged(bool pulling) { holdCount_ += pulling ? 1 : -1; }
 
+    // pHLDA (pin 26): HIGH while a board pulling pHOLD has been granted the bus. It is a
+    // wire every card can see, not a tag on the cycle -- BusCycle still carries no origin.
+    // A card that watches the bus reads it in snoop() to tell a DMA cycle from the CPU's:
+    // the North Star FPB-A takes no operand byte from a cycle with pHLDA high.
+    //
+    // Driven by the run loop's grant (Debugger::serviceDma()), and by nothing else.
+    bool hlda() const { return hlda_; }
+    void setHlda(bool granted) { hlda_ = granted; }
+
     // ---- PRDY/XRDY (pins 72/3) -- READY, AND THE WAIT STATES IT COSTS ----
     //
     // A slow board pulls READY low in the cycle it is decoded, and the CPU idles in Tw
@@ -504,6 +513,9 @@ private:
     // by holdWireChanged(); read once per instruction as holdPending(), so a machine
     // with no DMA card in it pays a single integer test and never a per-board poll.
     int holdCount_ = 0;
+
+    // pHLDA, as the grant loop drives it (hlda()).
+    bool hlda_ = false;
 
     // READY wait states pushed by the boards for the cycles of the instruction in
     // flight (addWaitStates()); the run loop drains it at the boundary.

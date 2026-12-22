@@ -257,6 +257,12 @@ The boards are in groups, in the same order as the sections below.
 | `ss1` | CompuPro System Support 1: a real-time clock, a serial channel, an interval timer, two interrupt controllers and a math socket |
 | `rtc100` | SciTronics RTC-100: a battery-backed real-time clock, with an optional interrupt each second |
 
+**Arithmetic**
+
+| Type | What it is |
+|---|---|
+| `fpb` | North Star FPB-A: decimal floating point arithmetic for North Star BASIC |
+
 **Host integration**
 
 | Type | What it is |
@@ -3752,6 +3758,79 @@ It can also **interrupt once a second**, to drive a clock display in the backgro
 the `RST` that it gives the processor (0 to 7, the INT switch of the board). The manual of the
 board says that 0 and 7 are often used by other things. With `interrupt` set to `none`, the
 board never interrupts, and it still keeps the correct time.
+
+## Arithmetic
+
+A board that does arithmetic for the guest. The `ss1` board also has a socket for a math chip.
+
+### `fpb`: North Star FPB-A floating point board
+
+A **floating point board** for North Star BASIC. It adds, subtracts, multiplies and divides
+**decimal** values of 2 to 14 digits. North Star DOS has a version of BASIC for it, `FPBASIC`,
+which works in 8 digits.
+
+The board decodes **16 bytes of memory**, not I/O ports. Two settings place it:
+
+| Setting | Values | What it does |
+|---|---|---|
+| `base` | `0FF0`, `1FF0` … `FFF0`. Default `DFF0` | The first address of the 16 bytes. The jumpers of the real board set only the top hex digit, so `base` must end in `FF0`. |
+| `decode` | `fpb-a` (default), `horizon` | Which two addresses in the block start an operation (RESTART) and give the result (DATAIN). `fpb-a` is `base+2` and `base+1`, as in the FPB-A manual. `horizon` is `base+E` and `base+D`. |
+
+**For the `FPBASIC` of North Star DOS, set `base=EFF0` and `decode=horizon`.** Every copy of
+`FPBASIC` on the North Star DOS disks reads the board at `EFFE` and `EFFD`. The board in the
+FPB-A manual cannot be set to those addresses, so these copies were made for a changed
+board. No manual for the changed board has been found. `decode=horizon`
+gives the two addresses that these copies use.
+
+```
+altairsim> BOARDS ADD fpb fpb0
+altairsim> SET fpb0 base=EFF0
+altairsim> SET fpb0 decode=horizon
+```
+
+In a machine file:
+
+```toml
+[[board]]
+type   = "fpb"
+id     = "fpb0"
+base   = 0xEFF0
+decode = "horizon"
+```
+
+At `EFF0`, the board is above the 56K of RAM of the `northstar` and `northstardd` machines, so
+you add only the board. Boot North Star DOS, type `GO FPBASIC`, then `PRINT 2/3`. With the
+board, BASIC prints ` .66666667`. With no board, or with the wrong `base` or `decode`, it
+prints `NUMERIC OV ERROR`.
+
+**No RAM can be in the page of the board.** The `memory` board decodes whole pages of 256
+bytes. RAM in the page of the board also answers the reads of the board, and the guest gets
+wrong results. For `base=DFF0`, RAM must end at `DEFF`. The `northstar` and `northstardd`
+machines have 56K of RAM, to `DFFF`. To put the board at `DFF0` in one of them, replace the
+memory board in your machine file. A `type` with the `id` of the base replaces the whole board.
+A `[[board.region]]` alone adds a region and keeps the 56K region.
+
+```toml
+[[board]]
+type = "memory"
+id   = "mem0"
+fill = "random"
+
+  [[board.region]]
+  type = "ram"
+  at   = 0000
+  size = "57088"              # 0000-DEFF
+```
+
+**The board takes its operands from the bus.** A program reads RESTART. After that, the board
+takes the byte of each memory read that is not the first byte of an instruction. The first
+byte is the command, and the next bytes are the two values. The program then reads the status
+and the result from DATAIN. A program written for the board does this for you.
+
+The board gives the answer **at once**. The real board took some microseconds, and a program
+waits for it, so a program written for the board gets the same bytes. A RESET does not change
+the board, because the real board has no reset line. `SHOW <id>` gives the step of the current
+operation, the command byte and the status.
 
 ## Host integration
 

@@ -95,6 +95,20 @@ private:
     uint64_t gap_ = 40;
 };
 
+// A card that only watches the backplane, and writes down pHLDA for each memory read
+// it sees: the way the North Star FPB-A tells a DMA cycle from the CPU's.
+class HldaWatcher : public Board {
+public:
+    std::string type() const override { return "test-hlda"; }
+    std::vector<Property> properties() override { return {}; }
+    bool wantsSnoop() const override { return true; }
+    void snoop(const BusCycle& c) override {
+        if (c.type != Cycle::MemRead || !bus_) return;
+        if (bus_->hlda()) ++dmaReads; else ++cpuReads;
+    }
+    int dmaReads = 0, cpuReads = 0;
+};
+
 // 64K of RAM and an 8080, built by hand -- same shape as test_debug's Rig, with a
 // DMA controller attached and a recognizable pattern laid down for it to move.
 struct Rig {
@@ -246,5 +260,38 @@ void test_dma() {
         CHECK(r.why == StopReason::Breakpoint && r.bp == bp,
               "the DMA's write to the destination tripped the breakpoint");
         CHECK(g.m.bus.memRead(Rig::kDst) == 0x40, "and the write itself landed -- not rolled back");
+    }
+
+    SECTION("pHLDA -- high on the backplane for every granted cycle, and only then");
+
+    // NOP ; HLT makes two CPU opcode fetches. The burst makes 16 reads of its own. A card watching the bus must see the
+    // 16 with pHLDA high and the CPU's with it low, and the wire must be low again after.
+    {
+        Rig g;
+        HldaWatcher w;
+        w.id = "watch0";
+        g.m.bus.attach(&w);
+        g.load({0x00, 0x76});
+        g.m.cpu()->setPc(0);
+        g.dma.start(Rig::kSrc, Rig::kDst, Rig::kLen, /*cycleSteal=*/false);
+
+        RunResult r = g.m.debug.run(0);
+        CHECK(r.why == StopReason::Halted, "the run reaches the HLT");
+        CHECK(w.dmaReads == (int)Rig::kLen, "every one of the 16 DMA reads had pHLDA high");
+        CHECK(w.cpuReads >= 2, "the CPU's opcode fetches had it low");
+        CHECK(!g.m.bus.hlda(), "and pHLDA is low once the grant is over");
+        g.m.bus.detach(&w);
+    }
+
+    SECTION("pHLDA -- low again after a breakpoint stops the run on a DMA cycle");
+    {
+        Rig g;
+        g.load({0x00, 0x00, 0x00, 0x76});
+        g.m.cpu()->setPc(0);
+        g.m.debug.add(BreakKind::MemWrite, Rig::kDst, Rig::kDst);
+        g.dma.start(Rig::kSrc, Rig::kDst, Rig::kLen, /*cycleSteal=*/false);
+        RunResult r = g.m.debug.run(0);
+        CHECK(r.why == StopReason::Breakpoint, "the DMA write tripped the breakpoint");
+        CHECK(!g.m.bus.hlda(), "and pHLDA did not stay high with the run stopped");
     }
 }
