@@ -79,6 +79,23 @@ void test_srec() {
         CHECK(b.hasStart && b.start == 0x0100, "the S9 start survives the round-trip");
     }
 
+    {
+        // S2/S3 carry 24/32-bit addresses. A data record past FFFF has no memory to
+        // go to, so the load FAILS rather than wrap it onto low memory.
+        Image img;
+        std::string err;
+        CHECK(!loadSrec(sv("S205010000AA4F\nS9030000FC\n"), img, err), "an S2 record at 10000 FAILS");
+        CHECK(err.find("record 1") != std::string::npos, "and it names the record");
+        CHECK(err.find("10000") != std::string::npos, "and the address");
+
+        Image img2;
+        CHECK(!loadSrec(sv("S30600010000AA4E\n"), img2, err), "an S3 record at 10000 FAILS");
+
+        Image img3;
+        CHECK(loadSrec(sv("S20500FFFFAA52\nS9030000FC\n"), img3, err), "an S2 record at FFFF loads");
+        CHECK(img3.bytes.count(0xFFFF) && img3.bytes[0xFFFF] == 0xAA, "at FFFF");
+    }
+
     SECTION("S-record autodetect");
     CHECK(looksLikeSrec(sv("S1060100C3002C09")), "autodetect: S-record");
     CHECK(!looksLikeSrec(sv(":00000001FF")), "an Intel HEX file is not an S-record");

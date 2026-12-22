@@ -118,6 +118,10 @@ starts as it does at power-on.
   ports `08` and `09`, which the `dcdd` also answers. An `IN` from them gave a wrong value. Each line now
   shows `IN` or `OUT`. The MCP tool `bus_contention` reported no ports, and it now reports both
   directions.
+- `LOAD` refuses a HEX or S-record file with a data record past `FFFF`, and names the record. Before,
+  a HEX file with a type 02 segment of `1000`, or an S2 record at `010000`, loaded its bytes at `0000`
+  and printed `(0000-0003)`. A ROM image given to a board is checked in the same way. An unknown HEX
+  record type is now shown in hex: type `0A` was shown as `0x10`.
 
 **New built-in ROMs: the PolyMorphic System 88 ROMs version 8.1**, `polymon81`, `polydisk81-2` and
 `polydisk81-1`, with source that PolyMorphic's MACRO-88 assembler builds to the same bytes. They are
