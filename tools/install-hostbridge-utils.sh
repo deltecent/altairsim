@@ -28,6 +28,7 @@
 # Only ONE hex file is ever on the disk, and it is deleted before the others arrive.
 # The board bootstraps its own utilities, which is a pleasing thing for a board to do.
 # Cost: 10K on the buffered floppy (26K free -> 16K). SIMCLK.COM came later (#918).
+# The four .COM files are erased first, so the space of an old set is free for R.HEX.
 #
 # It is idempotent: LOAD and R both overwrite, so running it twice is running it once.
 
@@ -69,6 +70,12 @@ for img in "$@"; do
   # does. The rod gets eaten and the command behind it survives. (Same trap, same fix, as
   # tests/acceptance/hostbridge.cmake -- feed `LOAD R` raw and it arrives as `OAD`.)
   {
+    # The old utilities go first: this script installs all four again. On a disk that
+    # already has them, their space is what R.HEX and R.COM need together. The example
+    # disk has 6K free, and R.HEX (7K) and R.COM (3K) are on it at the same time.
+    for u in R W HDIR SIMCLK; do
+      printf '%s' "$CR"; printf 'ERA %s.COM\r' "$u"
+    done
     printf '%s' "$CR"; printf 'PIP R.HEX=CON:\r'
     sed 's/$/\r/' "$hb/R.HEX"                      # a command line is CR; a FILE is CRLF
     printf '%s' "$SUB"

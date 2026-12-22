@@ -8,13 +8,16 @@ description: Rules for a text file that a CP/M program will read on an altairsim
 This skill needs the `altairsim` skill, which tells you how to boot a machine and type at it.
 Each rule here was replayed on `examples/cpm/cpm22-buffered.toml`.
 
-A file goes into the guest as it is. The host bridge (`R`) and `PASTE` do not change one
-byte. For this reason, the file must be correct for CP/M before you send it.
+`R` gives a text file CP/M line ends: it puts a CR before each LF that has no CR. It does
+this for the text extensions `ASM` `MAC` `Z80` `HEX` `PRN` `LST` `SYM` `INC` `SUB` `TXT`. It
+also does it for any file when you type `T`: `R PROG.BAS PROG.BAS T`. `PASTE`, and `R` in binary mode, do
+not change one byte. For those, the file must be correct for CP/M before you send it.
 
 ## The rules
 
 1. **End every line with CR/LF.** CP/M programs read CR/LF (`0D 0A`) as the end of a line. A
-   file with LF line ends has no line ends for them.
+   file with LF line ends has no line ends for them. `R` in text mode adds the CRs. A file that
+   you `PASTE`, or that `R` copies in binary mode (`.BAS`, `.DOC`), needs them before you send it.
 2. **Check the line ends after each edit.** Many host editors and edit tools write LF. A file
    that was correct can change when you save it.
 3. **Give the file an 8.3 name in upper case.** CP/M has eight characters for the name and
@@ -60,6 +63,7 @@ The failure has no clear message. These are the signs:
 | Program | What you see |
 |---|---|
 | `ASM` | The line after the banner is `0000`, or correct source lines get an `E` or `S` error. The `.PRN` file is empty or has lines without an address. |
+| `ASM`, a short file | `ASM` prints its banner and does not stop. |
 | `MBASIC`, typed or pasted | All the lines become one program line. `RUN` gives `Syntax error` in that line. |
 | `MBASIC`, `LOAD "NAME"` | `LOAD` prints `Ok`, and `LIST` then shows nothing. |
 

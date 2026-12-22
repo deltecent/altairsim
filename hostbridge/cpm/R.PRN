@@ -3,8 +3,8 @@
                 ;-----------------------------------------------------------------------
                 ; R.COM: copy a file from the host into CP/M.
                 ;
-                ;       R <hostfile> [cpmfile]
-                ;       R <pattern>                     e.g.  R *.ASM     R SRC/*.MAC
+                ;       R <hostfile> [cpmfile] [B|T]
+                ;       R <pattern> [B|T]               e.g.  R *.ASM     R SRC/*.MAC
                 ;
                 ; Part of the altairsim Host Bridge. Assemble it in the machine:
                 ;
@@ -16,6 +16,17 @@
                 ;       1.1  2026-09-20  The CP/M name is folded to upper case.
                 ;       1.2  2026-10-02  A space does not go into a CP/M name.
                 ;       1.3  2026-11-14  The no-board message says what to do.
+                ;       1.4  2026-12-22  T makes CP/M line ends. With no switch, the
+                ;                        extension selects T or B.
+                ;
+                ; B copies every byte. T is for a host text file: a lone LF becomes
+                ; CR LF, a CR LF does not change, and the first ^Z ends the copy. With
+                ; no switch, R looks at the extension of the CP/M name (PICKMD):
+                ;
+                ;   ASM MAC Z80 HEX PRN LST SYM INC SUB TXT     -> T, and R says so
+                ;   anything else                               -> B
+                ;
+                ; This is the list that W uses. A switch always wins over the extension.
                 ;
                 ; R uses only BDOS calls for the disk, and only ports B0H and B1H. It
                 ; does not use the BIOS or a disk controller, so the same R.COM runs on
@@ -64,19 +75,19 @@
                 ;=======================================================================
                 ; MAIN
                 ;=======================================================================
- 0100 310F0A    START:	LXI	SP,STACK
+ 0100 31510C    START:	LXI	SP,STACK
                 
  0103 3E08      	MVI	A,CRESET	; one byte puts the board in a known state
  0105 D3B0      	OUT	HBCMD
                 
- 0107 CD1002    	CALL	IDENT		; exits if there is no board
- 010A CD7F02    	CALL	PARSE		; the tail -> HNAME, CNAME
+ 0107 CDAA02    	CALL	IDENT		; exits if there is no board
+ 010A CD1903    	CALL	PARSE		; the tail -> HNAME, CNAME
                 
- 010D 3A2309    	LDA	HNAME
+ 010D 3A240B    	LDA	HNAME
  0110 B7        	ORA	A
- 0111 CAE904    	JZ	USAGE		; no arguments
+ 0111 CADD05    	JZ	USAGE		; no arguments
                 
- 0114 CDCF02    	CALL	HASWLD		; a * or ? in the host name?
+ 0114 CDB403    	CALL	HASWLD		; a * or ? in the host name?
  0117 B7        	ORA	A
  0118 C22101    	JNZ	MANY		; yes: walk the host directory
  011B CD6101    	CALL	ONE		; no: one file
@@ -88,14 +99,14 @@
                 ; DIR_FIRST and DIR_NEXT keep their place across an OPEN_READ, so R
                 ; copies each match as the board lists it.
                 ;-----------------------------------------------------------------------
- 0121 3A6409    MANY:	LDA	CNAME
+ 0121 3A650B    MANY:	LDA	CNAME
  0124 B7        	ORA	A
- 0125 C2F404    	JNZ	EWILD		; a wildcard takes no CP/M name
+ 0125 C2E805    	JNZ	EWILD		; a wildcard takes no CP/M name
                 
  0128 3E04      	MVI	A,CDIRF
  012A D3B0      	OUT	HBCMD
- 012C 212309    	LXI	H,HNAME		; the pattern
- 012F CD4402    	CALL	SENDZ
+ 012C 21240B    	LXI	H,HNAME		; the pattern
+ 012F CDDE02    	CALL	SENDZ
                 
  0132 DBB0      MANY1:	IN	HBCMD
  0134 E610      	ANI	HERR
@@ -106,11 +117,11 @@
  013D C25E01    	JNZ	EXIT		; no more names. With no matches at all,
                 				; R comes here on the first pass.
                 
- 0140 212309    	LXI	H,HNAME		; the match replaces the pattern. The
+ 0140 21240B    	LXI	H,HNAME		; the match replaces the pattern. The
  0143 0640      	MVI	B,HNMAX		; board keeps the pattern.
- 0145 CD4D02    	CALL	RECVZ
+ 0145 CDE702    	CALL	RECVZ
                 
- 0148 CDEA02    	CALL	ISDIR		; a folder ends in '/'
+ 0148 CDCF03    	CALL	ISDIR		; a folder ends in '/'
  014B CA5101    	JZ	MANY2		; and is not copied
                 
  014E CD6101    	CALL	ONE
@@ -119,7 +130,7 @@
  0153 D3B0      	OUT	HBCMD
  0155 C33201    	JMP	MANY1
                 
- 0158 CD5A02    MANYE:	CALL	REPERR
+ 0158 CDF402    MANYE:	CALL	REPERR
  015B C35E01    	JMP	EXIT
                 
  015E C30000    EXIT:	JMP	0		; warm boot
@@ -130,112 +141,217 @@
                 ; It runs once for one file, and once for each match of a wildcard.
                 ;=======================================================================
  0161 210000    ONE:	LXI	H,0
- 0164 22FA08    	SHLD	RECS		; records written
- 0167 22FC08    	SHLD	BYTES		; the true host byte count, 24 bits. The
+ 0164 22FB0A    	SHLD	RECS		; records written
+ 0167 22FD0A    	SHLD	BYTES		; the bytes written to CP/M, 24 bits. The
  016A AF        	XRA	A		; last record is padded, so RECS*128 is wrong.
- 016B 32FE08    	STA	BYTES+2
+ 016B 32FF0A    	STA	BYTES+2
                 
                 ; R opens the host file before it changes the CP/M directory. If the
                 ; host file is not there, the CP/M file of that name stays as it was.
  016E 3E01      	MVI	A,CVOPENR
  0170 D3B0      	OUT	HBCMD
- 0172 212309    	LXI	H,HNAME
- 0175 CD4402    	CALL	SENDZ
+ 0172 21240B    	LXI	H,HNAME
+ 0175 CDDE02    	CALL	SENDZ
                 
  0178 DBB0      	IN	HBCMD
  017A E610      	ANI	HERR
- 017C C2C701    	JNZ	ONEBAD		; no such host file, outside the sandbox, ...
+ 017C C2CA01    	JNZ	ONEBAD		; no such host file, outside the sandbox, ...
                 
                 ;---- the CP/M name ----------------------------------------------------
- 017F 3A6409    	LDA	CNAME
+ 017F 3A650B    	LDA	CNAME
  0182 B7        	ORA	A
  0183 CA8C01    	JZ	ONEDER		; no second word: use the host name
- 0186 216409    	LXI	H,CNAME		; the name the user gave
+ 0186 21650B    	LXI	H,CNAME		; the name the user gave
  0189 C38F01    	JMP	ONEFCB
- 018C CDFE02    ONEDER: CALL	BASENM		; SRC/FOO.ASM -> FOO.ASM
- 018F CD2003    ONEFCB: CALL	MKFCB
+ 018C CDE303    ONEDER: CALL	BASENM		; SRC/FOO.ASM -> FOO.ASM
+ 018F CD0504    ONEFCB: CALL	MKFCB
+ 0192 CD6F02    	CALL	PICKMD		; B or T for this file
                 
- 0192 CDC803    	CALL	SAYXFR		; "R: SRC/FOO.ASM -> FOO.ASM"
+ 0195 CDAD04    	CALL	SAYXFR		; "R: SRC/FOO.ASM -> FOO.ASM"
                 
                 ;---- make the CP/M file -----------------------------------------------
                 ; Delete the old file first. BDOS MAKE on a name that exists makes a
                 ; second directory entry with the same name.
- 0195 11FF08    	LXI	D,FCB
- 0198 0E13      	MVI	C,FDELET
- 019A CD0500    	CALL	BDOS		; 0FFH = there was no file. That is fine.
+ 0198 11000B    	LXI	D,FCB
+ 019B 0E13      	MVI	C,FDELET
+ 019D CD0500    	CALL	BDOS		; 0FFH = there was no file. That is fine.
                 
- 019D 11FF08    	LXI	D,FCB
- 01A0 0E16      	MVI	C,FMAKE
- 01A2 CD0500    	CALL	BDOS
- 01A5 FEFF      	CPI	0FFH
- 01A7 CAFF04    	JZ	ENODIR		; directory full
+ 01A0 11000B    	LXI	D,FCB
+ 01A3 0E16      	MVI	C,FMAKE
+ 01A5 CD0500    	CALL	BDOS
+ 01A8 FEFF      	CPI	0FFH
+ 01AA CAFE05    	JZ	ENODIR		; directory full
                 
- 01AA 117A08    	LXI	D,BUF
- 01AD 0E1A      	MVI	C,FSETDMA
- 01AF CD0500    	CALL	BDOS		; BDOS writes each record from BUF
+ 01AD 11750A    	LXI	D,BUF
+ 01B0 0E1A      	MVI	C,FSETDMA
+ 01B2 CD0500    	CALL	BDOS		; BDOS writes each record from BUF
                 
- 01B2 CDCB01    	CALL	COPY
- 01B5 D8        	RC			; CY = the copy failed and said so
+ 01B5 CDCE01    	CALL	COPY
+ 01B8 D8        	RC			; CY = the copy failed and said so
                 
- 01B6 11FF08    	LXI	D,FCB
- 01B9 0E10      	MVI	C,FCLOSE
- 01BB CD0500    	CALL	BDOS
- 01BE FEFF      	CPI	0FFH
- 01C0 CA0B05    	JZ	ECLOSE
+ 01B9 11000B    	LXI	D,FCB
+ 01BC 0E10      	MVI	C,FCLOSE
+ 01BE CD0500    	CALL	BDOS
+ 01C1 FEFF      	CPI	0FFH
+ 01C3 CA0A06    	JZ	ECLOSE
                 
- 01C3 CDE903    	CALL	SAYREC		; "3 records, 300 bytes"
- 01C6 C9        	RET
+ 01C6 CDDD04    	CALL	SAYREC		; "3 records, 300 bytes"
+ 01C9 C9        	RET
                 
- 01C7 CD5A02    ONEBAD: CALL	REPERR
- 01CA C9        	RET
+ 01CA CDF402    ONEBAD: CALL	REPERR
+ 01CD C9        	RET
                 
                 ;-----------------------------------------------------------------------
                 ; COPY: the host stream -> CP/M records. Returns CY on failure.
                 ;
                 ; The board reads the whole file into memory when OPEN_READ commits.
                 ; DAV clear means the end of the data, so R does not wait for DAV.
+                ;
+                ; In T mode a lone LF becomes CR LF, so one byte from the host can be
+                ; two bytes in CP/M, and the two can be in different records. PUTB
+                ; stores one byte at a time and writes each record when it is full.
                 ;-----------------------------------------------------------------------
- 01CB DBB0      COPY:	IN	HBCMD
- 01CD E602      	ANI	DAV
- 01CF C8        	RZ			; no more data: done, no carry. An empty
-                				; host file makes an empty CP/M file.
+ 01CE AF        COPY:	XRA	A
+ 01CF 32FA0A    	STA	PREVCR		; no CR before the first byte
+ 01D2 21750A    	LXI	H,BUF		; start a record
+ 01D5 22F50A    	SHLD	BUFP
+ 01D8 3E80      	MVI	A,RECLEN
+ 01DA 32F70A    	STA	BUFN
                 
- 01D0 217A08    	LXI	H,BUF		; start a record
- 01D3 0680      	MVI	B,RECLEN
+ 01DD DBB0      CP1:	IN	HBCMD
+ 01DF E602      	ANI	DAV
+ 01E1 CA3702    	JZ	FLUSH		; no more data. An empty host file makes
+                				; an empty CP/M file.
+ 01E4 DBB1      	IN	HBDATA
+ 01E6 47        	MOV	B,A		; the byte
+ 01E7 3AF80A    	LDA	XMODE		; (LDA does not change the flags)
+ 01EA FE54      	CPI	'T'
+ 01EC 78        	MOV	A,B		; (MOV does not change the flags)
+ 01ED C21702    	JNZ	CPPUT		; B: every byte as it is
                 
- 01D5 DBB0      CP1:	IN	HBCMD
- 01D7 E602      	ANI	DAV
- 01D9 CAEC01    	JZ	CPPAD		; the data ended in the record: pad it
- 01DC DBB1      	IN	HBDATA
- 01DE 77        	MOV	M,A
- 01DF 23        	INX	H
- 01E0 05        	DCR	B
- 01E1 C2D501    	JNZ	CP1
- 01E4 3E80      	MVI	A,RECLEN	; a full record: count 128 bytes
- 01E6 CD0204    	CALL	ADDBYT
- 01E9 C3FA01    	JMP	CPWRIT
+ 01F0 FE1A      	CPI	CPMEOF
+ 01F2 CA3702    	JZ	FLUSH		; T: a ^Z ends the text
+ 01F5 FE0A      	CPI	LF
+ 01F7 C20902    	JNZ	CPT1
+ 01FA 3AFA0A    	LDA	PREVCR
+ 01FD B7        	ORA	A
+ 01FE C20702    	JNZ	CPLF		; CR LF: it is already a CP/M line end
+ 0201 3E0D      	MVI	A,CR		; a lone LF: put a CR in front of it
+ 0203 CD1E02    	CALL	PUTB
+ 0206 D8        	RC
+ 0207 3E0A      CPLF:	MVI	A,LF
                 
-                ; Pad the rest of the last record with ^Z. CP/M keeps no byte count, and
-                ; TYPE and ED stop at the ^Z.
- 01EC 3E80      CPPAD:	MVI	A,RECLEN	; count only the bytes from the host:
- 01EE 90        	SUB	B		; 128 - the slots left.
- 01EF CD0204    	CALL	ADDBYT		; ADDBYT keeps B and HL for the pad below.
- 01F2 3E1A      	MVI	A,CPMEOF
- 01F4 77        CPPAD1: MOV	M,A
- 01F5 23        	INX	H
- 01F6 05        	DCR	B
- 01F7 C2F401    	JNZ	CPPAD1
+ 0209 47        CPT1:	MOV	B,A		; PREVCR = 1 if this byte is a CR
+ 020A 0E00      	MVI	C,0
+ 020C FE0D      	CPI	CR
+ 020E C21202    	JNZ	CPT2
+ 0211 0C        	INR	C
+ 0212 79        CPT2:	MOV	A,C
+ 0213 32FA0A    	STA	PREVCR
+ 0216 78        	MOV	A,B
                 
- 01FA 11FF08    CPWRIT: LXI	D,FCB
- 01FD 0E15      	MVI	C,FWRITE
- 01FF CD0500    	CALL	BDOS
- 0202 B7        	ORA	A
- 0203 C20505    	JNZ	EDISK		; disk full, or read-only
+ 0217 CD1E02    CPPUT:	CALL	PUTB
+ 021A D8        	RC			; the disk is full, and R said so
+ 021B C3DD01    	JMP	CP1
                 
- 0206 2AFA08    	LHLD	RECS
- 0209 23        	INX	H
- 020A 22FA08    	SHLD	RECS
- 020D C3CB01    	JMP	COPY		; the next record
+                ;-----------------------------------------------------------------------
+                ; PUTB: put the byte in A into the record. When the record is full,
+                ; write it. Returns CY on failure.
+                ;-----------------------------------------------------------------------
+ 021E 2AF50A    PUTB:	LHLD	BUFP
+ 0221 77        	MOV	M,A
+ 0222 23        	INX	H
+ 0223 22F50A    	SHLD	BUFP
+ 0226 21F70A    	LXI	H,BUFN
+ 0229 35        	DCR	M		; one slot fewer
+ 022A CA2F02    	JZ	PBFULL
+ 022D B7        	ORA	A		; clear CY: no error
+ 022E C9        	RET
+ 022F 3E80      PBFULL: MVI	A,RECLEN	; a full record: count 128 bytes
+ 0231 CDF604    	CALL	ADDBYT
+ 0234 C34F02    	JMP	WREC		; tail call
+                
+                ;-----------------------------------------------------------------------
+                ; FLUSH: write the last record, if it has any bytes in it. Pad the rest
+                ; of it with ^Z. CP/M keeps no byte count, and TYPE and ED stop at the
+                ; ^Z. Returns CY on failure.
+                ;-----------------------------------------------------------------------
+ 0237 3AF70A    FLUSH:	LDA	BUFN
+ 023A FE80      	CPI	RECLEN
+ 023C C8        	RZ			; the record is empty: CY is clear
+ 023D 47        	MOV	B,A		; B = the slots left
+ 023E 3E80      	MVI	A,RECLEN	; count only the bytes that R stored:
+ 0240 90        	SUB	B		; 128 - the slots left.
+ 0241 CDF604    	CALL	ADDBYT		; ADDBYT keeps B.
+ 0244 2AF50A    	LHLD	BUFP
+ 0247 3E1A      	MVI	A,CPMEOF
+ 0249 77        FL1:	MOV	M,A
+ 024A 23        	INX	H
+ 024B 05        	DCR	B
+ 024C C24902    	JNZ	FL1
+                				; and on into WREC
+                
+                ;-----------------------------------------------------------------------
+                ; WREC: write BUF as the next CP/M record, and start a new record.
+                ; Returns CY on failure.
+                ;-----------------------------------------------------------------------
+ 024F 11000B    WREC:	LXI	D,FCB
+ 0252 0E15      	MVI	C,FWRITE
+ 0254 CD0500    	CALL	BDOS
+ 0257 B7        	ORA	A
+ 0258 C20406    	JNZ	EDISK		; disk full, or read-only
+                
+ 025B 2AFB0A    	LHLD	RECS
+ 025E 23        	INX	H
+ 025F 22FB0A    	SHLD	RECS
+ 0262 21750A    	LXI	H,BUF
+ 0265 22F50A    	SHLD	BUFP
+ 0268 3E80      	MVI	A,RECLEN
+ 026A 32F70A    	STA	BUFN
+ 026D B7        	ORA	A		; clear CY: no error
+ 026E C9        	RET
+                
+                ;-----------------------------------------------------------------------
+                ; PICKMD: set XMODE, the mode for the file in FCB.
+                ;
+                ; A switch decides. With no switch, R looks for the extension in
+                ; EXTTAB. On the list is T, and AUTO is set so SAYXFR says so. Off the
+                ; list is B. This is the PICKMD of W.
+                ;-----------------------------------------------------------------------
+ 026F AF        PICKMD: XRA	A
+ 0270 32F90A    	STA	AUTO
+ 0273 3A2D06    	LDA	MODSET
+ 0276 B7        	ORA	A
+ 0277 3A2C06    	LDA	MODE		; (LDA does not change the flags)
+ 027A C2A602    	JNZ	PM9		; a switch was given
+                
+ 027D 112E06    	LXI	D,EXTTAB
+ 0280 1A        PM1:	LDAX	D
+ 0281 B7        	ORA	A
+ 0282 3E42      	MVI	A,'B'		; (MVI does not change the flags)
+ 0284 CAA602    	JZ	PM9		; the end of the table: B
+                
+ 0287 21090B    	LXI	H,FCB+9		; the extension
+ 028A 0603      	MVI	B,3
+ 028C 0E00      	MVI	C,0		; C collects the bits that differ
+ 028E 1A        PM2:	LDAX	D
+ 028F AE        	XRA	M
+ 0290 E67F      	ANI	7FH
+ 0292 B1        	ORA	C
+ 0293 4F        	MOV	C,A
+ 0294 23        	INX	H
+ 0295 13        	INX	D
+ 0296 05        	DCR	B
+ 0297 C28E02    	JNZ	PM2		; all three, so DE ends on the next entry
+ 029A 79        	MOV	A,C
+ 029B B7        	ORA	A
+ 029C C28002    	JNZ	PM1
+                
+ 029F 3E01      	MVI	A,1
+ 02A1 32F90A    	STA	AUTO
+ 02A4 3E54      	MVI	A,'T'
+ 02A6 32F80A    PM9:	STA	XMODE
+ 02A9 C9        	RET
                 
                 ;=======================================================================
                 ; THE HOST BRIDGE
@@ -247,208 +363,255 @@
                 ; An IN from a port that no board decodes reads 0FFH, and 0FFH has DAV
                 ; set. Without this check, R would fill the disk with 0FFH bytes.
                 ;-----------------------------------------------------------------------
- 0210 3E00      IDENT:	MVI	A,CIDENT
- 0212 D3B0      	OUT	HBCMD
+ 02AA 3E00      IDENT:	MVI	A,CIDENT
+ 02AC D3B0      	OUT	HBCMD
                 
- 0214 21A509    	LXI	H,IDBUF
- 0217 0620      	MVI	B,IDMAX
- 0219 DBB1      ID1:	IN	HBDATA
- 021B 77        	MOV	M,A
- 021C B7        	ORA	A
- 021D CA2702    	JZ	ID2		; the terminator
- 0220 23        	INX	H
- 0221 05        	DCR	B
- 0222 C21902    	JNZ	ID1
- 0225 3600      	MVI	M,0		; no terminator: 0FFH, so no board
+ 02AE 21E70B    	LXI	H,IDBUF
+ 02B1 0620      	MVI	B,IDMAX
+ 02B3 DBB1      ID1:	IN	HBDATA
+ 02B5 77        	MOV	M,A
+ 02B6 B7        	ORA	A
+ 02B7 CAC102    	JZ	ID2		; the terminator
+ 02BA 23        	INX	H
+ 02BB 05        	DCR	B
+ 02BC C2B302    	JNZ	ID1
+ 02BF 3600      	MVI	M,0		; no terminator: 0FFH, so no board
                 
- 0227 21A509    ID2:	LXI	H,IDBUF
- 022A 111805    	LXI	D,IDWANT
- 022D 1A        ID3:	LDAX	D
- 022E B7        	ORA	A
- 022F C8        	RZ			; all of IDWANT matched
- 0230 BE        	CMP	M
- 0231 C23902    	JNZ	IDBAD
- 0234 23        	INX	H
- 0235 13        	INX	D
- 0236 C32D02    	JMP	ID3
+ 02C1 21E70B    ID2:	LXI	H,IDBUF
+ 02C4 111706    	LXI	D,IDWANT
+ 02C7 1A        ID3:	LDAX	D
+ 02C8 B7        	ORA	A
+ 02C9 C8        	RZ			; all of IDWANT matched
+ 02CA BE        	CMP	M
+ 02CB C2D302    	JNZ	IDBAD
+ 02CE 23        	INX	H
+ 02CF 13        	INX	D
+ 02D0 C3C702    	JMP	ID3
                 
- 0239 113C05    IDBAD:	LXI	D,MNOHB
- 023C 0E09      	MVI	C,PRSTR
- 023E CD0500    	CALL	BDOS
- 0241 C30000    	JMP	0
+ 02D3 115C06    IDBAD:	LXI	D,MNOHB
+ 02D6 0E09      	MVI	C,PRSTR
+ 02D8 CD0500    	CALL	BDOS
+ 02DB C30000    	JMP	0
                 
                 ;-----------------------------------------------------------------------
                 ; SENDZ: send the string at HL to the data port, with its NUL. The NUL
                 ; commits the command.
                 ;-----------------------------------------------------------------------
- 0244 7E        SENDZ:	MOV	A,M
- 0245 D3B1      	OUT	HBDATA
- 0247 B7        	ORA	A
- 0248 C8        	RZ			; that was the NUL
- 0249 23        	INX	H
- 024A C34402    	JMP	SENDZ
+ 02DE 7E        SENDZ:	MOV	A,M
+ 02DF D3B1      	OUT	HBDATA
+ 02E1 B7        	ORA	A
+ 02E2 C8        	RZ			; that was the NUL
+ 02E3 23        	INX	H
+ 02E4 C3DE02    	JMP	SENDZ
                 
                 ;-----------------------------------------------------------------------
                 ; RECVZ: read a string from the data port into HL.
                 ;        B = the room, with the NUL.
                 ;-----------------------------------------------------------------------
- 024D DBB1      RECVZ:	IN	HBDATA
- 024F 77        	MOV	M,A
- 0250 B7        	ORA	A
- 0251 C8        	RZ
- 0252 23        	INX	H
- 0253 05        	DCR	B
- 0254 C24D02    	JNZ	RECVZ
- 0257 3600      	MVI	M,0		; no room left: cut the string here
- 0259 C9        	RET
+ 02E7 DBB1      RECVZ:	IN	HBDATA
+ 02E9 77        	MOV	M,A
+ 02EA B7        	ORA	A
+ 02EB C8        	RZ
+ 02EC 23        	INX	H
+ 02ED 05        	DCR	B
+ 02EE C2E702    	JNZ	RECVZ
+ 02F1 3600      	MVI	M,0		; no room left: cut the string here
+ 02F3 C9        	RET
                 
                 ;-----------------------------------------------------------------------
                 ; REPERR: print the board's error message. The board sends a code byte,
                 ; then the host's message as text. R prints the text.
                 ;-----------------------------------------------------------------------
- 025A 3E07      REPERR: MVI	A,CERROR
- 025C D3B0      	OUT	HBCMD
- 025E DBB1      	IN	HBDATA		; the code byte: skip it
+ 02F4 3E07      REPERR: MVI	A,CERROR
+ 02F6 D3B0      	OUT	HBCMD
+ 02F8 DBB1      	IN	HBDATA		; the code byte: skip it
                 
- 0260 117D07    	LXI	D,MERR
- 0263 0E09      	MVI	C,PRSTR
- 0265 CD0500    	CALL	BDOS
+ 02FA 113F09    	LXI	D,MERR
+ 02FD 0E09      	MVI	C,PRSTR
+ 02FF CD0500    	CALL	BDOS
                 
- 0268 DBB1      RPE1:	IN	HBDATA		; then the text, one character at a time.
- 026A B7        	ORA	A		; No register is kept across the BDOS
- 026B CA7702    	JZ	RPE2		; call, because the next byte comes
- 026E 5F        	MOV	E,A		; from the port.
- 026F 0E02      	MVI	C,CONOUT
- 0271 CD0500    	CALL	BDOS
- 0274 C36802    	JMP	RPE1
+ 0302 DBB1      RPE1:	IN	HBDATA		; then the text, one character at a time.
+ 0304 B7        	ORA	A		; No register is kept across the BDOS
+ 0305 CA1103    	JZ	RPE2		; call, because the next byte comes
+ 0308 5F        	MOV	E,A		; from the port.
+ 0309 0E02      	MVI	C,CONOUT
+ 030B CD0500    	CALL	BDOS
+ 030E C30203    	JMP	RPE1
                 
- 0277 118107    RPE2:	LXI	D,MCRLF
- 027A 0E09      	MVI	C,PRSTR
- 027C C30500    	JMP	BDOS		; tail call
+ 0311 114309    RPE2:	LXI	D,MCRLF
+ 0314 0E09      	MVI	C,PRSTR
+ 0316 C30500    	JMP	BDOS		; tail call
                 
                 ;=======================================================================
                 ; THE COMMAND TAIL
                 ;=======================================================================
                 
                 ;-----------------------------------------------------------------------
-                ; PARSE: get two words from the command tail at 0080H.
+                ; PARSE: get up to three words from the command tail at 0080H.
+                ;
+                ;       R FOO.TXT                 HNAME=FOO.TXT
+                ;       R FOO.TXT T               HNAME=FOO.TXT              MODE=T
+                ;       R *.TXT B                 a wildcard takes the switch too
+                ;       R FOO.TXT BAR.TXT         HNAME=FOO.TXT CNAME=BAR.TXT
+                ;       R FOO.TXT B:BAR.TXT T     a CP/M name and a switch
+                ;
+                ; A lone B or T as the second word is the switch, as in W. A CP/M name
+                ; cannot be B or T alone: CP/M stores it as B. or T., with no
+                ; extension, so give it as B. or T. to make that file.
                 ;
                 ; R does not use the CCP's FCBs at 005CH and 006CH. The CCP parses the
                 ; first word as 8.3, so `readme.markdown` would become `README  MAR`.
                 ;-----------------------------------------------------------------------
- 027F 218000    PARSE:	LXI	H,TAIL
- 0282 46        	MOV	B,M		; the length of the tail
- 0283 23        	INX	H		; the first character
+ 0319 218000    PARSE:	LXI	H,TAIL
+ 031C 46        	MOV	B,M		; the length of the tail
+ 031D 23        	INX	H		; the first character
                 
- 0284 CD9B02    	CALL	SKIPSP
- 0287 112309    	LXI	D,HNAME
- 028A 0E41      	MVI	C,HNMAX+1
- 028C CDA702    	CALL	TOKEN
+ 031E CD8003    	CALL	SKIPSP
+ 0321 11240B    	LXI	D,HNAME
+ 0324 0E41      	MVI	C,HNMAX+1
+ 0326 CD8C03    	CALL	TOKEN
                 
- 028F CD9B02    	CALL	SKIPSP
- 0292 116409    	LXI	D,CNAME
- 0295 0E41      	MVI	C,HNMAX+1
- 0297 CDA702    	CALL	TOKEN
- 029A C9        	RET
+ 0329 CD8003    	CALL	SKIPSP
+ 032C 11650B    	LXI	D,CNAME
+ 032F 0E41      	MVI	C,HNMAX+1
+ 0331 CD8C03    	CALL	TOKEN
                 
- 029B 78        SKIPSP: MOV	A,B
- 029C B7        	ORA	A
- 029D C8        	RZ			; nothing left
- 029E 7E        	MOV	A,M
- 029F FE20      	CPI	' '
- 02A1 C0        	RNZ
- 02A2 23        	INX	H
- 02A3 05        	DCR	B
- 02A4 C39B02    	JMP	SKIPSP
+ 0334 CD8003    	CALL	SKIPSP
+ 0337 11A60B    	LXI	D,TOK3
+ 033A 0E41      	MVI	C,HNMAX+1
+ 033C CD8C03    	CALL	TOKEN
+                
+ 033F 3AA60B    	LDA	TOK3
+ 0342 B7        	ORA	A
+ 0343 CA4C03    	JZ	PA2		; two words or fewer
+ 0346 21A60B    	LXI	H,TOK3		; three words: the third is the switch
+ 0349 C36C03    	JMP	SETMOD
+                
+ 034C 3A650B    PA2:	LDA	CNAME
+ 034F B7        	ORA	A
+ 0350 C8        	RZ			; one word
+ 0351 3A660B    	LDA	CNAME+1
+ 0354 B7        	ORA	A
+ 0355 C0        	RNZ			; more than one character: a CP/M name
+ 0356 3A650B    	LDA	CNAME
+ 0359 FE42      	CPI	'B'
+ 035B CA6103    	JZ	PA2S
+ 035E FE54      	CPI	'T'
+ 0360 C0        	RNZ			; one character, not a switch: a name
+ 0361 21650B    PA2S:	LXI	H,CNAME
+ 0364 CD6C03    	CALL	SETMOD
+ 0367 AF        	XRA	A
+ 0368 32650B    	STA	CNAME		; it was the switch, not a name
+ 036B C9        	RET
+                
+ 036C 7E        SETMOD: MOV	A,M
+ 036D FE42      	CPI	'B'
+ 036F CA7703    	JZ	SM1
+ 0372 FE54      	CPI	'T'
+ 0374 C2F305    	JNZ	EBADSW
+ 0377 322C06    SM1:	STA	MODE
+ 037A 3E01      	MVI	A,1
+ 037C 322D06    	STA	MODSET		; a switch was given, so PICKMD does
+ 037F C9        	RET			; not look at the extension
+                
+ 0380 78        SKIPSP: MOV	A,B
+ 0381 B7        	ORA	A
+ 0382 C8        	RZ			; nothing left
+ 0383 7E        	MOV	A,M
+ 0384 FE20      	CPI	' '
+ 0386 C0        	RNZ
+ 0387 23        	INX	H
+ 0388 05        	DCR	B
+ 0389 C38003    	JMP	SKIPSP
                 
                 ; TOKEN: copy one word from (HL) to (DE), and end it with a NUL.
                 ;   B = characters left in the tail   C = room at DE, with the NUL
                 ; No word gives an empty string. A word that does not fit stops R with
                 ; an error. R does not cut the word: the rest would go past the buffer,
                 ; and a cut host name can name a different file.
- 02A7 78        TOKEN:	MOV	A,B
- 02A8 B7        	ORA	A
- 02A9 CAC102    	JZ	TOKEND
- 02AC 7E        	MOV	A,M
- 02AD FE20      	CPI	' '
- 02AF CAC102    	JZ	TOKEND
- 02B2 79        	MOV	A,C
- 02B3 FE01      	CPI	1
- 02B5 CAC402    	JZ	EWORD		; a character, and room for the NUL only
- 02B8 7E        	MOV	A,M
- 02B9 12        	STAX	D
- 02BA 23        	INX	H
- 02BB 13        	INX	D
- 02BC 05        	DCR	B
- 02BD 0D        	DCR	C
- 02BE C3A702    	JMP	TOKEN
- 02C1 AF        TOKEND: XRA	A
- 02C2 12        	STAX	D
- 02C3 C9        	RET
+ 038C 78        TOKEN:	MOV	A,B
+ 038D B7        	ORA	A
+ 038E CAA603    	JZ	TOKEND
+ 0391 7E        	MOV	A,M
+ 0392 FE20      	CPI	' '
+ 0394 CAA603    	JZ	TOKEND
+ 0397 79        	MOV	A,C
+ 0398 FE01      	CPI	1
+ 039A CAA903    	JZ	EWORD		; a character, and room for the NUL only
+ 039D 7E        	MOV	A,M
+ 039E 12        	STAX	D
+ 039F 23        	INX	H
+ 03A0 13        	INX	D
+ 03A1 05        	DCR	B
+ 03A2 0D        	DCR	C
+ 03A3 C38C03    	JMP	TOKEN
+ 03A6 AF        TOKEND: XRA	A
+ 03A7 12        	STAX	D
+ 03A8 C9        	RET
                 
- 02C4 113D08    EWORD:	LXI	D,MEWORD
- 02C7 0E09      	MVI	C,PRSTR
- 02C9 CD0500    	CALL	BDOS
- 02CC C30000    	JMP	0
+ 03A9 11FF09    EWORD:	LXI	D,MEWORD
+ 03AC 0E09      	MVI	C,PRSTR
+ 03AE CD0500    	CALL	BDOS
+ 03B1 C30000    	JMP	0
                 
                 ;-----------------------------------------------------------------------
                 ; HASWLD: A=1 if HNAME has a * or a ?, else A=0.
                 ;-----------------------------------------------------------------------
- 02CF 212309    HASWLD: LXI	H,HNAME
- 02D2 7E        HW1:	MOV	A,M
- 02D3 B7        	ORA	A
- 02D4 CAE502    	JZ	HWNO
- 02D7 FE2A      	CPI	'*'
- 02D9 CAE702    	JZ	HWYES
- 02DC FE3F      	CPI	'?'
- 02DE CAE702    	JZ	HWYES
- 02E1 23        	INX	H
- 02E2 C3D202    	JMP	HW1
- 02E5 AF        HWNO:	XRA	A
- 02E6 C9        	RET
- 02E7 3E01      HWYES:	MVI	A,1
- 02E9 C9        	RET
+ 03B4 21240B    HASWLD: LXI	H,HNAME
+ 03B7 7E        HW1:	MOV	A,M
+ 03B8 B7        	ORA	A
+ 03B9 CACA03    	JZ	HWNO
+ 03BC FE2A      	CPI	'*'
+ 03BE CACC03    	JZ	HWYES
+ 03C1 FE3F      	CPI	'?'
+ 03C3 CACC03    	JZ	HWYES
+ 03C6 23        	INX	H
+ 03C7 C3B703    	JMP	HW1
+ 03CA AF        HWNO:	XRA	A
+ 03CB C9        	RET
+ 03CC 3E01      HWYES:	MVI	A,1
+ 03CE C9        	RET
                 
                 ;-----------------------------------------------------------------------
                 ; ISDIR: Z if HNAME ends in '/'. The board marks a folder that way.
                 ; A wildcard can match a folder, and R does not try to open it.
                 ;-----------------------------------------------------------------------
- 02EA 212309    ISDIR:	LXI	H,HNAME
- 02ED 7E        	MOV	A,M
- 02EE B7        	ORA	A
- 02EF C0        	RNZ			; empty name: not a folder (and NZ)
- 02F0 7E        IS1:	MOV	A,M
- 02F1 B7        	ORA	A
- 02F2 CAF902    	JZ	IS2
- 02F5 23        	INX	H
- 02F6 C3F002    	JMP	IS1
- 02F9 2B        IS2:	DCX	H		; the last character
- 02FA 7E        	MOV	A,M
- 02FB FE2F      	CPI	'/'		; Z if it is a folder
- 02FD C9        	RET
+ 03CF 21240B    ISDIR:	LXI	H,HNAME
+ 03D2 7E        	MOV	A,M
+ 03D3 B7        	ORA	A
+ 03D4 C0        	RNZ			; empty name: not a folder (and NZ)
+ 03D5 7E        IS1:	MOV	A,M
+ 03D6 B7        	ORA	A
+ 03D7 CADE03    	JZ	IS2
+ 03DA 23        	INX	H
+ 03DB C3D503    	JMP	IS1
+ 03DE 2B        IS2:	DCX	H		; the last character
+ 03DF 7E        	MOV	A,M
+ 03E0 FE2F      	CPI	'/'		; Z if it is a folder
+ 03E2 C9        	RET
                 
                 ;-----------------------------------------------------------------------
                 ; BASENM: HL = the last part of the path in HNAME.
                 ; SRC/FOO.ASM -> FOO.ASM. CP/M has no folders.
                 ;-----------------------------------------------------------------------
- 02FE 212309    BASENM: LXI	H,HNAME
- 0301 012309    	LXI	B,HNAME		; BC = the start of the last part so far
- 0304 7E        BN1:	MOV	A,M
- 0305 B7        	ORA	A
- 0306 CA1D03    	JZ	BN9
- 0309 FE2F      	CPI	'/'
- 030B CA1703    	JZ	BN2
- 030E FE5C      	CPI	5CH		; backslash. The board accepts both
- 0310 CA1703    	JZ	BN2		; separators on every host.
- 0313 23        	INX	H
- 0314 C30403    	JMP	BN1
- 0317 23        BN2:	INX	H		; the character after the separator
- 0318 44        	MOV	B,H
- 0319 4D        	MOV	C,L
- 031A C30403    	JMP	BN1
- 031D 60        BN9:	MOV	H,B
- 031E 69        	MOV	L,C
- 031F C9        	RET
+ 03E3 21240B    BASENM: LXI	H,HNAME
+ 03E6 01240B    	LXI	B,HNAME		; BC = the start of the last part so far
+ 03E9 7E        BN1:	MOV	A,M
+ 03EA B7        	ORA	A
+ 03EB CA0204    	JZ	BN9
+ 03EE FE2F      	CPI	'/'
+ 03F0 CAFC03    	JZ	BN2
+ 03F3 FE5C      	CPI	5CH		; backslash. The board accepts both
+ 03F5 CAFC03    	JZ	BN2		; separators on every host.
+ 03F8 23        	INX	H
+ 03F9 C3E903    	JMP	BN1
+ 03FC 23        BN2:	INX	H		; the character after the separator
+ 03FD 44        	MOV	B,H
+ 03FE 4D        	MOV	C,L
+ 03FF C3E903    	JMP	BN1
+ 0402 60        BN9:	MOV	H,B
+ 0403 69        	MOV	L,C
+ 0404 C9        	RET
                 
                 ;=======================================================================
                 ; THE FCB
@@ -465,97 +628,97 @@
                 ; the user types, so a lower case CP/M name cannot be typed. A lower case
                 ; name comes from the host, as a wildcard match or through BASENM.
                 ;-----------------------------------------------------------------------
- 0320 E5        MKFCB:	PUSH	H
+ 0405 E5        MKFCB:	PUSH	H
                 
- 0321 21FF08    	LXI	H,FCB		; zero the FCB
- 0324 0624      	MVI	B,36
- 0326 3600      MF0:	MVI	M,0
- 0328 23        	INX	H
- 0329 05        	DCR	B
- 032A C22603    	JNZ	MF0
+ 0406 21000B    	LXI	H,FCB		; zero the FCB
+ 0409 0624      	MVI	B,36
+ 040B 3600      MF0:	MVI	M,0
+ 040D 23        	INX	H
+ 040E 05        	DCR	B
+ 040F C20B04    	JNZ	MF0
                 
- 032D 210009    	LXI	H,FCB+1		; then fill the name and type with
- 0330 060B      	MVI	B,11		; spaces
- 0332 3620      MF1:	MVI	M,' '
- 0334 23        	INX	H
- 0335 05        	DCR	B
- 0336 C23203    	JNZ	MF1
+ 0412 21010B    	LXI	H,FCB+1		; then fill the name and type with
+ 0415 060B      	MVI	B,11		; spaces
+ 0417 3620      MF1:	MVI	M,' '
+ 0419 23        	INX	H
+ 041A 05        	DCR	B
+ 041B C21704    	JNZ	MF1
                 
- 0339 E1        	POP	H
+ 041E E1        	POP	H
                 
                 ; A drive letter: a ':' in the second position.
- 033A 7E        	MOV	A,M
- 033B B7        	ORA	A
- 033C C8        	RZ			; empty name. The caller checked.
- 033D 23        	INX	H
- 033E 7E        	MOV	A,M
- 033F FE3A      	CPI	':'
- 0341 C25303    	JNZ	MF2		; no colon, no drive
- 0344 2B        	DCX	H
- 0345 7E        	MOV	A,M		; the letter
- 0346 CD9B03    	CALL	UPCASE
- 0349 D640      	SUI	'A'-1		; 'A' -> 1, 'B' -> 2. 0 = the current drive.
- 034B 32FF08    	STA	FCB
- 034E 23        	INX	H
- 034F 23        	INX	H		; step over "B:"
- 0350 C35403    	JMP	MF3
- 0353 2B        MF2:	DCX	H		; back to the first character
+ 041F 7E        	MOV	A,M
+ 0420 B7        	ORA	A
+ 0421 C8        	RZ			; empty name. The caller checked.
+ 0422 23        	INX	H
+ 0423 7E        	MOV	A,M
+ 0424 FE3A      	CPI	':'
+ 0426 C23804    	JNZ	MF2		; no colon, no drive
+ 0429 2B        	DCX	H
+ 042A 7E        	MOV	A,M		; the letter
+ 042B CD8004    	CALL	UPCASE
+ 042E D640      	SUI	'A'-1		; 'A' -> 1, 'B' -> 2. 0 = the current drive.
+ 0430 32000B    	STA	FCB
+ 0433 23        	INX	H
+ 0434 23        	INX	H		; step over "B:"
+ 0435 C33904    	JMP	MF3
+ 0438 2B        MF2:	DCX	H		; back to the first character
                 
                 ; The name: up to 8 characters, to the '.' or the end.
- 0354 110009    MF3:	LXI	D,FCB+1
- 0357 0608      	MVI	B,8
- 0359 7E        MF4:	MOV	A,M
- 035A B7        	ORA	A
- 035B CA9A03    	JZ	MF9		; the end: no extension
- 035E FE2E      	CPI	'.'
- 0360 CA7A03    	JZ	MF5
- 0363 CD9B03    	CALL	UPCASE
- 0366 CDA403    	CALL	LEGAL		; CY = CP/M cannot store this character
- 0369 DA7603    	JC	MF4N
- 036C 4F        	MOV	C,A		; keep the character
- 036D 78        	MOV	A,B
- 036E B7        	ORA	A
- 036F CA7603    	JZ	MF4N		; the field is full: skip the rest
- 0372 79        	MOV	A,C
- 0373 12        	STAX	D
- 0374 13        	INX	D
- 0375 05        	DCR	B
- 0376 23        MF4N:	INX	H
- 0377 C35903    	JMP	MF4
+ 0439 11010B    MF3:	LXI	D,FCB+1
+ 043C 0608      	MVI	B,8
+ 043E 7E        MF4:	MOV	A,M
+ 043F B7        	ORA	A
+ 0440 CA7F04    	JZ	MF9		; the end: no extension
+ 0443 FE2E      	CPI	'.'
+ 0445 CA5F04    	JZ	MF5
+ 0448 CD8004    	CALL	UPCASE
+ 044B CD8904    	CALL	LEGAL		; CY = CP/M cannot store this character
+ 044E DA5B04    	JC	MF4N
+ 0451 4F        	MOV	C,A		; keep the character
+ 0452 78        	MOV	A,B
+ 0453 B7        	ORA	A
+ 0454 CA5B04    	JZ	MF4N		; the field is full: skip the rest
+ 0457 79        	MOV	A,C
+ 0458 12        	STAX	D
+ 0459 13        	INX	D
+ 045A 05        	DCR	B
+ 045B 23        MF4N:	INX	H
+ 045C C33E04    	JMP	MF4
                 
                 ; The type: up to 3 characters after the '.'.
- 037A 23        MF5:	INX	H		; step over the '.'
- 037B 110809    	LXI	D,FCB+9
- 037E 0603      	MVI	B,3
- 0380 7E        MF6:	MOV	A,M
- 0381 B7        	ORA	A
- 0382 C8        	RZ
- 0383 CD9B03    	CALL	UPCASE
- 0386 CDA403    	CALL	LEGAL
- 0389 DA9603    	JC	MF6N
- 038C 4F        	MOV	C,A
- 038D 78        	MOV	A,B
- 038E B7        	ORA	A
- 038F CA9603    	JZ	MF6N
- 0392 79        	MOV	A,C
- 0393 12        	STAX	D
- 0394 13        	INX	D
- 0395 05        	DCR	B
- 0396 23        MF6N:	INX	H
- 0397 C38003    	JMP	MF6
+ 045F 23        MF5:	INX	H		; step over the '.'
+ 0460 11090B    	LXI	D,FCB+9
+ 0463 0603      	MVI	B,3
+ 0465 7E        MF6:	MOV	A,M
+ 0466 B7        	ORA	A
+ 0467 C8        	RZ
+ 0468 CD8004    	CALL	UPCASE
+ 046B CD8904    	CALL	LEGAL
+ 046E DA7B04    	JC	MF6N
+ 0471 4F        	MOV	C,A
+ 0472 78        	MOV	A,B
+ 0473 B7        	ORA	A
+ 0474 CA7B04    	JZ	MF6N
+ 0477 79        	MOV	A,C
+ 0478 12        	STAX	D
+ 0479 13        	INX	D
+ 047A 05        	DCR	B
+ 047B 23        MF6N:	INX	H
+ 047C C36504    	JMP	MF6
                 
- 039A C9        MF9:	RET
+ 047F C9        MF9:	RET
                 
                 ;-----------------------------------------------------------------------
                 ; UPCASE: fold a lower case letter in A to upper case. Other values do
                 ;         not change. Changes only A and the flags.
                 ;-----------------------------------------------------------------------
- 039B FE61      UPCASE: CPI	'a'
- 039D D8        	RC
- 039E FE7B      	CPI	'z'+1
- 03A0 D0        	RNC
- 03A1 D620      	SUI	'a'-'A'
- 03A3 C9        	RET
+ 0480 FE61      UPCASE: CPI	'a'
+ 0482 D8        	RC
+ 0483 FE7B      	CPI	'z'+1
+ 0485 D0        	RNC
+ 0486 D620      	SUI	'a'-'A'
+ 0488 C9        	RET
                 
                 ;-----------------------------------------------------------------------
                 ; LEGAL: CY set if CP/M cannot put the character in A in a name.
@@ -565,313 +728,347 @@
                 ; byte with bit 7 set are bad too, because CP/M keeps the file
                 ; attributes in bit 7. R checks these ranges first, then ILLCHR.
                 ;-----------------------------------------------------------------------
- 03A4 E5        LEGAL:	PUSH	H
- 03A5 4F        	MOV	C,A
- 03A6 FE21      	CPI	21H		; a space, or below
- 03A8 DAC403    	JC	LGBAD
- 03AB FE7F      	CPI	7FH		; DEL, or bit 7 set
- 03AD D2C403    	JNC	LGBAD
- 03B0 212D05    	LXI	H,ILLCHR
- 03B3 7E        LG1:	MOV	A,M
- 03B4 B7        	ORA	A
- 03B5 CAC003    	JZ	LGOK		; the end of the table: it is legal
- 03B8 B9        	CMP	C
- 03B9 CAC403    	JZ	LGBAD
- 03BC 23        	INX	H
- 03BD C3B303    	JMP	LG1
- 03C0 79        LGOK:	MOV	A,C
- 03C1 E1        	POP	H
- 03C2 B7        	ORA	A		; ORA clears CY
- 03C3 C9        	RET
- 03C4 79        LGBAD:	MOV	A,C
- 03C5 E1        	POP	H
- 03C6 37        	STC
- 03C7 C9        	RET
+ 0489 E5        LEGAL:	PUSH	H
+ 048A 4F        	MOV	C,A
+ 048B FE21      	CPI	21H		; a space, or below
+ 048D DAA904    	JC	LGBAD
+ 0490 FE7F      	CPI	7FH		; DEL, or bit 7 set
+ 0492 D2A904    	JNC	LGBAD
+ 0495 214D06    	LXI	H,ILLCHR
+ 0498 7E        LG1:	MOV	A,M
+ 0499 B7        	ORA	A
+ 049A CAA504    	JZ	LGOK		; the end of the table: it is legal
+ 049D B9        	CMP	C
+ 049E CAA904    	JZ	LGBAD
+ 04A1 23        	INX	H
+ 04A2 C39804    	JMP	LG1
+ 04A5 79        LGOK:	MOV	A,C
+ 04A6 E1        	POP	H
+ 04A7 B7        	ORA	A		; ORA clears CY
+ 04A8 C9        	RET
+ 04A9 79        LGBAD:	MOV	A,C
+ 04AA E1        	POP	H
+ 04AB 37        	STC
+ 04AC C9        	RET
                 
                 ;=======================================================================
                 ; MESSAGES TO THE USER
                 ;=======================================================================
                 
                 ; "R: SRC/FOO.ASM -> B:FOO.ASM"
- 03C8 116007    SAYXFR: LXI	D,MPFX
- 03CB 0E09      	MVI	C,PRSTR
- 03CD CD0500    	CALL	BDOS
- 03D0 212309    	LXI	H,HNAME
- 03D3 CD6104    	CALL	PSTR
- 03D6 116407    	LXI	D,MARROW
- 03D9 0E09      	MVI	C,PRSTR
- 03DB CD0500    	CALL	BDOS
- 03DE CD7004    	CALL	PRFCB
- 03E1 118107    	LXI	D,MCRLF
- 03E4 0E09      	MVI	C,PRSTR
- 03E6 C30500    	JMP	BDOS
+ 04AD 110C09    SAYXFR: LXI	D,MPFX
+ 04B0 0E09      	MVI	C,PRSTR
+ 04B2 CD0500    	CALL	BDOS
+ 04B5 21240B    	LXI	H,HNAME
+ 04B8 CD5505    	CALL	PSTR
+ 04BB 111009    	LXI	D,MARROW
+ 04BE 0E09      	MVI	C,PRSTR
+ 04C0 CD0500    	CALL	BDOS
+ 04C3 CD6405    	CALL	PRFCB
+ 04C6 3AF90A    	LDA	AUTO
+ 04C9 B7        	ORA	A
+ 04CA CAD504    	JZ	SX1
+ 04CD 111509    	LXI	D,MBYEXT	; " (text, by extension)"
+ 04D0 0E09      	MVI	C,PRSTR
+ 04D2 CD0500    	CALL	BDOS
+ 04D5 114309    SX1:	LXI	D,MCRLF
+ 04D8 0E09      	MVI	C,PRSTR
+ 04DA C30500    	JMP	BDOS
                 
                 ; "12 records, 1493 bytes"
- 03E9 2AFA08    SAYREC: LHLD	RECS
- 03EC CDB204    	CALL	PRDEC
- 03EF 116907    	LXI	D,MRECS		; " records, "
- 03F2 0E09      	MVI	C,PRSTR
- 03F4 CD0500    	CALL	BDOS
- 03F7 CD1404    	CALL	PRBYT		; the bytes from the host
- 03FA 117407    	LXI	D,MBYTES	; " bytes",CR,LF
- 03FD 0E09      	MVI	C,PRSTR
- 03FF C30500    	JMP	BDOS
+ 04DD 2AFB0A    SAYREC: LHLD	RECS
+ 04E0 CDA605    	CALL	PRDEC
+ 04E3 112B09    	LXI	D,MRECS		; " records, "
+ 04E6 0E09      	MVI	C,PRSTR
+ 04E8 CD0500    	CALL	BDOS
+ 04EB CD0805    	CALL	PRBYT		; the bytes written to CP/M
+ 04EE 113609    	LXI	D,MBYTES	; " bytes",CR,LF
+ 04F1 0E09      	MVI	C,PRSTR
+ 04F3 C30500    	JMP	BDOS
                 
                 ;-----------------------------------------------------------------------
                 ; ADDBYT: add A (0..128) to the 24-bit count at BYTES. Changes A. HL
-                ; and B are kept, so CPPAD keeps its pointer and its count.
+                ; and B are kept, so FLUSH keeps its count.
                 ;-----------------------------------------------------------------------
- 0402 E5        ADDBYT: PUSH	H
- 0403 21FC08    	LXI	H,BYTES
- 0406 86        	ADD	M		; low byte + A
- 0407 77        	MOV	M,A
- 0408 3E00      	MVI	A,0
- 040A 23        	INX	H
- 040B 8E        	ADC	M		; carry into the middle byte
- 040C 77        	MOV	M,A
- 040D 3E00      	MVI	A,0
- 040F 23        	INX	H
- 0410 8E        	ADC	M		; and the top byte
- 0411 77        	MOV	M,A
- 0412 E1        	POP	H
- 0413 C9        	RET
+ 04F6 E5        ADDBYT: PUSH	H
+ 04F7 21FD0A    	LXI	H,BYTES
+ 04FA 86        	ADD	M		; low byte + A
+ 04FB 77        	MOV	M,A
+ 04FC 3E00      	MVI	A,0
+ 04FE 23        	INX	H
+ 04FF 8E        	ADC	M		; carry into the middle byte
+ 0500 77        	MOV	M,A
+ 0501 3E00      	MVI	A,0
+ 0503 23        	INX	H
+ 0504 8E        	ADC	M		; and the top byte
+ 0505 77        	MOV	M,A
+ 0506 E1        	POP	H
+ 0507 C9        	RET
                 
                 ;-----------------------------------------------------------------------
                 ; PRBYT: print the 24-bit value at BYTES in decimal, as PRDEC does.
                 ; It divides BYTES by ten in place.
                 ;-----------------------------------------------------------------------
- 0414 11CE09    PRBYT:	LXI	D,NUMEND
- 0417 3E24      	MVI	A,'$'
- 0419 12        	STAX	D
- 041A 1B        PRB1:	DCX	D
- 041B D5        	PUSH	D		; DIV10T changes DE
- 041C CD3404    	CALL	DIV10T		; BYTES = BYTES/10, A = the remainder
- 041F D1        	POP	D
- 0420 C630      	ADI	'0'
- 0422 12        	STAX	D
- 0423 3AFC08    	LDA	BYTES		; is any of it left?
- 0426 21FD08    	LXI	H,BYTES+1
- 0429 B6        	ORA	M
- 042A 23        	INX	H
- 042B B6        	ORA	M
- 042C C21A04    	JNZ	PRB1
- 042F 0E09      	MVI	C,PRSTR
- 0431 C30500    	JMP	BDOS
+ 0508 11100C    PRBYT:	LXI	D,NUMEND
+ 050B 3E24      	MVI	A,'$'
+ 050D 12        	STAX	D
+ 050E 1B        PRB1:	DCX	D
+ 050F D5        	PUSH	D		; DIV10T changes DE
+ 0510 CD2805    	CALL	DIV10T		; BYTES = BYTES/10, A = the remainder
+ 0513 D1        	POP	D
+ 0514 C630      	ADI	'0'
+ 0516 12        	STAX	D
+ 0517 3AFD0A    	LDA	BYTES		; is any of it left?
+ 051A 21FE0A    	LXI	H,BYTES+1
+ 051D B6        	ORA	M
+ 051E 23        	INX	H
+ 051F B6        	ORA	M
+ 0520 C20E05    	JNZ	PRB1
+ 0523 0E09      	MVI	C,PRSTR
+ 0525 C30500    	JMP	BDOS
                 
                 ; DIV10T: BYTES (24-bit) = BYTES/10, the remainder in A. It divides one
                 ; byte at a time from the top. The remainder r is below 10, so
                 ; r*256+byte is below 2560 and fits in DE.
- 0434 AF        DIV10T: XRA	A		; the remainder starts at 0
- 0435 21FE08    	LXI	H,BYTES+2	; the top byte first
- 0438 CD4304    	CALL	DT1
- 043B 2B        	DCX	H
- 043C CD4304    	CALL	DT1
- 043F 2B        	DCX	H
- 0440 C34304    	JMP	DT1		; tail call: A = the remainder
+ 0528 AF        DIV10T: XRA	A		; the remainder starts at 0
+ 0529 21FF0A    	LXI	H,BYTES+2	; the top byte first
+ 052C CD3705    	CALL	DT1
+ 052F 2B        	DCX	H
+ 0530 CD3705    	CALL	DT1
+ 0533 2B        	DCX	H
+ 0534 C33705    	JMP	DT1		; tail call: A = the remainder
                 
                 ; DT1: acc = A*256 + (HL). (HL) = acc/10, A = acc MOD 10. HL does not
                 ; change.
- 0443 57        DT1:	MOV	D,A		; DE = acc, D the high byte (< 10)
- 0444 5E        	MOV	E,M
- 0445 0600      	MVI	B,0		; the quotient byte
- 0447 7A        DT2:	MOV	A,D
- 0448 B7        	ORA	A
- 0449 C25204    	JNZ	DT3		; acc >= 256, so >= 10
- 044C 7B        	MOV	A,E
- 044D FE0A      	CPI	10
- 044F DA5E04    	JC	DT4		; acc < 10: E is the remainder
- 0452 7B        DT3:	MOV	A,E
- 0453 D60A      	SUI	10
- 0455 5F        	MOV	E,A
- 0456 7A        	MOV	A,D
- 0457 DE00      	SBI	0
- 0459 57        	MOV	D,A
- 045A 04        	INR	B
- 045B C34704    	JMP	DT2
- 045E 70        DT4:	MOV	M,B		; the quotient byte goes back in place
- 045F 7B        	MOV	A,E		; the remainder goes to the next byte down
- 0460 C9        	RET
+ 0537 57        DT1:	MOV	D,A		; DE = acc, D the high byte (< 10)
+ 0538 5E        	MOV	E,M
+ 0539 0600      	MVI	B,0		; the quotient byte
+ 053B 7A        DT2:	MOV	A,D
+ 053C B7        	ORA	A
+ 053D C24605    	JNZ	DT3		; acc >= 256, so >= 10
+ 0540 7B        	MOV	A,E
+ 0541 FE0A      	CPI	10
+ 0543 DA5205    	JC	DT4		; acc < 10: E is the remainder
+ 0546 7B        DT3:	MOV	A,E
+ 0547 D60A      	SUI	10
+ 0549 5F        	MOV	E,A
+ 054A 7A        	MOV	A,D
+ 054B DE00      	SBI	0
+ 054D 57        	MOV	D,A
+ 054E 04        	INR	B
+ 054F C33B05    	JMP	DT2
+ 0552 70        DT4:	MOV	M,B		; the quotient byte goes back in place
+ 0553 7B        	MOV	A,E		; the remainder goes to the next byte down
+ 0554 C9        	RET
                 
                 ; PSTR: print the string at HL. HL is pushed across the BDOS call.
- 0461 7E        PSTR:	MOV	A,M
- 0462 B7        	ORA	A
- 0463 C8        	RZ
- 0464 E5        	PUSH	H
- 0465 5F        	MOV	E,A
- 0466 0E02      	MVI	C,CONOUT
- 0468 CD0500    	CALL	BDOS
- 046B E1        	POP	H
- 046C 23        	INX	H
- 046D C36104    	JMP	PSTR
+ 0555 7E        PSTR:	MOV	A,M
+ 0556 B7        	ORA	A
+ 0557 C8        	RZ
+ 0558 E5        	PUSH	H
+ 0559 5F        	MOV	E,A
+ 055A 0E02      	MVI	C,CONOUT
+ 055C CD0500    	CALL	BDOS
+ 055F E1        	POP	H
+ 0560 23        	INX	H
+ 0561 C35505    	JMP	PSTR
                 
                 ; PRFCB: print the FCB as "d:NAME.EXT".
- 0470 3AFF08    PRFCB:	LDA	FCB
- 0473 B7        	ORA	A
- 0474 CA8104    	JZ	PF1		; drive 0 = the current drive: no letter
- 0477 C640      	ADI	'A'-1
- 0479 CDAC04    	CALL	PUTCH
- 047C 3E3A      	MVI	A,':'
- 047E CDAC04    	CALL	PUTCH
- 0481 210009    PF1:	LXI	H,FCB+1
- 0484 0608      	MVI	B,8
- 0486 CD9904    	CALL	PFLD
- 0489 3A0809    	LDA	FCB+9
- 048C FE20      	CPI	' '
- 048E C8        	RZ			; no extension
- 048F 3E2E      	MVI	A,'.'
- 0491 CDAC04    	CALL	PUTCH
- 0494 210809    	LXI	H,FCB+9
- 0497 0603      	MVI	B,3
- 0499 7E        PFLD:	MOV	A,M		; print B characters at HL, and skip
- 049A FE20      	CPI	' '		; the pad spaces
- 049C CAA604    	JZ	PFL2
- 049F C5        	PUSH	B
- 04A0 E5        	PUSH	H
- 04A1 CDAC04    	CALL	PUTCH
- 04A4 E1        	POP	H
- 04A5 C1        	POP	B
- 04A6 23        PFL2:	INX	H
- 04A7 05        	DCR	B
- 04A8 C29904    	JNZ	PFLD
- 04AB C9        	RET
+ 0564 3A000B    PRFCB:	LDA	FCB
+ 0567 B7        	ORA	A
+ 0568 CA7505    	JZ	PF1		; drive 0 = the current drive: no letter
+ 056B C640      	ADI	'A'-1
+ 056D CDA005    	CALL	PUTCH
+ 0570 3E3A      	MVI	A,':'
+ 0572 CDA005    	CALL	PUTCH
+ 0575 21010B    PF1:	LXI	H,FCB+1
+ 0578 0608      	MVI	B,8
+ 057A CD8D05    	CALL	PFLD
+ 057D 3A090B    	LDA	FCB+9
+ 0580 FE20      	CPI	' '
+ 0582 C8        	RZ			; no extension
+ 0583 3E2E      	MVI	A,'.'
+ 0585 CDA005    	CALL	PUTCH
+ 0588 21090B    	LXI	H,FCB+9
+ 058B 0603      	MVI	B,3
+ 058D 7E        PFLD:	MOV	A,M		; print B characters at HL, and skip
+ 058E FE20      	CPI	' '		; the pad spaces
+ 0590 CA9A05    	JZ	PFL2
+ 0593 C5        	PUSH	B
+ 0594 E5        	PUSH	H
+ 0595 CDA005    	CALL	PUTCH
+ 0598 E1        	POP	H
+ 0599 C1        	POP	B
+ 059A 23        PFL2:	INX	H
+ 059B 05        	DCR	B
+ 059C C28D05    	JNZ	PFLD
+ 059F C9        	RET
                 
- 04AC 5F        PUTCH:	MOV	E,A
- 04AD 0E02      	MVI	C,CONOUT
- 04AF C30500    	JMP	BDOS
+ 05A0 5F        PUTCH:	MOV	E,A
+ 05A1 0E02      	MVI	C,CONOUT
+ 05A3 C30500    	JMP	BDOS
                 
                 ;-----------------------------------------------------------------------
                 ; PRDEC: print HL in decimal. The digits go into a buffer from the end,
                 ; and a '$' ends it, so one BDOS 9 call prints the number.
                 ;-----------------------------------------------------------------------
- 04B2 11CE09    PRDEC:	LXI	D,NUMEND
- 04B5 3E24      	MVI	A,'$'
- 04B7 12        	STAX	D
- 04B8 1B        PD1:	DCX	D
- 04B9 CDC904    	CALL	DIV10		; HL = HL/10, A = remainder
- 04BC C630      	ADI	'0'
- 04BE 12        	STAX	D
- 04BF 7C        	MOV	A,H
- 04C0 B5        	ORA	L
- 04C1 C2B804    	JNZ	PD1		; until HL is 0
- 04C4 0E09      	MVI	C,PRSTR
- 04C6 C30500    	JMP	BDOS		; DE points at the first digit
+ 05A6 11100C    PRDEC:	LXI	D,NUMEND
+ 05A9 3E24      	MVI	A,'$'
+ 05AB 12        	STAX	D
+ 05AC 1B        PD1:	DCX	D
+ 05AD CDBD05    	CALL	DIV10		; HL = HL/10, A = remainder
+ 05B0 C630      	ADI	'0'
+ 05B2 12        	STAX	D
+ 05B3 7C        	MOV	A,H
+ 05B4 B5        	ORA	L
+ 05B5 C2AC05    	JNZ	PD1		; until HL is 0
+ 05B8 0E09      	MVI	C,PRSTR
+ 05BA C30500    	JMP	BDOS		; DE points at the first digit
                 
                 ; DIV10: HL = HL/10, A = the remainder, by repeated subtraction.
- 04C9 C5        DIV10:	PUSH	B
- 04CA 010000    	LXI	B,0
- 04CD 7C        DV1:	MOV	A,H
- 04CE B7        	ORA	A
- 04CF C2D804    	JNZ	DV2		; H not 0: HL >= 10
- 04D2 7D        	MOV	A,L
- 04D3 FE0A      	CPI	10
- 04D5 DAE404    	JC	DV3		; < 10: L is the remainder
- 04D8 7D        DV2:	MOV	A,L
- 04D9 D60A      	SUI	10
- 04DB 6F        	MOV	L,A
- 04DC 7C        	MOV	A,H
- 04DD DE00      	SBI	0
- 04DF 67        	MOV	H,A
- 04E0 03        	INX	B
- 04E1 C3CD04    	JMP	DV1
- 04E4 7D        DV3:	MOV	A,L		; the remainder, before L changes
- 04E5 60        	MOV	H,B
- 04E6 69        	MOV	L,C		; HL = the quotient
- 04E7 C1        	POP	B
- 04E8 C9        	RET
+ 05BD C5        DIV10:	PUSH	B
+ 05BE 010000    	LXI	B,0
+ 05C1 7C        DV1:	MOV	A,H
+ 05C2 B7        	ORA	A
+ 05C3 C2CC05    	JNZ	DV2		; H not 0: HL >= 10
+ 05C6 7D        	MOV	A,L
+ 05C7 FE0A      	CPI	10
+ 05C9 DAD805    	JC	DV3		; < 10: L is the remainder
+ 05CC 7D        DV2:	MOV	A,L
+ 05CD D60A      	SUI	10
+ 05CF 6F        	MOV	L,A
+ 05D0 7C        	MOV	A,H
+ 05D1 DE00      	SBI	0
+ 05D3 67        	MOV	H,A
+ 05D4 03        	INX	B
+ 05D5 C3C105    	JMP	DV1
+ 05D8 7D        DV3:	MOV	A,L		; the remainder, before L changes
+ 05D9 60        	MOV	H,B
+ 05DA 69        	MOV	L,C		; HL = the quotient
+ 05DB C1        	POP	B
+ 05DC C9        	RET
                 
                 ;=======================================================================
                 ; ERRORS
                 ;=======================================================================
- 04E9 11A305    USAGE:	LXI	D,MUSAGE
- 04EC 0E09      	MVI	C,PRSTR
- 04EE CD0500    	CALL	BDOS
- 04F1 C30000    	JMP	0
+ 05DD 11C306    USAGE:	LXI	D,MUSAGE
+ 05E0 0E09      	MVI	C,PRSTR
+ 05E2 CD0500    	CALL	BDOS
+ 05E5 C30000    	JMP	0
                 
                 ; MANY is not called, so the stack is empty there. EWILD does a warm
                 ; boot, because a RET would pop data that is not a return address.
                 ; ENODIR, EDISK and ECLOSE come from inside ONE, which was called, so
                 ; ESAY returns.
- 04F4 118407    EWILD:	LXI	D,MEWILD
- 04F7 0E09      	MVI	C,PRSTR
- 04F9 CD0500    	CALL	BDOS
- 04FC C30000    	JMP	0
+ 05E8 114609    EWILD:	LXI	D,MEWILD
+ 05EB 0E09      	MVI	C,PRSTR
+ 05ED CD0500    	CALL	BDOS
+ 05F0 C30000    	JMP	0
                 
- 04FF 11EF07    ENODIR: LXI	D,MENODIR
- 0502 C31105    	JMP	ESAY
- 0505 111008    EDISK:	LXI	D,MEDISK
- 0508 C31105    	JMP	ESAY
- 050B 115608    ECLOSE: LXI	D,MECLOSE
- 050E C31105    	JMP	ESAY
+ 05F3 11180A    EBADSW: LXI	D,MEBADSW
+ 05F6 0E09      	MVI	C,PRSTR
+ 05F8 CD0500    	CALL	BDOS
+ 05FB C30000    	JMP	0
+                
+ 05FE 11B109    ENODIR: LXI	D,MENODIR
+ 0601 C31006    	JMP	ESAY
+ 0604 11D209    EDISK:	LXI	D,MEDISK
+ 0607 C31006    	JMP	ESAY
+ 060A 11510A    ECLOSE: LXI	D,MECLOSE
+ 060D C31006    	JMP	ESAY
                 
                 ; Print the message and return with CY set.
- 0511 0E09      ESAY:	MVI	C,PRSTR
- 0513 CD0500    	CALL	BDOS
- 0516 37        	STC
- 0517 C9        	RET
+ 0610 0E09      ESAY:	MVI	C,PRSTR
+ 0612 CD0500    	CALL	BDOS
+ 0615 37        	STC
+ 0616 C9        	RET
                 
                 ;=======================================================================
                 ; DATA
                 ;=======================================================================
- 0518 414C544149IDWANT: DB	'ALTAIRSIM HOSTBRIDGE',0
+ 0617 414C544149IDWANT: DB	'ALTAIRSIM HOSTBRIDGE',0
+                
+ 062C 42        MODE:	DB	'B'		; the switch, when one was given
+ 062D 00        MODSET: DB	0		; 1 = a switch was given. A DB, because it
+                				; must start at 0 (a DS is not in the .COM)
+                
+                ; EXTTAB: the text extensions (see the header), the same as in W. Three
+                ; characters each, and a 0 ends the table.
+ 062E 41534D4D41EXTTAB: DB	'ASM','MAC','Z80','HEX','PRN'
+ 063D 4C53545359	DB	'LST','SYM','INC','SUB','TXT'
+ 064C 00        	DB	0
                 
                 ; The printable characters that CP/M does not store in a name. LEGAL
                 ; checks a space, a control character and DEL and up before this table.
                 ; 5CH is the backslash and 2FH the slash. BASENM removed the path first.
- 052D 3C3E2E2C  ILLCHR: DB	'<>.,'
- 0531 3B        	DB	3BH		; ';' is not in a string. ASM takes
+ 064D 3C3E2E2C  ILLCHR: DB	'<>.,'
+ 0651 3B        	DB	3BH		; ';' is not in a string. ASM takes
                 				; a ';' in a string as a comment.
- 0532 3A3D3F2A5B	DB	':=?*[]|'
- 0539 5C2F00    	DB	5CH,2FH,0
+ 0652 3A3D3F2A5B	DB	':=?*[]|'
+ 0659 5C2F00    	DB	5CH,2FH,0
                 
- 053C 0D0A523A20MNOHB:	DB	CR,LF,'R: no hostbridge board at port B0H.',CR,LF
- 0563 4164642061	DB	'Add a hostbridge board to the machine, or set its port'
- 0599 20746F2042	DB	' to B0.',CR,LF,'$'
+ 065C 0D0A523A20MNOHB:	DB	CR,LF,'R: no hostbridge board at port B0H.',CR,LF
+ 0683 4164642061	DB	'Add a hostbridge board to the machine, or set its port'
+ 06B9 20746F2042	DB	' to B0.',CR,LF,'$'
                 
- 05A3 0D0A52202DMUSAGE: DB	CR,LF,'R -- copy a file from the host into CP/M.  (1.3)',CR,LF,CR,LF
- 05D9 2020205220	DB	'   R <hostfile> [cpmfile]',CR,LF
- 05F4 2020205220	DB	'   R <pattern>',CR,LF,CR,LF
- 0606 4578616D70	DB	'Examples',CR,LF
- 0610 2020205220	DB	'   R FOO.ASM            host FOO.ASM -> CP/M FOO.ASM',CR,LF
- 0646 2020205220	DB	'   R FOO.ASM B:BAR.ASM  ...to B:, under another name',CR,LF
- 067C 2020205220	DB	'   R SRC/FOO.ASM        out of a subdirectory of hostdir',CR,LF
- 06B6 2020205220	DB	'   R *.ASM              every match',CR,LF,CR,LF
- 06DD 46696C6573	DB	'Files are copied BYTE FOR BYTE. The last CP/M record is'
- 0714 2070616464	DB	' padded with ^Z.',CR,LF
- 0726 4844495220	DB	'HDIR lists what is on the host. W copies the other way.'
- 075D 0D0A24    	DB	CR,LF,'$'
+ 06C3 0D0A52202DMUSAGE: DB	CR,LF,'R -- copy a file from the host into CP/M.  (1.4)',CR,LF,CR,LF
+ 06F9 2020205220	DB	'   R <hostfile> [cpmfile] [B|T]',CR,LF
+ 071A 2020205220	DB	'   R <pattern> [B|T]',CR,LF,CR,LF
+ 0732 4578616D70	DB	'Examples',CR,LF
+ 073C 2020205220	DB	'   R FOO.ASM            host FOO.ASM -> CP/M FOO.ASM',CR,LF
+ 0772 2020205220	DB	'   R FOO.ASM B:BAR.ASM  ...to B:, under another name',CR,LF
+ 07A8 2020205220	DB	'   R SRC/FOO.ASM        out of a subdirectory of hostdir',CR,LF
+ 07E2 2020205220	DB	'   R *.ASM              every match',CR,LF
+ 0807 2020205220	DB	'   R FOO.DAT T          text: a lone LF becomes CR LF',CR,LF,CR,LF
+ 0840 4220636F70	DB	'B copies every byte. T makes CP/M line ends and stops at'
+ 0878 2074686520	DB	' the first ^Z.',CR,LF
+ 0888 5769746820	DB	'With no switch, ASM MAC Z80 HEX PRN LST SYM INC SUB TXT'
+ 08BF 2061726520	DB	' are T, others B.',CR,LF
+ 08D2 4844495220	DB	'HDIR lists what is on the host. W copies the other way.'
+ 0909 0D0A24    	DB	CR,LF,'$'
                 
- 0760 523A2024  MPFX:	DB	'R: $'
- 0764 202D3E2024MARROW: DB	' -> $'
- 0769 207265636FMRECS:	DB	' records, $'
- 0774 2062797465MBYTES: DB	' bytes',CR,LF,'$'
- 077D 523A2024  MERR:	DB	'R: $'
- 0781 0D0A24    MCRLF:	DB	CR,LF,'$'
+ 090C 523A2024  MPFX:	DB	'R: $'
+ 0910 202D3E2024MARROW: DB	' -> $'
+ 0915 2028746578MBYEXT: DB	' (text, by extension)$'
+ 092B 207265636FMRECS:	DB	' records, $'
+ 0936 2062797465MBYTES: DB	' bytes',CR,LF,'$'
+ 093F 523A2024  MERR:	DB	'R: $'
+ 0943 0D0A24    MCRLF:	DB	CR,LF,'$'
                 
- 0784 523A206120MEWILD: DB	'R: a wildcard copies each file under its own name -- so a'
- 07BD 207365636F	DB	' second name',CR,LF,'   cannot mean anything. Drop it.'
- 07EC 0D0A24    	DB	CR,LF,'$'
- 07EF 523A207468MENODIR:DB	'R: the CP/M directory is full.',CR,LF,'$'
- 0810 523A207468MEDISK: DB	'R: the CP/M disk is full, or is read-only.',CR,LF,'$'
- 083D 523A206120MEWORD: DB	'R: a name is too long.',CR,LF,'$'
- 0856 523A20636FMECLOSE:DB	'R: could not close the CP/M file.',CR,LF,'$'
+ 0946 523A206120MEWILD: DB	'R: a wildcard copies each file under its own name -- so a'
+ 097F 207365636F	DB	' second name',CR,LF,'   cannot mean anything. Drop it.'
+ 09AE 0D0A24    	DB	CR,LF,'$'
+ 09B1 523A207468MENODIR:DB	'R: the CP/M directory is full.',CR,LF,'$'
+ 09D2 523A207468MEDISK: DB	'R: the CP/M disk is full, or is read-only.',CR,LF,'$'
+ 09FF 523A206120MEWORD: DB	'R: a name is too long.',CR,LF,'$'
+ 0A18 523A207468MEBADSW:DB	'R: the switch is B (every byte) or T (CP/M line ends).'
+ 0A4E 0D0A24    	DB	CR,LF,'$'
+ 0A51 523A20636FMECLOSE:DB	'R: could not close the CP/M file.',CR,LF,'$'
                 
                 ;---- variables --------------------------------------------------------
- 087A           BUF:	DS	RECLEN		; the DMA buffer: one CP/M record
+ 0A75           BUF:	DS	RECLEN		; the DMA buffer: one CP/M record
+ 0AF5           BUFP:	DS	2		; the next free byte in BUF (PUTB)
+ 0AF7           BUFN:	DS	1		; the free bytes left in BUF
                 
- 08FA           RECS:	DS	2		; records written to CP/M
- 08FC           BYTES:	DS	3		; the host byte count, 24 bits. 16 bits
+ 0AF8           XMODE:	DS	1		; B or T for this file (PICKMD)
+ 0AF9           AUTO:	DS	1		; 1 = the extension chose T
+ 0AFA           PREVCR: DS	1		; 1 = the last byte stored was a CR
+                
+ 0AFB           RECS:	DS	2		; records written to CP/M
+ 0AFD           BYTES:	DS	3		; the bytes written to CP/M, 24 bits. 16 bits
                 				; cannot count the board's 8 MB limit.
- 08FF           FCB:	DS	36		; R's own FCB, not the CCP's at 5CH
- 0923           HNAME:	DS	HNMAX+1		; the host name, the pattern, or a match.
+ 0B00           FCB:	DS	36		; R's own FCB, not the CCP's at 5CH
+ 0B24           HNAME:	DS	HNMAX+1		; the host name, the pattern, or a match.
                 				; +1: RECVZ can write its NUL one byte
                 				; past the count.
- 0964           CNAME:	DS	HNMAX+1		; the CP/M name, if the user gave one.
+ 0B65           CNAME:	DS	HNMAX+1		; the CP/M name, if the user gave one.
                 				; MKFCB cuts it to 8.3.
- 09A5           IDBUF:	DS	IDMAX+1		; the board's signature (+1: as above)
- 09C6           NUMBUF: DS	8		; 16777215, the largest 24-bit count, is
- 09CE           NUMEND: DS	1		; 8 digits. PRDEC and PRBYT end here.
+ 0BA6           TOK3:	DS	HNMAX+1		; the third word: the switch
+ 0BE7           IDBUF:	DS	IDMAX+1		; the board's signature (+1: as above)
+ 0C08           NUMBUF: DS	8		; 16777215, the largest 24-bit count, is
+ 0C10           NUMEND: DS	1		; 8 digits. PRDEC and PRBYT end here.
                 
- 09CF           	DS	64		; the stack
- 0A0F =         STACK	EQU	$
+ 0C11           	DS	64		; the stack
+ 0C51 =         STACK	EQU	$
                 
- 0A0F           	END	START
+ 0C51           	END	START

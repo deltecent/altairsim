@@ -93,6 +93,14 @@ file(WRITE "${work}/host/MY-NOTES(2).TXT" "NOTES.${CRLF}")
 file(COPY "${SRC}/tests/acceptance/hostbridge.bin" DESTINATION "${work}/host")
 file(RENAME "${work}/host/hostbridge.bin" "${work}/host/BIN.DAT")
 
+# A HOST TEXT FILE WITH LF LINE ENDS (issue #1043). It is a committed fixture, and not made here,
+# because file(WRITE) on Windows turns each LF into CR LF, and the LF is the whole point. It has
+# a line that ends in a lone LF, a CR LF line, a lone CR, and a 108-character line placed so that
+# the CR which R puts in front of its LF is byte 128: the LF then starts the second record. After
+# that come `END`, a ^Z, and junk that a text copy must not bring in. 136 bytes.
+file(COPY "${SRC}/tests/acceptance/hostbridge-lf.bin" DESTINATION "${work}/host")
+file(RENAME "${work}/host/hostbridge-lf.bin" "${work}/host/LF.TXT")
+
 # ---------------------------------------------------------------------------
 # BUILDING THE KEYSTROKES. Three traps live in here, all of them paid for.
 # ---------------------------------------------------------------------------
@@ -196,6 +204,24 @@ cmd("R ../SECRET.TXT")                  # THE SANDBOX, through the whole stack
 cmd("R SP*.TXT")                        # a wildcard: the ONLY way a space reaches R
 cmd("W SPACED1.TXT SPBACK.TXT T")       # ...and the CCP can name what R stored
 cmd("R MY-NOTES(2).TXT")                # `-` stays; `(2)` is legal too, but past the 8
+
+# R AND LINE ENDS (issue #1043). R chooses B or T by the extension of the CP/M name, as W does,
+# and a switch wins. Each file goes back out with B, so the host sees every byte of every
+# record, the ^Z pad included. Each is erased after: the fast disk has little room.
+cmd("R LF.TXT")                         # text, by extension
+cmd("W LF.TXT LFTXT.OUT B")
+cmd("R LF.TXT LFB.TXT B")               # B on a text extension: every byte
+cmd("W LFB.TXT LFB.OUT B")
+cmd("R LF.TXT LF.DAT")                  # off the list: binary, as R 1.3 did
+cmd("W LF.DAT LFDAT.OUT B")
+cmd("R LF.TXT LFT.DAT T")               # T on a binary extension: text
+cmd("W LFT.DAT LFT.OUT B")
+cmd("ERA LF*.*")
+cmd("R LF*.TXT B")                      # a wildcard takes the switch too
+cmd("W LF.TXT LFWB.OUT B")
+cmd("ERA LF.TXT")
+cmd("R LF.TXT X.TXT Q")                 # a bad switch: an error, and no X.TXT
+cmd("W X.TXT XQ.OUT")
 
 # A WORD TOO LONG FOR ITS BUFFER IS REFUSED (issue #929). R copied each word with no limit, so a
 # long CP/M name ran past its 20-byte buffer into the stack, and R saved a file under a name
@@ -541,6 +567,63 @@ foreach(quiet "W: BIN.DAT -> BACKBIN.DAT" "W: HELLO.TXT -> TRIM.TXT" "W: HELLO.T
       "not: the extension is not on the list, or a switch was given.\n--- what ran ---\n${ran}")
   endif()
 endforeach()
+
+# R AND LINE ENDS (issue #1043). In text mode a lone LF became CR LF, the CR LF and the lone CR
+# did not change, and the ^Z ended the copy. The CR that R added before the long line's LF is
+# byte 128, so the LF is the first byte of the second record. 134 bytes, then ^Z to 256.
+# In binary mode the 136 bytes came in as they are, with ^Z to 256.
+string(ASCII 26 eof)
+string(REPEAT "X" 108 xs)
+string(HEX "ONE${CR}\nTWO${CR}\nCR${CR}LONE${CR}\n${xs}${CR}\nEND${CR}\n" lftext)
+string(REPEAT "1a" 122 pad)
+set(lftext "${lftext}${pad}")
+file(READ "${SRC}/tests/acceptance/hostbridge-lf.bin" lfbin HEX)
+string(REPEAT "1a" 120 pad)
+set(lfbin "${lfbin}${pad}")
+foreach(pair "LFTXT.OUT|lftext|R LF.TXT (text, by extension)"
+             "LFB.OUT|lfbin|R LF.TXT LFB.TXT B (the switch wins)"
+             "LFDAT.OUT|lfbin|R LF.TXT LF.DAT (binary, by extension)"
+             "LFT.OUT|lftext|R LF.TXT LFT.DAT T (the switch wins)"
+             "LFWB.OUT|lfbin|R LF*.TXT B (a wildcard with a switch)")
+  string(REPLACE "|" ";" pair "${pair}")
+  list(GET pair 0 f)
+  list(GET pair 1 v)
+  list(GET pair 2 how)
+  if(NOT EXISTS "${work}/host/${f}")
+    message(FATAL_ERROR "hostbridge(${MODE}): `${how}` made no CP/M file to bring back.\n"
+                        "--- what ran ---\n${ran}")
+  endif()
+  file(READ "${work}/host/${f}" got HEX)
+  if(NOT got STREQUAL "${${v}}")
+    message(FATAL_ERROR
+      "hostbridge(${MODE}): `${how}` stored the wrong bytes in CP/M.\n"
+      "  want: ${${v}}\n  got : ${got}")
+  endif()
+endforeach()
+# Each transfer line, with the count under it. The console layer drops the CR of a line end,
+# and a Windows pipe may add one, so the match is on a copy with no CR in it.
+string(REPLACE "${CR}" "" ranlf "${ran}")
+foreach(pair "R: LF.TXT -> LF.TXT (text, by extension)|134|text, by extension"
+             "R: LF.TXT -> LFT.DAT|134|T, which counts the CRs it added"
+             "R: LF.TXT -> LF.DAT|136|binary, by extension"
+             "R: LF.TXT -> LFB.TXT|136|B, the switch"
+             "R: LF.TXT -> LF.TXT|136|B, with a wildcard")
+  string(REPLACE "|" ";" pair "${pair}")
+  list(GET pair 0 line)
+  list(GET pair 1 n)
+  list(GET pair 2 how)
+  string(FIND "${ranlf}" "${line}\n2 records, ${n} bytes\n" hit)
+  if(hit LESS 0)
+    message(FATAL_ERROR
+      "hostbridge(${MODE}): R (${how}) did not print `${line}` and `2 records, ${n} bytes`.\n"
+      "  full transcript: ${work}/dcdd.log\n--- what ran ---\n${ran}")
+  endif()
+endforeach()
+want_ran("R: the switch is B (every byte) or T (CP/M line ends)." "R took a bad switch")
+if(EXISTS "${work}/host/XQ.OUT")
+  message(FATAL_ERROR "hostbridge(${MODE}): `R LF.TXT X.TXT Q` made X.TXT. A bad switch must "
+                      "stop R before it writes anything.")
+endif()
 
 # A SWITCH WINS OVER THE EXTENSION, BOTH WAYS. B on a .TXT keeps the whole record. T on a
 # .DAT stops at the 1AH, which in this fixture is byte 26 because the bytes count up from 00.

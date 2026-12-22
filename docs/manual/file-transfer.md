@@ -34,7 +34,7 @@ not have them*, below, tells you what to do.
 | | |
 |---|---|
 | `HDIR [pattern]` | List what is on the host. |
-| `R <hostfile> [cpmfile]` | Read host → CP/M. |
+| `R <hostfile> [cpmfile] [B\|T]` | Read host → CP/M. |
 | `W <cpmfile> [hostfile] [B\|T]` | Write CP/M → host. |
 | `SIMCLK [hz]` | Set or show the processor's crystal. |
 
@@ -82,6 +82,9 @@ Wildcards work, and they skip host files whose names start with `.`. Folders wor
 remember which computer you use. A second argument gives the name of the file on the CP/M side,
 instead of the automatic name.
 
+`R` also has the modes `B` and `T`. In text mode, `R` gives CP/M the CR LF line ends that its
+programs need. *Text files: B and T*, below, tells you how `R` chooses the mode.
+
 ### `W`: CP/M to host
 
 ```
@@ -113,7 +116,7 @@ W: NOPE: no such file
 A `/` at the end of the folder name is optional. A lone `B` or `T` is a mode, not a folder. To
 use a folder that has one of these names, type `B/` or `T/`.
 
-## `W` and text files: **B** and **T**
+## Text files: **B** and **T**
 
 CP/M stores a file in 128-byte records and does not keep its length in bytes. A text file ends
 at the first `Ctrl-Z` (byte `1Ah`). CP/M does not fill the remainder of the last record. The
@@ -160,6 +163,49 @@ Each mode has a cost when it is used on the wrong file:
 - **`T` on a binary file that contains the byte `1Ah` TRUNCATES it.** Byte `1Ah` is an ordinary
   byte in a `.COM` file (the `LDAX D` instruction). The transfer stops at the first one, and you
   get a file with the correct name and the wrong length.
+
+### `R`: the same two modes, for line ends
+
+A CP/M program reads CR LF (bytes `0Dh 0Ah`) as the end of a line. Many host editors end a line
+with LF alone. `R` has the same two modes as `W`:
+
+| Mode | What it does | Use it for |
+|---|---|---|
+| `B` (binary) | Copies every byte. | A program or data. A `.COM` file arrives unchanged. |
+| `T` (text) | Puts a CR before each LF that has no CR before it. Stops at the first `Ctrl-Z`. | Text with LF or CR LF line ends. |
+
+In text mode, a CR LF stays CR LF, so a file that already has CP/M line ends does not change. In
+both modes, `R` fills the remainder of the last record with `Ctrl-Z`.
+
+**When you give no mode, `R` chooses from the extension of the CP/M file.** The list of text
+extensions is the list that `W` uses. Each other extension is binary. When `R` chooses text mode,
+it tells you:
+
+```
+A>R HELLO.ASM
+R: HELLO.ASM -> HELLO.ASM (text, by extension)
+1 records, 72 bytes
+```
+
+The count is the number of bytes that `R` wrote to CP/M. In text mode, the count includes each
+CR that `R` added. The host file `HELLO.ASM` in this example has 65 bytes and 7 lines.
+
+The extension of the CP/M name decides, not the extension of the host name. `R notes.md
+NOTES.TXT` copies in text mode. In a wildcard copy, `R` chooses for each file. A mode that you
+type is always used:
+
+```
+A>R README.DOC README.DOC T
+A>R DATA.TXT B
+```
+
+Each mode has a cost when it is used on the wrong file:
+
+- **`B` on a text file with LF line ends** gives CP/M a file in which its programs find no line
+  ends. For example, `MBASIC` reads all the lines as one program line.
+- **`T` on a binary file changes it.** `R` adds a byte `0Dh` before each byte `0Ah` that has no
+  `0Dh` before it. The copy stops at the first byte `1Ah`. A `.COM` file that `R` copied in text
+  mode can fail to run.
 
 ## The sandbox
 
@@ -351,7 +397,7 @@ enter the program through the console. You do not type it. You paste it.
 **You cannot paste `R.COM`.** It is binary, and a console carries text. The first `1Ah` in it
 would end the paste, and the bytes above `7Fh` would not arrive correctly. For this reason, you
 paste **`R.HEX`**, the file that `LOAD` changes into `R.COM`. It is Intel HEX: colons, hex
-digits and line ends, about 5.2 KB of them, and every byte can be printed.
+digits and line ends, about 6.8 KB of them, and every byte can be printed.
 
 **It ships with the package.** The utilities are in `hostbridge/`, with the 8080 sources, the
 `.HEX` files and the assembled `.COM` files. The CP/M disk in `examples/cpm` already has
@@ -369,14 +415,14 @@ other kind of disk: a new disk, or a minidisk image that you brought. For the pa
 
 2. **Paste all of `R.HEX` into the terminal.** Open `R.HEX` on your computer, select all of it,
    and paste it into the window where `altairsim` runs. PIP shows each line as it arrives, about
-   117 lines. That shows you that the guest receives it.
+   150 lines. That shows you that the guest receives it.
 
    **The monitor can paste the file for you.** Press `Ctrl-E` to go to the monitor, give it the
    file, and continue:
 
    ```
    altairsim> PASTE "hostbridge/R.HEX"
-   pasting hostbridge/R.HEX (5231 bytes)
+   pasting hostbridge/R.HEX (6831 bytes)
    altairsim> RUN
    ```
 
@@ -400,9 +446,9 @@ other kind of disk: a new disk, or a minidisk image that you brought. For the pa
    A>LOAD R
 
    FIRST ADDRESS 0100
-   LAST  ADDRESS 083E
-   BYTES READ    073F
-   RECORDS WRITTEN 0F
+   LAST  ADDRESS 0A74
+   BYTES READ    0975
+   RECORDS WRITTEN 13
    ```
 
    `LOAD` reads `R.HEX` and writes `R.COM`. It adds the `.HEX` itself, so `LOAD R` is the whole
@@ -453,9 +499,9 @@ A>ASM R
 A>LOAD R
 ```
 
-It is the same method with a longer paste, about 34 KB instead of 5.2 KB. The `.COM` files in
+It is the same method with a longer paste, about 27 KB instead of 6.8 KB. The `.COM` files in
 `hostbridge/` were built in this way. If you only want to *run* the utility, paste the HEX file.
-It is about six times shorter, and it needs no assembler on the disk.
+It is about four times shorter, and it needs no assembler on the disk.
 
 ## Why one `R.COM` works on every disk
 
