@@ -1857,7 +1857,8 @@ void Monitor::showBoards(std::ostream& out, const Machine& m) {
 }
 
 static void reportStop(const RunResult& r, const Debugger& dbg, std::ostream& out,
-                       bool intsOff);
+                       bool intsOff, const std::string& until = std::string(),
+                       uint32_t timeoutSec = 0);
 
 // ---------------------------------------------------------------------------
 // CONSOLE mode -- the guest owns the keyboard.
@@ -1935,7 +1936,7 @@ static Joystick* g_joystick = nullptr;
 
 void Monitor::setJoystick(Joystick* j) { g_joystick = j; }
 
-void Monitor::runMachine(std::ostream& out, bool stepOver) {
+void Monitor::runMachine(std::ostream& out, bool stepOver, const RunLimits& lim) {
     CpuCore* cpu = needCpu(out);
     if (!cpu) return;
 
@@ -2063,6 +2064,10 @@ void Monitor::runMachine(std::ostream& out, bool stepOver) {
     m_.setRunning(true);
 
     RunResult r;
+    // THE WHOLE RUN'S WORK, for the tally. `r` holds only the last slice, and the tally
+    // printed r.steps until #1041 -- so a run of 262,145 instructions said 147.
+    uint64_t totalSteps   = 0;
+    uint64_t totalTStates = 0;
     uint64_t lastWritten = con.written();
     uint64_t lastStarved = con.starved();
     int      quiet       = 0;
@@ -2079,6 +2084,15 @@ void Monitor::runMachine(std::ostream& out, bool stepOver) {
     // something" -- and it has to persist in doing nothing before we believe it (see the
     // nap, at the bottom of the loop).
     clk::time_point idleSince{};
+
+    // RUN ... UNTIL and TIMEOUT (#1041). The watch starts now, so only text printed by
+    // THIS run can match; `waitSlices` counts the slices the guest has spent waiting for a
+    // key since the text appeared. The deadline is wall-clock, as an operator counts it.
+    const bool until = !lim.until.empty();
+    if (until) con.armMatch(lim.until);
+    const clk::time_point deadline =
+        clk::now() + std::chrono::seconds(lim.timeoutSec);
+    int waitSlices = 0;
 
     // #933: PUMP BEFORE THE FIRST SLICE. A listening line answers its caller only in
     // pump(), and nothing pumps at the prompt. Without this, a caller who dialed before
@@ -2112,6 +2126,8 @@ void Monitor::runMachine(std::ostream& out, bool stepOver) {
         // the top of this loop and here, and clearing it on entry would erase it unseen.
         // It was cleared once already, at the start of this RUN.
         r = m_.debug.run(2000, false);
+        totalSteps   += r.steps;
+        totalTStates += r.tStates;
 
         // Every board with a line on it gets its slice of wall time, console or no
         // console: a 2SIO wired to a socket is still moving bytes when nobody is
@@ -2166,7 +2182,11 @@ void Monitor::runMachine(std::ostream& out, bool stepOver) {
         // to the keyboard, found the pipe empty and ended, and come back for more. A
         // guest that is reading a tape never asks, so it is never cut off, however
         // long it takes and however little it says.
-        if (anyConsole && !tty && con.eof()) {
+        //
+        // NOT UNDER UNTIL. The operator asked for the run to go on until the guest prints a
+        // text and waits, and a job started from a piped script is exactly where that is
+        // asked (#1041). TIMEOUT is the limit there.
+        if (anyConsole && !tty && con.eof() && !until) {
             uint64_t w = con.written();
             uint64_t s = con.starved();
             bool     spoke  = (w != lastWritten);
@@ -2240,6 +2260,23 @@ void Monitor::runMachine(std::ostream& out, bool stepOver) {
         const SliceWork work{r.steps,
                              (con.written() - wasWritten) + (lines.txBytes - wasLines.txBytes),
                              m_.rxBytes() - wasReceived, lines.emptyPolls - wasLines.emptyPolls};
+
+        // UNTIL: THE TEXT, AND THEN A WAIT FOR A KEY (#1041). The text alone is not enough.
+        // CP/M's CCP prints `A>` before each line of a SUBMIT job too, but it reads that
+        // line from $$$.SUB, not from the keyboard, so it never waits there. The wait is the
+        // judgement the nap uses, held for two slices as the MCP `run` holds it. It does not
+        // ask mayNap(): a paced run, or one with `idle=off`, still waits at its prompt.
+        if (until) {
+            waitSlices = (con.matched() && guestIsWaiting(work, kIdleRatio)) ? waitSlices + 1 : 0;
+            if (waitSlices >= 2) {
+                r.why = StopReason::Matched;
+                break;
+            }
+        }
+        if (lim.timeoutSec && clk::now() >= deadline) {
+            r.why = StopReason::Timeout;
+            break;
+        }
 
         // Does the throttle pace this run? The reasoning is at the throttle, below.
         const bool pace = !m_.clock.free();
@@ -2334,6 +2371,9 @@ void Monitor::runMachine(std::ostream& out, bool stepOver) {
     // divide is noise, so leave the last good sample standing.
     meter.finish(card, m_.clock.now(), clk::now());
 
+    if (until) con.disarmMatch();
+    if (r.why == StopReason::Timeout) failed_ = true;  // a script must see the job did not end
+
     if (takeTty) con.leaveRaw();
 
     // The terminal is the operator's again, so make sure the operator can actually
@@ -2378,7 +2418,8 @@ void Monitor::runMachine(std::ostream& out, bool stepOver) {
     // and stays silent -- the NEXT handler shows the registers itself. But a REAL
     // stop reached mid-callee is exactly the surprise the operator needs told: a
     // user breakpoint fired, the callee halted, or ATTN/^C took it back. Say those.
-    if (!stepOver || r.why != StopReason::StepTarget) reportStop(r, m_.debug, out, intsOff());
+    if (!stepOver || r.why != StopReason::StepTarget)
+        reportStop(r, m_.debug, out, intsOff(), lim.untilShown, lim.timeoutSec);
 
     // The tally is about WORK DONE, and none of taking the keyboard back, closing
     // the window, or running out of script is a fault worth counting instructions
@@ -2386,7 +2427,7 @@ void Monitor::runMachine(std::ostream& out, bool stepOver) {
     if (!stepOver && r.why != StopReason::Attn && r.why != StopReason::InputEnded &&
         r.why != StopReason::WindowClosed) {
         std::snprintf(buf, sizeof buf, "%llu instructions, %llu T-states.",
-                      (unsigned long long)r.steps, (unsigned long long)r.tStates);
+                      (unsigned long long)totalSteps, (unsigned long long)totalTStates);
         out << buf << "\n";
     }
 }
@@ -3301,7 +3342,7 @@ std::string Monitor::renderInsn(const Debugger::InsnRec& rec) {
 // What stopped it, said out loud. A run that just... comes back, with no reason
 // given, is a debugger you cannot trust.
 static void reportStop(const RunResult& r, const Debugger& dbg, std::ostream& out,
-                       bool intsOff) {
+                       bool intsOff, const std::string& until, uint32_t timeoutSec) {
     char buf[120];
     switch (r.why) {
     case StopReason::Breakpoint: {
@@ -3380,6 +3421,17 @@ static void reportStop(const RunResult& r, const Debugger& dbg, std::ostream& ou
         out << buf << "\n";
         break;
     }
+    case StopReason::Matched:
+        // RUN ... UNTIL (#1041). The text is shown as the operator wrote it, escapes and
+        // all, so the line names the one they can find in their own file.
+        out << "UNTIL \"" << until << "\" matched -- the guest waits for a key at "
+            << fmtWord(r.pc) << ".\n";
+        break;
+    case StopReason::Timeout:
+        out << "timeout after " << timeoutSec << " s";
+        if (!until.empty()) out << " -- UNTIL \"" << until << "\" did not match";
+        out << ". The machine is still at " << fmtWord(r.pc) << ". RUN resumes.\n";
+        break;
     }
 }
 
@@ -6053,9 +6105,62 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         // cannot move a halted processor's PC, so it refuses any halt. A bare RUN still
         // waits out an EI/HLT for the interrupt that ends it, and refuses only a halt
         // that nothing can end.
-        if (refuseHalted(cpu, out, /*finalOnly=*/a.size() < 2)) return true;
+        // RUN [addr] [UNTIL "text"] [TIMEOUT=<s>] (#1041). The words after the address
+        // come in any order; a first word that is one of them means there is no address.
+        RunLimits lim;
+        size_t    words  = 1;  // a[1..words) is the address, if there is one
+        bool      haveAt = false;
+        auto isLimitWord = [&](const std::string& w) {
+            return is(w, "UNTIL") || upper(w).rfind("TIMEOUT=", 0) == 0;
+        };
+        if (a.size() >= 2 && !isLimitWord(a[1])) {
+            haveAt = true;
+            words  = 2;
+        }
+        for (size_t i = words; i < a.size(); ++i) {
+            if (is(a[i], "UNTIL")) {
+                if (i + 1 >= a.size()) {
+                    out << "RUN: UNTIL needs a text, as in RUN UNTIL \"A>\"\n";
+                    failed_ = true;
+                    return true;
+                }
+                const std::string& t = a[++i];
+                lim.untilShown = (!t.empty() && t[0] == '"') ? t.substr(1) : t;
+                lim.until      = decodeTypeEscapes(lim.untilShown);
+                if (lim.until.empty()) {
+                    out << "RUN: the UNTIL text is empty. Give the text the guest prints.\n";
+                    failed_ = true;
+                    return true;
+                }
+            } else if (upper(a[i]).rfind("TIMEOUT=", 0) == 0) {
+                uint32_t secs = 0;
+                if (!count(a[i].substr(8), secs, out)) return true;
+                if (secs == 0) {
+                    out << "RUN: TIMEOUT is in seconds and must be 1 or more.\n";
+                    failed_ = true;
+                    return true;
+                }
+                lim.timeoutSec = secs;
+            } else {
+                out << "RUN: " << a[i] << " is not understood. "
+                    << "RUN [addr] [UNTIL \"text\"] [TIMEOUT=<seconds>]\n";
+                failed_ = true;
+                return true;
+            }
+        }
 
-        if (a.size() >= 2) {
+        // UNTIL watches the host console, so a run whose console is somewhere else (a
+        // terminal window, a socket) has nothing for it to watch. Say so before it starts.
+        if (!lim.until.empty() && !mcpMode_ && !lineWiring(m_).anyConsole) {
+            out << "RUN: UNTIL watches the host console, and no unit holds it. "
+                   "CONNECT the console unit to `console` first.\n";
+            failed_ = true;
+            return true;
+        }
+
+        if (refuseHalted(cpu, out, /*finalOnly=*/!haveAt)) return true;
+
+        if (haveAt) {
             uint32_t at;
             if (!addrSym16(a[1], at, out)) return true;
             cpu->setPc((uint16_t)at);
@@ -6070,12 +6175,15 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
             std::snprintf(b, sizeof b, "%04X", (unsigned)cpu->pc());
             out << "PC set to " << b
                 << "; not entering the run loop under MCP -- advance with the run tool.\n";
+            if (!lim.until.empty() || lim.timeoutSec)
+                out << "UNTIL and TIMEOUT do nothing here: the run tool has `until` and "
+                       "`timeout_ms`.\n";
             disasmNext_ = cpu->pc();
             showRegs(out);
             return true;
         }
 
-        runMachine(out);
+        runMachine(out, false, lim);
 
         flush(out);
         disasmNext_ = cpu->pc();

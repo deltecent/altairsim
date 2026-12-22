@@ -255,7 +255,19 @@ private:
     // `stepOver` is NEXT's quiet mode: no preamble banner, no instruction tally,
     // and a clean step-over completion (StopReason::StepTarget) is silent -- only a
     // real stop (ATTN, ^C, HLT, a user breakpoint in the callee) is reported.
-    void runMachine(std::ostream& out, bool stepOver = false);
+    //
+    // `lim` is RUN's UNTIL and TIMEOUT (#1041). `until` stops the run once the guest has
+    // printed that text to the host console AND then waits for a key; `timeoutSec` stops
+    // it after that many wall-clock seconds and sets failed_. Zero values ask for neither.
+    struct RunLimits {
+        std::string until;       // the bytes to match, escapes decoded
+        std::string untilShown;  // the same text as the operator wrote it, for the stop line
+        uint32_t    timeoutSec = 0;
+    };
+    void runMachine(std::ostream& out, bool stepOver, const RunLimits& lim);
+    void runMachine(std::ostream& out, bool stepOver = false) {
+        runMachine(out, stepOver, RunLimits{});
+    }
     void showConsole(std::ostream& out);
     // SET CONSOLE k=v, and CONSOLE k=v, which is the same command spelled short:
     // one key, DEBUG= included. False (and failed_) on a bad key or value.

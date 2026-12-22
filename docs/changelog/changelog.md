@@ -43,6 +43,19 @@ box closes its own window, and the guest continues. The window opens again at th
 stays closed until the next `RUN`. `RUN` then shows the window again at once, with its last
 picture.
 
+**New: `RUN ... UNTIL "text"` and `TIMEOUT=<seconds>` (issue #1041).** `UNTIL` stops the run
+when the guest prints the text and then waits for a key. `TIMEOUT` stops the run after that
+many seconds, and `QUIT` then exits with status 1. A machine file can now start a CP/M
+`SUBMIT` job and quit when it ends, also with no person at the keyboard:
+
+```toml
+startup = ["RUN FF00 UNTIL \"A>\"", "TYPE \"SUBMIT JOB\\r\"",
+           "RUN UNTIL \"A>\" TIMEOUT=600", "QUIT"]
+```
+
+Each `TYPE` goes to a guest that waits at its prompt, so the BIOS does not discard the
+first key. A run with `UNTIL` continues when piped input ends.
+
 **The Quick Start tells you where to get the package and how to unpack it.** `QUICK-START.pdf`
 and the *Running it* chapter of the *User Manual* now give the download address,
 https://altairsim.com, and the file for each computer. They also give the commands that unpack
@@ -112,6 +125,9 @@ starts as it does at power-on.
 
 **Fixes.**
 
+- `RUN` counts all of the instructions of a run. Before, the count after the stop was only
+  that of the last 2000-instruction part of the run. A loop of 262,147 instructions that ended
+  in a `HLT` gave `147 instructions`.
 - `DEPOSIT` and `LOAD` do not report a byte as discarded when it goes into the RAM of the `vgzcb` or `sbc`
   board itself. With no memory board at the same address, the byte was stored, but the monitor said that
   it was lost.

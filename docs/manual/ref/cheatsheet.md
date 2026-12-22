@@ -110,7 +110,7 @@ Type the part before the bracket.
 | `RE[GS]` | Show the CPU registers (SET REG changes one). | `REGS \| SET REG <r>=<v>` |
 | `RES[ET]` | Reset the machine, keeping RAM (RESET CPU resets just the processor). | `RESET [CPU]` |
 | `REST[ORE]` | Load machine state back from a snapshot. | `RESTORE <file>` |
-| `R[UN]` | Start or resume the machine, optionally at an address. | `RUN [addr]` |
+| `R[UN]` | Start or resume the machine, optionally at an address. | `RUN [addr] [UNTIL "text"] [TIMEOUT=<seconds>]` |
 | `SA[VE]` | Write a range of memory out to a file. | `SAVE <file> <range> [FORMAT=BIN\|HEX\|OCTAL\|PRN]` |
 | `SEA[RCH]` | Find bytes or a string in a range of memory. | `SEARCH <range> <bytes...>\|"str"` |
 | `SE[T]` | Change a property of a board, the console, display, a register, the bus, or the machine. | `SET <id>[:<u>]\|CONSOLE\|DISPLAY\|TERMINAL\|MACHINE\|REG\|BUS <k>=<v>` |

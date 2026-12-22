@@ -1507,6 +1507,16 @@ add_test(NAME acceptance-examples
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/acceptance/examples.cmake)
 set_tests_properties(acceptance-examples PROPERTIES LABELS acceptance TIMEOUT 120)
 
+# RUN ... UNTIL and TIMEOUT from a machine file: a CP/M SUBMIT job with stdin at its end
+# (#1041). The disk is the tracked tests/media/cpm floppy, copied to the build dir.
+add_test(NAME acceptance-run-until
+         COMMAND ${CMAKE_COMMAND}
+                 -DSIM=$<TARGET_FILE:altairsim>
+                 -DSRC=${CMAKE_CURRENT_SOURCE_DIR}
+                 -DBIN=${CMAKE_CURRENT_BINARY_DIR}
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/acceptance/run-until.cmake)
+set_tests_properties(acceptance-run-until PROPERTIES LABELS acceptance TIMEOUT 120)
+
 # ...and the rule that makes that true: no test script, fixture or test source may name
 # examples/ in a line of code (comments may). Text only, so it runs on every leg.
 add_test(NAME examples-isolation

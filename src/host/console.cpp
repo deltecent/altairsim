@@ -310,7 +310,26 @@ size_t Console::writeRaw(const uint8_t* buf, size_t n) {
     // flushed on flushRaw(), the same beat the screen is.
     if (logFile_.is_open() && w) logFile_.write(reinterpret_cast<const char*>(buf), (std::streamsize)w);
 
+    // THE UNTIL WATCH (armMatch). Search the kept tail and this write together, so a match
+    // that the guest wrote in two pieces is found, then keep only the tail a later match
+    // could start in.
+    if (!match_.empty() && !matched_ && w) {
+        matchTail_.append(reinterpret_cast<const char*>(buf), w);
+        if (matchTail_.find(match_) != std::string::npos) {
+            matched_ = true;
+            matchTail_.clear();
+        } else if (matchTail_.size() >= match_.size()) {
+            matchTail_.erase(0, matchTail_.size() - (match_.size() - 1));
+        }
+    }
+
     return w;
+}
+
+void Console::armMatch(const std::string& text) {
+    match_   = text;
+    matched_ = false;
+    matchTail_.clear();
 }
 
 void Console::flush() { flushRaw(); }

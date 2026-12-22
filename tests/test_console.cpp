@@ -219,4 +219,35 @@ void test_console() {
         fs::remove(headp, ec);
         fs::remove(emptyp, ec);
     }
+
+    {
+        // RUN ... UNTIL (#1041) watches the screen through armMatch(). The match must be
+        // found when the guest writes it in pieces, and a new watch must forget an old one.
+        SECTION("until watch: whole, split across writes, absent, and re-armed");
+        Console& con = Console::instance();
+
+        con.armMatch("A>");
+        CHECK(!con.matched(), "a new watch has not matched");
+        screen("\r\nA>");
+        CHECK(con.matched(), "a match in one write");
+
+        con.armMatch("A>");
+        CHECK(!con.matched(), "armMatch forgets the earlier match");
+        screen("xxxxA");
+        CHECK(!con.matched(), "half of the text is not a match");
+        screen(">");
+        CHECK(con.matched(), "a match split across two writes");
+
+        con.armMatch("Ready");
+        screen("Rea");
+        screen("zy Rea");
+        CHECK(!con.matched(), "no match on a near miss");
+        screen("dy\r\n");
+        CHECK(con.matched(), "a match after a near miss, split across writes");
+
+        con.disarmMatch();
+        screen("Ready");
+        CHECK(!con.matched(), "a disarmed watch never matches");
+        screen("\r\n");
+    }
 }
