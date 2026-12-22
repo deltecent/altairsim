@@ -69,9 +69,10 @@ A record with a count of 0 ends the tape. On a checksum error, the loader loops 
 This manual is not about the disk `FPBASIC`, but it explains one fact about it. Every
 `FPBASIC` on the North Star DOS 5.0, 5.1 and 5.2 disks reads the FPB at RESTART **EFFE** and
 DATAIN **EFFD**. The code does `LDA EFFE`, sends the command, the right operand and the left
-operand, and polls `EFFD`. The FPB-A jumpers set only A15–A12, so they cannot give those addresses. The "consult
-the factory" note in §1 is the only period text found that allows other FPB addresses. The
-disks point to an FPB that was changed, with a BASIC patched to match it. Those disks load
+operand, and polls `EFFD`. The FPB-A jumpers set only A15–A12, so they cannot give those addresses. The FPB-A
+manual's own check-out runs this `FPBASIC`, and the two pairs differ only in A3 and A2. The
+`fpb` board therefore takes the board not to decode A3 and A2, which makes xFFE and xFFD
+aliases of xFF2 and xFF1. The schematics are missing, so that is inferred. Those disks load
 BASIC at 0E00h, not at 2000h.
 
 ## 5. The language, in short (pp. 3–14)
@@ -92,8 +93,8 @@ BASIC at 0E00h, not at 2000h.
 
 - ⚠ **The FPB addresses of Version 5-FPB are not printed here.** The manual says only "the
   suggested values". The FPB-A manual gives DFF2/DFF1.
-- ⚠ **Other FPB addresses need a patched BASIC.** The disk `FPBASIC` uses EFFE/EFFD, which no
-  FPB-A jumper setting gives (§4).
+- ⚠ **Other FPB addresses need a patched BASIC.** The disk `FPBASIC` uses EFFE/EFFD, which
+  the FPB-A manual does not list. They are taken to be aliases of EFF2/EFF1 (§4).
 - ⚠ **The OCR of the hex is poor.** In Appendix 2 and 3, many `0` digits read as `8`, `@` or
   `B`. The addresses in §2 come from the labels, the `ORG` and the instruction lengths, not from
   the hex. "17088" (p. 15) and "16580" are OCR readings that no other number confirms.

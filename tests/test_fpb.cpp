@@ -169,7 +169,7 @@ void busTests() {
     SECTION("FPB-A board -- the block, DATAIN and the status byte (§3.1, §4.2)");
     {
         Rig g;
-        CHECK(g.m.bus.memRead(0xDFF0) == 0xFF && g.m.bus.memRead(0xDFF5) == 0xFF &&
+        CHECK(g.m.bus.memRead(0xDFF0) == 0xFF && g.m.bus.memRead(0xDFF4) == 0xFF &&
                   g.m.bus.memRead(0xDFFF) == 0xFF,
               "the other addresses of the block read FF");
         CHECK(g.m.bus.lastResponder() == g.fpb, "and the board drives them");
@@ -307,32 +307,40 @@ void busTests() {
         CHECK(setProperty(*g.fpb, "base", "FFF0", g.err), "FFF0, all four jumpers G");
     }
 
-    SECTION("FPB board -- decode = horizon: RESTART at +E, DATAIN at +D");
+    SECTION("FPB-A board -- RESTART and DATAIN are aliased: A3 and A2 are not decoded");
     {
         Rig g;
         CHECK(setProperty(*g.fpb, "base", "EFF0", g.err), "base = EFF0");
-        CHECK(setProperty(*g.fpb, "decode", "horizon", g.err), "decode = horizon");
-        CHECK(!setProperty(*g.fpb, "decode", "fpb", g.err), "an unknown decode is refused");
+        CHECK(!setProperty(*g.fpb, "decode", "horizon", g.err), "there is no decode property");
 
-        // The bytes the NS DOS FPBASIC sends for PRINT 2/3: LDA EFFE, the command 84
-        // (8 digits, divide), the right operand 3, the left operand 2, then DATAIN.
-        g.m.bus.memRead(0xEFF2);  // the fpb-a RESTART: nothing here now
-        g.feed(0x84);
-        CHECK(g.fpb->phase() == NorthStarFpb::Phase::Idle, "EFF2 does not start an operation");
-        CHECK(g.m.bus.memRead(0xEFF1) == 0xFF, "EFF1 is not DATAIN");
+        // Each RESTART alias starts an operation; each DATAIN alias gives the next byte.
+        const uint16_t restarts[] = {0xEFF2, 0xEFF6, 0xEFFA, 0xEFFE};
+        const uint16_t datains[] = {0xEFF1, 0xEFF5, 0xEFF9, 0xEFFD};
+        for (uint16_t r : restarts) {
+            g.m.bus.memRead(0xEFF0);  // an address of the block that is neither
+            g.feed(0x84);
+            g.feed(V({0x41, 0x00, 0x00, 0x00, 0x30}), 5);
+            g.feed(V({0x41, 0x00, 0x00, 0x00, 0x20}), 5);
+            g.m.bus.memRead(r);
+            CHECK(g.fpb->phase() == NorthStarFpb::Phase::Intake, "a RESTART alias starts");
+            // The bytes the NS DOS FPBASIC sends for PRINT 2/3: the command 84 (8 digits,
+            // divide), the right operand 3, the left operand 2, then DATAIN.
+            g.feed(0x84);
+            g.feed(V({0x41, 0x00, 0x00, 0x00, 0x30}), 5);
+            g.feed(V({0x41, 0x00, 0x00, 0x00, 0x20}), 5);
+            CHECK(g.m.bus.memRead(datains[0]) == 0x80, "the status: RD");
+            FpbValue res{};
+            for (int i = 0; i < 5; ++i) res[(size_t)i] = g.m.bus.memRead(datains[(i + 1) % 4]);
+            CHECK(res == V({0x40, 0x67, 0x66, 0x66, 0x66}), "2 / 3 = .66666667 at the aliases");
+        }
 
+        // The other addresses read FF and start nothing.
         g.m.bus.memRead(0xEFFE);
         g.feed(0x84);
-        g.feed(V({0x41, 0x00, 0x00, 0x00, 0x30}), 5);
-        g.feed(V({0x41, 0x00, 0x00, 0x00, 0x20}), 5);
-        CHECK(g.m.bus.memRead(0xEFFD) == 0x80, "EFFD gives the status: RD");
-        FpbValue res{};
-        for (int i = 0; i < 5; ++i) res[(size_t)i] = g.m.bus.memRead(0xEFFD);
-        CHECK(res == V({0x40, 0x67, 0x66, 0x66, 0x66}), "2 / 3 = .66666667 at EFFD");
-
-        CHECK(setProperty(*g.fpb, "decode", "fpb-a", g.err), "decode = fpb-a");
-        g.m.bus.memRead(0xEFF2);
-        CHECK(g.fpb->phase() == NorthStarFpb::Phase::Intake, "fpb-a: EFF2 is RESTART again");
+        for (uint16_t a : {0xEFF0, 0xEFF3, 0xEFF4, 0xEFF7, 0xEFF8, 0xEFFB, 0xEFFC, 0xEFFF}) {
+            CHECK(g.m.bus.memRead(a) == 0xFF, "a non-RESTART, non-DATAIN address reads FF");
+        }
+        CHECK(g.fpb->phase() == NorthStarFpb::Phase::Intake, "and starts nothing over");
     }
 
     SECTION("FPB-A board -- SNAPSHOT and RESTORE in the middle of an operation");

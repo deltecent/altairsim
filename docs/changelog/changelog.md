@@ -137,9 +137,9 @@ description of `poly8813` now says that it has the single-density controller. Th
 **New board: the North Star FPB-A floating point board, `fpb`.** It adds, subtracts, multiplies and
 divides decimal values of 2 to 14 digits for North Star `FPBASIC`. It decodes the 16 bytes from
 `DFF0` to `DFFF` in memory, and takes its operands from the memory reads that the program makes. Add it
-with `BOARDS ADD fpb fpb0`. For the `FPBASIC` of North Star DOS, set `base=EFF0` and
-`decode=horizon`. Every copy of it reads the board at `EFFE` and `EFFD`, which the FPB-A manual
-does not give. At the default `DFF0`, no RAM can be in the page of the board, so RAM must end at `DEFF`.
+with `BOARDS ADD fpb fpb0`. For the `FPBASIC` of North Star DOS, set `base=EFF0`. Every
+`FPBASIC` reads `EFFE` and `EFFD`, but the FPB-A manual gives only `+2` and `+1`. The board
+therefore answers RESTART at `+2`, `+6`, `+A` and `+E`, and DATAIN at `+1`, `+5`, `+9` and `+D`. At the default `DFF0`, no RAM can be in the page of the board, so RAM must end at `DEFF`.
 
 ## 1.4.1
 

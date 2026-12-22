@@ -3769,39 +3769,37 @@ A **floating point board** for North Star BASIC. It adds, subtracts, multiplies 
 **decimal** values of 2 to 14 digits. North Star DOS has a version of BASIC for it, `FPBASIC`,
 which works in 8 digits.
 
-The board decodes **16 bytes of memory**, not I/O ports. Two settings place it:
+The board decodes **16 bytes of memory**, not I/O ports. One setting places it:
 
 | Setting | Values | What it does |
 |---|---|---|
 | `base` | `0FF0`, `1FF0` … `FFF0`. Default `DFF0` | The first address of the 16 bytes. The jumpers of the real board set only the top hex digit, so `base` must end in `FF0`. |
-| `decode` | `fpb-a` (default), `horizon` | Which two addresses in the block start an operation (RESTART) and give the result (DATAIN). `fpb-a` is `base+2` and `base+1`, as in the FPB-A manual. `horizon` is `base+E` and `base+D`. |
 
-**For the `FPBASIC` of North Star DOS, set `base=EFF0` and `decode=horizon`.** Every copy of
-`FPBASIC` on the North Star DOS disks reads the board at `EFFE` and `EFFD`. The board in the
-FPB-A manual cannot be set to those addresses, so these copies were made for a changed
-board. No manual for the changed board has been found. `decode=horizon`
-gives the two addresses that these copies use.
+A read of `base+2`, `+6`, `+A` or `+E` starts an operation (RESTART). A read of `base+1`, `+5`,
+`+9` or `+D` gives the status and the result (DATAIN). The FPB-A manual gives only `+2` and
+`+1`. Every copy of `FPBASIC` on the North Star DOS disks reads `EFFE` and `EFFD`, so the
+board answers at all four addresses of each group.
+
+**For the `FPBASIC` of North Star DOS, set `base=EFF0`.**
 
 ```
 altairsim> BOARDS ADD fpb fpb0
 altairsim> SET fpb0 base=EFF0
-altairsim> SET fpb0 decode=horizon
 ```
 
 In a machine file:
 
 ```toml
 [[board]]
-type   = "fpb"
-id     = "fpb0"
-base   = 0xEFF0
-decode = "horizon"
+type = "fpb"
+id   = "fpb0"
+base = 0xEFF0
 ```
 
 At `EFF0`, the board is above the 56K of RAM of the `northstar` and `northstardd` machines, so
 you add only the board. Boot North Star DOS, type `GO FPBASIC`, then `PRINT 2/3`. With the
-board, BASIC prints ` .66666667`. With no board, or with the wrong `base` or `decode`, it
-prints `NUMERIC OV ERROR`.
+board, BASIC prints ` .66666667`. With no board, or with the wrong `base`, it prints
+`NUMERIC OV ERROR`.
 
 **No RAM can be in the page of the board.** The `memory` board decodes whole pages of 256
 bytes. RAM in the page of the board also answers the reads of the board, and the guest gets

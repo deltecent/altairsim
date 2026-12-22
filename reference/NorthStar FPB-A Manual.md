@@ -362,10 +362,11 @@ PROM against the others.
 
 ## Quirks worth carrying
 
-- ⚠ **The NS DOS `FPBASIC` does not use these addresses.** Every copy found reads RESTART at
-  **EFFE** and DATAIN at **EFFD**, which no jumper setting in §2 gives. North Star *BASIC
-  Version 5* (p. 15) says other FPB addresses need a patched BASIC and the factory. The `fpb`
-  board models that changed board as `decode = horizon`.
+- ⚠ **The NS DOS `FPBASIC` reads other addresses.** Every copy found reads RESTART at
+  **EFFE** and DATAIN at **EFFD**, which no jumper setting in §2 gives. The check-out in §9
+  runs the factory FPBASIC on this board, and xFFE/xFFD differ from xFF2/xFF1 only in A3 and
+  A2. The `fpb` board therefore does not decode A3 and A2: RESTART is +2/6/A/E and DATAIN is
+  +1/5/9/D. The schematics are missing, so this decode is inferred.
 
 - ⚠ **The operands are snooped, so instruction operand bytes count.** Every non-M1, non-DMA
   memory read after RESTART is the next byte, wherever it is in memory. The immediate byte of

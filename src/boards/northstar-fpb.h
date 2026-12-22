@@ -6,7 +6,7 @@
 //
 // MEMORY-MAPPED, READS ONLY. The board owns the 16 bytes xFF0-xFFF, where the jumpers
 // set x (A15-A12). A read of xFF2 is RESTART. A read of xFF1 is DATAIN: the status
-// byte, then the result. The manual gives no write function, so writes are not decoded.
+// byte, then the result. Both are aliased in the block (see ALIASES below). The manual gives no write function, so writes are not decoded.
 //
 // THE OPERANDS ARE SNOOPED, NOT WRITTEN. After RESTART, every memory read that is not an
 // opcode fetch (SM1) and not a DMA cycle (pHLDA) is the next byte: the command byte,
@@ -24,11 +24,10 @@
 // THE PAGE DECODE IS NOT UNIFORM: 16 bytes of one page. The memory board decodes whole
 // pages, so RAM must end at xF00, or it decodes the block too.
 //
-// TWO DECODES. `decode = fpb-a` is the board in the manual: RESTART at xFF2, DATAIN at xFF1.
-// `decode = horizon` is RESTART at xFFE, DATAIN at xFFD. That is the board every NS DOS
-// FPBASIC expects, at EFF0, in the MDS/FPB/PROM area above E800 of a 56K Horizon. No
-// manual for that board has been found. North Star BASIC 5 (p. 15) tells an owner with
-// other FPB addresses to consult the factory, and the disks are the evidence.
+// ALIASES. A3 and A2 are not decoded: RESTART is xFF2, xFF6, xFFA and xFFE, and DATAIN is
+// xFF1, xFF5, xFF9 and xFFD. The manual gives xFF2 and xFF1 only, but its own check-out
+// runs the factory FPBASIC, and every FPBASIC found reads EFFE and polls EFFD. The pairs
+// differ only in A3 and A2. The schematics are missing from the scan, so this is inferred.
 //
 // NO RESET LINE. The manual's list of S-100 signals has no RESET* and no POC*, so a bus
 // reset does not touch the board. Only a RESTART read, or power, starts it over.
@@ -56,7 +55,7 @@ public:
     void power() override;
 
     // SNAPSHOT/RESTORE (DESIGN.md 13): where the operation is, the bytes taken, and the
-    // result not yet read. The base address and the decode are config.
+    // result not yet read. The base address is config.
     void serialize(StateWriter& w) const override;
     void deserialize(StateReader& r) override;
 
@@ -73,13 +72,13 @@ public:
     Phase phase() const { return phase_; }
 
 private:
-    uint16_t restartAddr() const { return (uint16_t)(base_ + (horizon_ ? 0xE : 0x2)); }
-    uint16_t datainAddr() const { return (uint16_t)(base_ + (horizon_ ? 0xD : 0x1)); }
+    // Inside the block only: A3 and A2 are not decoded (ALIASES above).
+    static bool isRestart(uint16_t addr) { return (addr & 0x3) == 0x2; }
+    static bool isDatain(uint16_t addr) { return (addr & 0x3) == 0x1; }
     int need() const { return 1 + 2 * fpbBytes(cmd_); }  // command + right + left
     void take(uint8_t byte);
 
     uint16_t base_  = 0xDFF0;  // jumpers 15..12 = G G H G, the standard setting
-    bool     horizon_ = false; // decode = horizon: RESTART +E, DATAIN +D
     Phase    phase_ = Phase::Idle;
     uint8_t  cmd_   = 0;       // the command byte of this operation
     int      taken_ = 0;       // bytes taken since RESTART, the command included
