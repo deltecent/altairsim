@@ -8,7 +8,7 @@ namespace altair {
 
 // ---------------------------------------------------------------------------
 // Bus: memory reads of xFF0-xFFF. reference/NorthStar FPB-A Manual.md §1, §2.
-// RESTART and DATAIN are restartAddr() and datainAddr(): see `decode` in the header.
+// RESTART and DATAIN are aliased four times each: see ALIASES in the header.
 // ---------------------------------------------------------------------------
 bool NorthStarFpb::decodes(const BusCycle& c) const {
     if (!enabled_) return false;
@@ -16,9 +16,9 @@ bool NorthStarFpb::decodes(const BusCycle& c) const {
 }
 
 uint8_t NorthStarFpb::read(const BusCycle& c) {
-    // The manual does not say what the other 14 addresses, or the RESTART read itself,
-    // put on DI. They read FF here, as a bus with nothing driving it does.
-    if (c.addr != datainAddr()) return 0xFF;
+    // The manual does not say what the other addresses, or the RESTART read itself, put
+    // on DI. They read FF here, as a bus with nothing driving it does.
+    if (!isDatain(c.addr)) return 0xFF;
 
     // Before the answer, DATAIN is the "busy response": RD = 0, and the other bits are
     // not valid (§4.2). After the last result byte it is busy again until a RESTART.
@@ -38,7 +38,7 @@ void NorthStarFpb::snoop(const BusCycle& c) {
     // A read of the board's own block: the board drove it, so it is no operand. RESTART
     // starts a new operation from any state (GO forces the microprogram counter to 0).
     if ((c.addr & 0xFFF0) == base_) {
-        if (c.addr == restartAddr()) {
+        if (isRestart(c.addr)) {
             phase_ = Phase::Intake;
             cmd_ = 0;
             taken_ = 0;
@@ -128,8 +128,8 @@ std::vector<Property> NorthStarFpb::properties() {
     Property x;
     x.name  = "base";
     x.help  = "The first address of the 16-byte block (jumpers 15..12 set A15..A12): "
-              "0FF0, 1FF0 ... FFF0. The decode property says which addresses in it are RESTART "
-              "and DATAIN. Default DFF0";
+              "0FF0, 1FF0 ... FFF0. RESTART is +2, +6, +A or +E, and DATAIN is +1, +5, +9 or +D. "
+              "Default DFF0";
     x.kind  = Kind::Int;
     x.radix = 16;  // ON THE WIRE -> HEX (DESIGN.md 10.0.1)
     x.min   = 0x0FF0;
@@ -146,23 +146,6 @@ std::vector<Property> NorthStarFpb::properties() {
     };
     p.push_back(std::move(x));
 
-    Property d;
-    d.name    = "decode";
-    d.help    = "Which addresses of the block are RESTART and DATAIN. fpb-a: +2 and +1, "
-                "as in the FPB-A manual. horizon: +E and +D, the modified board that "
-                "the NS DOS FPBASIC expects at EFF0. Default fpb-a";
-    d.kind    = Kind::Enum;
-    d.choices = {"fpb-a", "horizon"};
-    d.get     = [this] { return Value::ofStr(horizon_ ? "horizon" : "fpb-a"); };
-    d.set     = [this](const Value& v, std::string& err) {
-        if (v.s() != "fpb-a" && v.s() != "horizon") {
-            err = "decode is fpb-a (RESTART +2, DATAIN +1) or horizon (RESTART +E, DATAIN +D)";
-            return false;
-        }
-        horizon_ = v.s() == "horizon";
-        return true;
-    };
-    p.push_back(std::move(d));
     return p;
 }
 
@@ -219,9 +202,8 @@ std::vector<std::string> NorthStarFpb::statusLines() const {
 std::vector<MapEntry> NorthStarFpb::memMap() const {
     return {
         {(uint32_t)base_, (uint32_t)(base_ + 0xF), "read",
-         horizon_ ? "FPB (horizon) -- DATAIN at +D, RESTART at +E; operands are taken "
-                    "from data reads"
-                  : "FPB-A -- DATAIN at +1, RESTART at +2; operands are taken from data reads"},
+         "FPB-A -- DATAIN at +1/5/9/D, RESTART at +2/6/A/E; operands are taken from data "
+         "reads"},
     };
 }
 

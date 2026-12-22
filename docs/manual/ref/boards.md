@@ -1828,8 +1828,7 @@ North Star FPB-A: a hardware floating point board that adds, subtracts, multipli
 
 | Key | Kind | Default | Legal | Meaning |
 |---|---|---|---|---|
-| `base` | int | `0xDFF0` | `0xFF0` .. `0xFFF0` | The first address of the 16-byte block (jumpers 15..12 set A15..A12): 0FF0, 1FF0 ... FFF0. The decode property says which addresses in it are RESTART and DATAIN. Default DFF0 |
-| `decode` | enum | `fpb-a` | `fpb-a` \| `horizon` | Which addresses of the block are RESTART and DATAIN. fpb-a: +2 and +1, as in the FPB-A manual. horizon: +E and +D, the modified board that the NS DOS FPBASIC expects at EFF0. Default fpb-a |
+| `base` | int | `0xDFF0` | `0xFF0` .. `0xFFF0` | The first address of the 16-byte block (jumpers 15..12 set A15..A12): 0FF0, 1FF0 ... FFF0. RESTART is +2, +6, +A or +E, and DATAIN is +1, +5, +9 or +D. Default DFF0 |
 
 
 ### `hostbridge`

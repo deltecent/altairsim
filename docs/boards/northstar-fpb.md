@@ -2,7 +2,7 @@
 
 **Status:** done. Board type `fpb`. The manual's own divide program and power-on program run on
 an 8080 and on a Z80 and give the right bytes. The `FPBASIC` of North Star DOS runs with
-`base = EFF0` and `decode = horizon`. What is not modeled is in
+`base = EFF0`. What is not modeled is in
 [Limitations](#limitations-and-deliberate-departures).
 
 ## The real hardware
@@ -14,23 +14,21 @@ The **North Star FPB-A** (1977) is an S-100 board that adds, subtracts, multipli
 
 **The board decodes memory, not I/O ports.** It decodes the 16 bytes `xFF0`–`xFFF`. Four
 jumpers set `x`, which is A15–A12. The standard setting is `D`, for the block `DFF0`–`DFFF`.
-A jumper to G is a 1 bit, and a jumper to H is a 0 bit. In the manual, RESTART is always
-`xFF2` and DATAIN is always `xFF1`.
+A jumper to G is a 1 bit, and a jumper to H is a 0 bit. The manual gives RESTART as `xFF2`
+and DATAIN as `xFF1`.
 
-**The North Star DOS `FPBASIC` expects a changed board.** Every copy found reads RESTART at
-`EFFE` and DATAIN at `EFFD`. The FPB-A jumpers cannot give those addresses. The copies are on
-North Star DOS 5.0, 5.1 and 5.2 disks, including D. Dunfield's collection of North Star disks
-at deramp.com (NSDOS50D, 51Q, 51S, 52Q, INSUA211, HD221IRD). No manual for
-the changed board has been found. Two documents point to it:
+**RESTART and DATAIN are each at four addresses.** The manual's own check-out (§9) runs the
+factory `FPBASIC`. Every copy found reads RESTART at `EFFE` and DATAIN at `EFFD`, and no
+jumper setting moves `xFF2` and `xFF1` there. The copies are on North Star DOS 5.0, 5.1 and
+5.2 disks, including D. Dunfield's collection of North Star disks at deramp.com (NSDOS50D,
+51Q, 51S, 52Q, INSUA211, HD221IRD). `E` and `2` differ only in A3 and A2, and so do `D` and
+`1`. The model therefore does not decode A3 and A2. RESTART is `+2`, `+6`, `+A` and `+E`, and
+DATAIN is `+1`, `+5`, `+9` and `+D`. Both the manual's programs and `FPBASIC` then run on one
+board. The schematics are missing from the scan, so this decode is inferred, not read.
 
-- North Star *BASIC Version 5* (p. 15) says that BASIC assumes the suggested values for "the
-  two jumpered FPB addresses". A user who selects other values must change some BASIC memory
-  cells and "consult the factory".
-- The North Star CP/M system generator names an "MDS Controller/FPB/PROM Reserved area" with
-  "E800h" as its standard start. `EFF0` is in that area, above the 56K of RAM of a Horizon.
-
-`decode = horizon` models that board as the code shows it: the same protocol, with RESTART at
-`+E` and DATAIN at `+D`.
+`EFF0` is the address that `FPBASIC` expects. The North Star CP/M system generator names an
+"MDS Controller/FPB/PROM Reserved area" with "E800h" as its standard start. `EFF0` is in that
+area, above the 56K of RAM of a Horizon.
 
 **The board takes its operands from the bus.** After a read of RESTART, it takes the byte of
 each memory read that is not an opcode fetch and not a DMA cycle. A memory board drives those
@@ -42,7 +40,7 @@ bytes, and the FPB reads them as they go by. The program reads the result from D
 |---|---|---|
 | North Star *Hardware Floating Point Board FPB-A Manual*, © 1977–1980 | [`reference/NorthStar FPB-A Manual.md`](../../reference/NorthStar%20FPB-A%20Manual.md) | Everything here: the address jumpers (§2), the protocol and the two programs (§3), the formats (§4), the signals (§5), the arithmetic steps (§7), the check-out (§9). |
 | North Star *BASIC Version 5* manual | [`reference/North Star BASIC Version 5.md`](../../reference/North%20Star%20BASIC%20Version%205.md) | Version 5-FPB, and the note that other FPB addresses need a changed BASIC (p. 15). |
-| The `FPBASIC` code on the NS DOS disks | (the guest) | `decode = horizon`: `LDA EFFE`, the command, the right operand, the left operand, then a poll of `EFFD`. Seen with `BREAK` and `HISTORY BUS` in a running guest. |
+| The `FPBASIC` code on the NS DOS disks | (the guest) | The aliases: `LDA EFFE`, the command, the right operand, the left operand, then a poll of `EFFD`. Seen with `BREAK` and `HISTORY BUS` in a running guest. |
 
 The scan has **no schematics**, and the microcode PROM listing is not transcribed. Where the
 manual's text and its programs both say something, they agree.
@@ -51,11 +49,11 @@ manual's text and its programs both say something, they agree.
 
 All addresses are offsets from `base` (default `DFF0`). Reads only. The board decodes no writes.
 
-| `decode = fpb-a` | `decode = horizon` | Read |
-|---|---|---|
-| `+1` | `+D` | **DATAIN.** `00` while the board is busy. After that, the status byte, the N result bytes, and `00` again |
-| `+2` | `+E` | **RESTART.** Starts a new operation. The read returns `FF` |
-| the others | the others | `FF` |
+| Offset | Read |
+|---|---|
+| `+1`, `+5`, `+9`, `+D` | **DATAIN.** `00` while the board is busy. After that, the status byte, the N result bytes, and `00` again |
+| `+2`, `+6`, `+A`, `+E` | **RESTART.** Starts a new operation. The read returns `FF` |
+| the others | `FF` |
 
 **One operation** (§3.1):
 
@@ -102,8 +100,8 @@ with the exponent last, and reads them from the top down.
 - **`peek()` is false**, because a DATAIN read takes a result byte. `DUMP` and `DISASM` show
   `FF` for the block.
 - **No interrupt, no DMA, no wait states.** The board does not stop the processor (§6).
-- **Properties:** `base`, a hex address that must end in `FF0`, and `decode`, `fpb-a` or
-  `horizon`, which picks the RESTART and DATAIN offsets (`restartAddr()`, `datainAddr()`).
+- **Properties:** `base`, a hex address that must end in `FF0`. RESTART and DATAIN are
+  `isRestart()` and `isDatain()`: the low two address bits, so A3 and A2 are not decoded.
 
 ### Reset
 
@@ -144,8 +142,9 @@ with the exponent last, and reads them from the top down.
   - **An odd PREC** uses one digit fewer. **PREC 0** returns zero with no flag.
   - **Zero** is any value with EXP = 0, whatever its sign bit.
   - **A digit that is not BCD** (A–F) is not checked.
-- **`decode = horizon` is taken from the guest code, not from a manual.** Only RESTART and
-  DATAIN are known to move. The rest of that board is taken to be the FPB-A.
+- **The aliases are inferred, not read.** The schematics are missing, so the decode of A3 and
+  A2 comes from the manual's check-out and the `FPBASIC` code. The manual gives only `+2` and
+  `+1`.
 - **The other addresses of the block read `FF`**, and so does the RESTART read. The manual does
   not say what they put on the bus.
 - **The power-on dummy operation is not needed here.** Power leaves the board idle. The manual's
@@ -171,7 +170,7 @@ with the exponent last, and reads them from the top down.
   - a RESTART in the middle of an operation
   - a bus reset
   - a move of `base`, and the `base` check
-  - `decode = horizon`, with the bytes that FPBASIC sends for `PRINT 2/3`
+  - each RESTART and DATAIN alias, with the bytes that FPBASIC sends for `PRINT 2/3`
   - a snapshot in the middle of the operands, and in the middle of the result
 
 The tests were broken on purpose, and each of these changes made them fail:
@@ -182,12 +181,12 @@ The tests were broken on purpose, and each of these changes made them fail:
 - the page called uniform
 - rounding on a digit above 5
 - a multiply that keeps one digit fewer
-- the `horizon` DATAIN at `+1`
+- A2 decoded again
 
-The check-out in FPBASIC (§9) was run with NS DOS 5.2 over `--mcp`, with `base = EFF0` and
-`decode = horizon`. `PRINT 2/3` prints ` .66666667`, and 1/3, 1.5\*4, 10-0.25, 2+2 and 3\*7 are
+The check-out in FPBASIC (§9) was run with NS DOS 5.0, 5.1 and 5.2 over `--mcp`, with
+`base = EFF0`. `PRINT 2/3` prints ` .66666667`, and 1/3, 1.5\*4, 10-0.25, 2+2 and 3\*7 are
 right. `PRINT 1/0` and an overflow print `NUMERIC OV ERROR`. With no board, or with
-`decode = fpb-a` at `DFF0`, `PRINT 2/3` prints `NUMERIC OV ERROR`.
+the board at `DFF0`, `PRINT 2/3` prints `NUMERIC OV ERROR`.
 
 ## References
 
