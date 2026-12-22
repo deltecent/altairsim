@@ -256,7 +256,10 @@ public:
     // uncached two-pass path -- combinational PHANTOM* settle and all. You lose
     // nothing but the cache, and only on the pages you actually touch.
     //
-    // ---- NO SHIPPING BOARD OVERRIDES THIS TODAY. See the note under wantsSnoop(). ----
+    // THREE SHIPPING BOARDS SAY NO: the Tarbell (A5 inside page 0), the Turnkey Module
+    // (its Auto-Start jam decodes A1-A0 inside page 0) and the North Star FPB-A (16 bytes,
+    // xFF0-xFFF, of one page). The TarbellBoot fixture in tests/test_phantom.cpp tests
+    // the hook on its own.
     virtual bool decodeIsPageUniform() const { return true; }
 
     // Do I WATCH cycles I do not answer? Almost no card does, so this is false and
@@ -271,35 +274,9 @@ public:
     // used to say that no shipping board overrode this, and the front panel had been
     // overriding it since the day it was written. Corrected 2026-07-14.
     //
-    // ---------------------------------------------------------------------------
-    // NO SHIPPING BOARD OVERRIDES decodeIsPageUniform(), AND THAT IS SAID OUT LOUD ON
-    // PURPOSE.
-    //
-    // The only card that needs it is the TARBELL, and the Tarbell is DEFERRED
-    // (Patrick, 2026-07-12 -- see docs/boards/tarbell-sd.md, which says why). The only
-    // thing overriding it today is `TarbellBoot`, a fixture in tests/test_phantom.cpp.
-    //
-    // So: is that dead machinery? DiskImage's own header lays down the rule --
-    // "a virtual left in place for a possibility the owner has RULED OUT is not
-    // extensibility; it is a hook that will never be pulled" -- and that is why
-    // readSector() is not virtual. The test here is RULED OUT, not merely absent:
-    //
-    //   - IMD needs no hook HERE. It is supported now (Patrick, 2026-08-01), but by
-    //     converting to a raw sibling `.DSK` at the MOUNT layer (src/host/imd.cpp), so
-    //     the in-image sector-map hook is still deleted and readSector() stays non-virtual.
-    //   - The Tarbell is DEFERRED, which is a different word. The card exists, the
-    //     hardware does this, the behaviour is fully sourced from its manual, and both
-    //     hooks are EXECUTED by a test that fails if you break them.
-    //
-    // A hook that is specified, sourced and tested is not speculation -- it is a
-    // feature whose only consumer is currently on the shelf. Deleting it would delete
-    // the only executable description we have of how a card that shadows low memory
-    // actually behaves, and we would have to rediscover the combinational-release trap
-    // (DESIGN.md 4.2.1) from scratch. That trap cost a day the first time.
-    //
-    // If the Tarbell is ever ruled OUT rather than deferred, delete both, and delete
-    // tests/test_phantom.cpp with them. Not before.
-    // ---------------------------------------------------------------------------
+    // (A block here used to say that no shipping board overrode decodeIsPageUniform(),
+    // because the Tarbell was deferred. The Tarbell and the Turnkey Module both ship and
+    // both override it. Corrected 2026-12-21.)
     virtual bool wantsSnoop() const { return false; }
 
     virtual uint8_t read(const BusCycle&) { return 0xFF; }

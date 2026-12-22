@@ -134,6 +134,13 @@ you supply. The *User Manual* shows how to make one from the single-density `EXE
 description of `poly8813` now says that it has the single-density controller. The machine also has the
 `hostbridge` board, `hb0`, at port `B0`.
 
+**New board: the North Star FPB-A floating point board, `fpb`.** It adds, subtracts, multiplies and
+divides decimal values of 2 to 14 digits for North Star `FPBASIC`. It decodes the 16 bytes from
+`DFF0` to `DFFF` in memory, and takes its operands from the memory reads that the program makes. Add it
+with `BOARDS ADD fpb fpb0`. For the `FPBASIC` of North Star DOS, set `base=EFF0` and
+`decode=horizon`. Every copy of it reads the board at `EFFE` and `EFFD`, which the FPB-A manual
+does not give. At the default `DFF0`, no RAM can be in the page of the board, so RAM must end at `DEFF`.
+
 ## 1.4.1
 
 **1.4.1 gives the `default` machine 64K of RAM, mounts a floppy image whose name ends in `.img`,

@@ -454,11 +454,27 @@ void Debugger::serviceDma() {
             // Tag every cycle this grant drives as DMA for the observer -- the
             // BusCycle itself carries no origin (bus.h), but the loop that handed out
             // the bus knows exactly whose cycles these are, and which board it is.
-            inDma_ = true;
-            dmaMaster_ = b;
-            StepResult ds = dm->step(m_.bus);
-            inDma_ = false;
-            dmaMaster_ = nullptr;
+            // pHLDA goes high on the backplane for the grant, so a board that watches
+            // the bus can tell these cycles from the CPU's. The guard drops it, and the
+            // observer tag, on every way out of step().
+            struct Grant {
+                Debugger& d;
+                Grant(Debugger& dbg, Board* who) : d(dbg) {
+                    d.inDma_ = true;
+                    d.dmaMaster_ = who;
+                    d.m_.bus.setHlda(true);
+                }
+                ~Grant() {
+                    d.inDma_ = false;
+                    d.dmaMaster_ = nullptr;
+                    d.m_.bus.setHlda(false);
+                }
+            };
+            StepResult ds;
+            {
+                Grant g(*this, b);
+                ds = dm->step(m_.bus);
+            }
             ds.tStates += m_.bus.takeWaitStates();  // READY holds a DMA cycle too
             m_.clock.advance(ds.tStates);
 

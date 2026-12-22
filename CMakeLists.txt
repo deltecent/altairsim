@@ -520,6 +520,11 @@ add_library(altair_core STATIC
   # has no ports at all. It is a 1 K block of MEMORY, and a memory read is the command.
   # See src/boards/northstar-mds.h.
   src/boards/northstar-mds.cpp
+  # The North Star FPB-A floating point board: a 16-byte memory block that takes its
+  # operands from the data reads it sees (northstar-fpb.h), and the digit-serial BCD
+  # arithmetic, with no bus in it (northstar-fpb-math.h).
+  src/boards/northstar-fpb.cpp
+  src/boards/northstar-fpb-math.cpp
   # The FarmTek FDC+ serial drive (drive types 6 and 7). NOT a HardSectorFdc: no medium turns,
   # a PIC's firmware drives the registers, and a drive server on a serial line fills one track
   # buffer. See src/boards/farmtek-fdcplus.h.
@@ -964,6 +969,7 @@ add_executable(altair_tests
   tests/test_dcdd.cpp
   tests/test_mds.cpp
   tests/test_northstar.cpp
+  tests/test_fpb.cpp
   tests/test_fdcplus.cpp
   tests/test_hdsk.cpp
   tests/test_icom.cpp

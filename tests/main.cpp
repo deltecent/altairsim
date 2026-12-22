@@ -143,6 +143,7 @@ const struct {
     {"dcdd", test_dcdd},
     {"mds", test_mds},
     {"northstar", test_northstar},
+    {"fpb", test_fpb},
     {"fdcplus", test_fdcplus},
     {"hdsk", test_hdsk},
     {"icom", test_icom},

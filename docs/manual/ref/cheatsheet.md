@@ -234,6 +234,7 @@ Type the part before the bracket.
 | Type | What it is |
 |---|---|
 | `fp` | Altair front panel: the SENSE switches at IN 0FFH |
+| `fpb` | North Star FPB-A: BCD floating point arithmetic board |
 | `hostbridge` | Host Bridge: file transfer to the host (not a period board) |
 | `rtc100` | SciTronics RTC-100: battery-backed clock/calendar |
 | `ss1` | CompuPro System Support 1: interrupts, timer, clock, serial |

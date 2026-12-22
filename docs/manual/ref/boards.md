@@ -124,6 +124,7 @@ and within a group the boards are in **alphabetical order**.
 | Type | What it is |
 |---|---|
 | [`fp`](#fp) | Altair front panel: the SENSE switches at IN 0FFH |
+| [`fpb`](#fpb) | North Star FPB-A: BCD floating point arithmetic board |
 | [`hostbridge`](#hostbridge) | Host Bridge: file transfer to the host (not a period board) |
 | [`rtc100`](#rtc100) | SciTronics RTC-100: battery-backed clock/calendar |
 | [`ss1`](#ss1) | CompuPro System Support 1: interrupts, timer, clock, serial |
@@ -1817,6 +1818,18 @@ Altair front panel: the SENSE switches a guest reads at IN 0FFH -- a configured 
 | Key | Kind | Default | Legal | Meaning |
 |---|---|---|---|---|
 | `sense` | int | `0x0` | `0x0` .. `0xFF` | The SENSE switches, SA8..SA15 -- what IN 0FFH reads |
+
+
+### `fpb`
+
+North Star FPB-A: a hardware floating point board that adds, subtracts, multiplies and divides BCD values of 2 to 14 digits. No ports: a 16-byte memory block at BASE (default DFF0). A read of BASE+2 is RESTART, and the board takes the command and the operands from the data reads that follow. DATAIN (BASE+1) returns the status, then the result. No memory may decode the page of the block
+
+#### Board properties
+
+| Key | Kind | Default | Legal | Meaning |
+|---|---|---|---|---|
+| `base` | int | `0xDFF0` | `0xFF0` .. `0xFFF0` | The first address of the 16-byte block (jumpers 15..12 set A15..A12): 0FF0, 1FF0 ... FFF0. The decode property says which addresses in it are RESTART and DATAIN. Default DFF0 |
+| `decode` | enum | `fpb-a` | `fpb-a` \| `horizon` | Which addresses of the block are RESTART and DATAIN. fpb-a: +2 and +1, as in the FPB-A manual. horizon: +E and +D, the modified board that the NS DOS FPBASIC expects at EFF0. Default fpb-a |
 
 
 ### `hostbridge`
