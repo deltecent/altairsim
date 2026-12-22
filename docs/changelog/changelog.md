@@ -49,49 +49,53 @@ https://altairsim.com, and the file for each computer. They also give the comman
 the file on macOS, Linux and Windows. A new section tells you how to put the program on your
 `PATH`, so that you can type `altairsim` in any folder.
 
-**New board: the PolyMorphic Systems Video Terminal Interface, `polyvti`.** It is the screen and the
-keyboard port of the POLY 88 and the System 88, and it also works in an Altair. It shows 16 lines of
-64 characters from 1K of memory, with block graphics of 128 by 48. The `base` property moves the
-screen, and the keyboard ports move with it. `BOARDS ADD polyvti vti0` adds it to a machine that has 1K
-of memory free. The *User Manual* has a machine file to try.
+**New: the PolyMorphic Systems POLY 88 and System 88, with three machines and four boards.** The
+*User Manual* has the steps and a machine file for each.
 
-**New board: the PolyMorphic Systems processor board, `polycpu`.** It is an 8080 with three 1K ROM
-sockets, 512 bytes of RAM and an 8251 serial port. It also has a 50 or 60 Hz clock, a single-step
-circuit and its own vectored interrupts. The `base` property moves its memory and its ports together. Its interrupt order is
-the reverse of the MITS 88-VI: `VI7` is the highest and gives `RST 0`.
+- `poly88` is a POLY 88 with 56K of RAM and no disk controller. It starts monitor 4.0. Press
+  `Ctrl-Z` for its front panel, which shows the registers and memory and runs one instruction at a
+  time. `CONNECT cpu0:cassette in:FILE` connects a tape file in the byte standard or the PolyPhase
+  format.
+- `poly8813` is an 8813 with the single-density controller. `poly8813dd` is an 8813 with the
+  double-density controller. Each has three drives, 56K of RAM, the screen at `1800` and the
+  `hostbridge` board `hb0` at port `B0`. Each boots Exec from a disk image that you supply, such
+  as `EXEC961.PM`. The *User Manual* shows how to make a double-density image from `EXEC961.PM`.
+  `poly8813` runs at 1.8432 MHz, and with `clock_hz = 0` it boots as fast as the host can run it.
+- `polyvti`, the Video Terminal Interface, is the screen and the keyboard port. It shows 16 lines of
+  64 characters from 1K of memory, with block graphics of 128 by 48. The `base` property moves the
+  screen and the keyboard ports together. It also works in an Altair: `BOARDS ADD polyvti vti0`
+  adds it to a machine that has 1K of memory free.
+- `polycpu`, the processor board, is an 8080 with three 1K ROM sockets, 512 bytes of RAM, an 8251
+  serial port, a 50 or 60 Hz clock, a single-step circuit and its own vectored interrupts. Its
+  interrupt order is the reverse of the MITS 88-VI: `VI7` is the highest and gives `RST 0`. The
+  `base` property moves its memory and its ports together.
+- `polysd`, the single-density disk controller, has three 5¼-inch drives with 35 tracks of 10 hard
+  sectors, at ports `20` to `2F`. A disk image holds the 89,600 bytes of data, and the board makes
+  the sector headers and the checksums.
+- `polydd`, the double-density disk controller, has three two-sided drives with 35 cylinders of 10
+  hard sectors. The host works through its memory at `1C00` to `1EFF`. The real board has its own
+  Z80. altairsim does not run that Z80. It does what the board's ROM does with each command. A disk
+  image holds the 358,400 bytes of data.
+- `FAULT` works on the disks of both controllers.
 
-**New machine: `poly88`, a PolyMorphic POLY 88 with 56K of RAM.** `altairsim poly88` starts PolyMorphic's monitor 4.0,
-which is the new built-in ROM `polymon40`. Press `Ctrl-Z` for its front panel, which shows the registers
-and memory and runs one instruction at a time. `CONNECT cpu0:cassette in:FILE` connects a tape file, and
-the monitor loads it in the byte standard or the PolyPhase format. The machine has no disk controller. The
-*User Manual* shows how to load PolyMorphic's BASIC.
+**New built-in ROMs for the PolyMorphic machines.**
 
-**New board: the PolyMorphic Systems single-density disk controller, `polysd`.** It has three 5¼-inch drives
-with 35 tracks of 10 hard sectors, at ports `20` to `2F`. A disk image holds the 89,600 bytes of data,
-and the board makes the sector headers and the checksums. `FAULT` works on its disks.
+- `polymon40`, monitor 4.0, for `poly88`. `polydisk75-2` and `polydisk75-1`, the disk ROMs
+  version 7.5, for `poly8813`.
+- `polymon81`, `polydisk81-2` and `polydisk81-1`, version 8.1, for the double-density controller
+  and `poly8813dd`. PolyMorphic's MACRO-88 assembler builds their source to the same bytes.
+- `polex311`, Polex 3.11 by Martin Eberhard and Mike Douglas, for the second ROM socket of the
+  `polycpu` board. It has a `>` prompt, with commands to show, fill and run memory and to load Intel
+  hex from the serial port. It turns the onboard memory off, so a program can use the RAM from `0040`.
+- `helprmon`, the Helper Monitor 1.2 by Mike Douglas, for the same socket. It has a `*` prompt, with
+  commands to show, fill, move, compare, search and test memory. It also loads an Intel hex file or
+  a tape file through the `printer` unit of the `polycpu` board.
+- `bootmod`, Bootmod 1.2 by Mike Douglas, for the third ROM socket. It adds the command `BO`, which
+  boots a disk from an Altair, Tarbell, Micropolis, North Star or PolyMorphic controller. With it,
+  the CP/M disks that Mike Douglas made for the POLY 88 boot.
 
-**New machine: `poly8813`, a PolyMorphic 8813 with three disk drives.** It boots PolyMorphic's System 88 Exec from a
-disk image that you supply, such as `EXEC961.PM`. It has 56K of RAM, the screen at `1800`, and the new
-built-in disk ROMs `polydisk75-2` and `polydisk75-1`, version 7.5. The *User Manual* has the steps.
-It runs at 1.8432 MHz, and with `clock_hz = 0` it boots as fast as the host can run it. Flat out, the
-line clock ticks in the same T-states as the disk. If the line clock followed the host's clock, the disk
-ROM would get too many sector pulses during its 60-tick wait for the motor. The ROM would then print
-`(Error 0306)`. The machine also has the `hostbridge` board, `hb0`, at port `B0`.
-
-**New built-in ROM: `polex311`, Polex 3.11 for the POLY 88.** It is a monitor extension by Martin Eberhard and
-Mike Douglas, for the second ROM socket of the `polycpu` board. It has a `>` prompt, with commands to show,
-fill and run memory and to load Intel hex from the serial port. It turns the onboard memory off, so a program
-can use the RAM from `0040`. The *User Manual* has a machine file for it.
-
-**New built-in ROM: `helprmon`, the Helper Monitor 1.2 for the POLY 88.** It is a command monitor by Mike
-Douglas, for the same socket as Polex. It has a `*` prompt, with commands to show, fill, move, compare,
-search and test memory. It also loads an Intel hex file or a tape file through the `printer` unit of the
-`polycpu` board. The *User Manual* has a machine file for it.
-
-**New built-in ROM: `bootmod`, the disk boot module for Polex.** It is Bootmod 1.2 by Mike Douglas, for the third
-ROM socket of the `polycpu` board. It adds the command `BO`, which boots a disk from an Altair, Tarbell,
-Micropolis, North Star or PolyMorphic controller. With it, the CP/M disks that Mike Douglas made for the POLY 88 boot.
-The *User Manual* has a machine file for it, and the address that each controller needs.
+The *User Manual* has a machine file for Polex, the Helper Monitor and Bootmod, and the address
+that each controller needs for Bootmod.
 
 **New: synchronous mode in the 8251 serial chip.** The mode word can now select synchronous mode, with one
 or two SYNC characters and hunt mode. Before, the chip had only asynchronous mode. It took a SYNC
@@ -124,21 +128,6 @@ starts as it does at power-on.
   `record 2: data at 10000 is beyond 64K`. A ROM image that a board loads gets the same check. An
   unknown HEX record type is now shown in hex. Type 0A gave `unknown record type 0x10`, and it now
   gives `0x0A`.
-
-**New built-in ROMs: the PolyMorphic System 88 ROMs version 8.1**, `polymon81`, `polydisk81-2` and
-`polydisk81-1`, with source that PolyMorphic's MACRO-88 assembler builds to the same bytes. They are
-for the double-density disk controllers. They boot Exec from the new `polydd` board.
-
-**New board: the PolyMorphic Systems 5¼-inch double-density disk controller, `polydd`.** It has three
-two-sided drives with 35 cylinders and 10 hard sectors, and the host works through its memory at `1C00` to
-`1EFF`. The real board has its own Z80. altairsim does not run that Z80. It does what the board's ROM
-does with each command. A disk image holds the 358,400 bytes of data. `FAULT` works on its disks.
-
-**New machine: `poly8813dd`, a PolyMorphic 8813 with the double-density controller.** It has the version
-8.1 ROMs, 56K of RAM, the screen at `1800` and the `polydd` board. It boots Exec from a disk image that
-you supply. The *User Manual* shows how to make one from the single-density `EXEC961.PM`. The
-description of `poly8813` now says that it has the single-density controller. The machine also has the
-`hostbridge` board, `hb0`, at port `B0`.
 
 **New board: the North Star FPB-A floating point board, `fpb`.** It adds, subtracts, multiplies and
 divides decimal values of 2 to 14 digits for North Star `FPBASIC`. It decodes the 16 bytes from
