@@ -134,4 +134,44 @@ void test_hex() {
         CHECK(bin.hasFirst && bin.first == 0x0400,
               "a flat binary's first byte is where you put it -- so AT is not special-cased");
     }
+
+    {
+        // Issue #1038. A type 02 segment can put a data record past FFFF. It is refused
+        // and the record is named; before, its bytes went to 0000 with no message.
+        Image img;
+        std::string err;
+        CHECK(!loadHex(sv(":020000021000EC\n:04000000DEADBEEFC4\n:00000001FF\n"), img, err),
+              "segment 1000 + data at 0000 (= 10000) FAILS");
+        CHECK(err.find("record 2") != std::string::npos, "and it names the data record");
+        CHECK(err.find("10000") != std::string::npos, "and gives the address");
+        CHECK(err.find("beyond 64K") != std::string::npos, "and says why");
+        CHECK(img.bytes.empty(), "and nothing went in at 0000");
+    }
+    {
+        Image img;
+        std::string err;
+        CHECK(!loadHex(sv(":020000020FFFEE\n:01001000AA45\n:00000001FF\n"), img, err),
+              "segment 0FFF + data at 0010 (= 10000) FAILS");
+    }
+    {
+        Image img;
+        std::string err;
+        CHECK(loadHex(sv(":020000020FFFEE\n:01000F00AA46\n:00000001FF\n"), img, err),
+              "segment 0FFF + data at 000F (= FFFF) still loads");
+        CHECK(img.bytes.count(0xFFFF) && img.bytes[0xFFFF] == 0xAA, "at FFFF");
+    }
+    {
+        Image img;
+        std::string err;
+        CHECK(loadHex(sv(":020000020100FB\n:01000000AA55\n:00000001FF\n"), img, err),
+              "a segment that stays below 64K still loads");
+        CHECK(img.bytes.count(0x1000) && img.bytes[0x1000] == 0xAA, "segment 0100 puts 0000 at 1000");
+    }
+    {
+        // The record type is printed in hex: type 0A was "0x10".
+        Image img;
+        std::string err;
+        CHECK(!loadHex(sv(":0000000AF6\n"), img, err), "an unknown record type FAILS");
+        CHECK(err.find("unknown record type 0x0A") != std::string::npos, "and the type is in hex");
+    }
 }
