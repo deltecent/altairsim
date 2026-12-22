@@ -84,4 +84,28 @@ void test_srec() {
     CHECK(!looksLikeSrec(sv(":00000001FF")), "an Intel HEX file is not an S-record");
     CHECK(!looksLikeSrec(sv("\xC3\x00\x2C")), "a flat binary is not an S-record");
     CHECK(!looksLikeHex(sv("S1060100C3002C09")), "...and hex autodetect stays clear of it");
+
+    {
+        // Issue #1038. An S2 or S3 address past FFFF is refused, and the record is
+        // named; before, its bytes went to 0000 with no message.
+        Image img;
+        std::string err;
+        CHECK(!loadSrec(sv("S208010000DEADBEEFBE\nS804000000FB\n"), img, err),
+              "S2 at 010000 FAILS");
+        CHECK(err.find("record 1") != std::string::npos, "and it names the record");
+        CHECK(err.find("data at 10000 is beyond 64K") != std::string::npos, "and says why");
+        CHECK(img.bytes.empty(), "and nothing went in at 0000");
+    }
+    {
+        Image img;
+        std::string err;
+        CHECK(!loadSrec(sv("S30600010000AA4E\n"), img, err), "S3 at 00010000 FAILS");
+        CHECK(err.find("beyond 64K") != std::string::npos, "and says why");
+    }
+    {
+        Image img;
+        std::string err;
+        CHECK(loadSrec(sv("S20500FFFFAA52\nS804000000FB\n"), img, err), "S2 at 00FFFF still loads");
+        CHECK(img.bytes.count(0xFFFF) && img.bytes[0xFFFF] == 0xAA, "at FFFF");
+    }
 }

@@ -40,6 +40,13 @@ static int hexNib(int c) {
     return -1;
 }
 
+// The message for a data record whose start address is past FFFF.
+static std::string beyond64K(uint32_t at) {
+    char buf[48];
+    std::snprintf(buf, sizeof buf, "data at %04X is beyond 64K", (unsigned)at);
+    return buf;
+}
+
 bool loadHex(std::span<const uint8_t> text, Image& out, std::string& err) {
     size_t i = 0;
     int recNo = 0;
@@ -94,15 +101,21 @@ bool loadHex(std::span<const uint8_t> text, Image& out, std::string& err) {
         if (sum != 0) return fail("bad checksum");
 
         switch (type) {
-        case 0x00:  // data
+        case 0x00: {  // data
+            // A type 02 segment can put a record past FFFF. Refuse it, as type 04 is
+            // refused: it would otherwise land at the bottom of memory with no word.
+            // A record that STARTS at or below FFFF and runs over the top wraps (MOD 64K).
+            uint32_t at = base + addr;
+            if (at > 0xFFFF) return fail(beyond64K(at));
             // The FIRST data record's address, in file order -- LOAD's AT anchors to
             // it. Grab it here because `bytes` is sorted and cannot answer this later.
             if (!out.hasFirst) {
                 out.hasFirst = true;
-                out.first = base + addr;
+                out.first = at;
             }
-            for (uint8_t k = 0; k < len; ++k) out.bytes[base + addr + k] = rec[4 + k];
+            for (uint8_t k = 0; k < len; ++k) out.bytes[at + k] = rec[4 + k];
             break;
+        }
         case 0x01:  // EOF
             sawEof = true;
             break;
@@ -126,7 +139,11 @@ bool loadHex(std::span<const uint8_t> text, Image& out, std::string& err) {
             out.start = (uint32_t)((rec[4] << 24) | (rec[5] << 16) | (rec[6] << 8) | rec[7]);
             break;
         default:
-            return fail("unknown record type 0x" + std::to_string(type));
+        {
+            char buf[32];
+            std::snprintf(buf, sizeof buf, "unknown record type 0x%02X", type);
+            return fail(buf);
+        }
         }
         if (sawEof) break;
     }
@@ -210,6 +227,8 @@ bool loadSrec(std::span<const uint8_t> text, Image& out, std::string& err) {
 
         switch (type) {
         case 1: case 2: case 3:  // data
+            // An S2 or S3 address can be past FFFF; refuse it, as loadHex does.
+            if (addr > 0xFFFF) return fail(beyond64K(addr));
             if (!out.hasFirst) {
                 out.hasFirst = true;
                 out.first = addr;
