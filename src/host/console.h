@@ -217,6 +217,14 @@ public:
     // knows the guest has finished answering and it is safe to leave.
     uint64_t written() const { return written_; }
 
+    // WATCH THE SCREEN FOR A STRING (RUN ... UNTIL, #1041). armMatch() starts a new watch
+    // and forgets any earlier match; from then on matched() is true once `text` has gone
+    // to the screen, even when the guest wrote it in two pieces. The watch is on what
+    // writeRaw() sends, so it sees what the operator sees. An empty text disarms it.
+    void armMatch(const std::string& text);
+    void disarmMatch() { armMatch(std::string()); }
+    bool matched() const { return matched_; }
+
     // Is the cursor past column 0? True after any byte but a newline. The debug log reads
     // it so a report line does not start in the middle of the guest's, and sets it back
     // with atLineStart() when its own line ends (core/debuglog.h, Terminal).
@@ -336,6 +344,11 @@ private:
     int      rawDepth_ = 0;
     uint64_t written_  = 0;
     bool     midLine_  = false;
+    // The watch of armMatch(). `matchTail_` keeps only the last text.size()-1 bytes
+    // written, which is all a match that started in an earlier write can need.
+    std::string match_;
+    std::string matchTail_;
+    bool        matched_ = false;
     uint64_t consumed_ = 0;
     uint64_t dropped_  = 0;
     mutable uint64_t starved_ = 0;  // counted in readable(), which is const -- see below

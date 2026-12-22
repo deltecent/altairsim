@@ -91,7 +91,7 @@ static const std::vector<CommandDef> kCommands = {
     // every session, and it is the one that costs nothing if you did not mean it --
     // whereas a bare `R` that resets is a machine you have to set up again. RESET
     // pays the letters: `RES`.
-    {"RUN", true, nullptr, "RUN [addr]",  // R
+    {"RUN", true, nullptr, "RUN [addr] [UNTIL \"text\"] [TIMEOUT=<seconds>]",  // R
      "Start the machine. `RUN <addr>` is EXAMINE + RUN -- it loads the PC first,\n"
      "exactly as you would on the panel.\n"
      "\n"
@@ -123,8 +123,25 @@ static const std::vector<CommandDef> kCommands = {
      "nothing can end. It continues a HLT that waits for an interrupt (EI, then HLT),\n"
      "and the interrupt ends the halt.\n"
      "\n"
-     "  RUN F800  ; boot the monitor PROM\n"
-     "  RUN       ; carry on from wherever the PC is"},
+     "UNTIL \"text\" stops the run when the guest prints the text and then waits for\n"
+     "a key. The guest must do both. A CP/M SUBMIT job prints A> before each of its\n"
+     "lines, but it does not wait for a key there. UNTIL \"A>\" thus stops at the\n"
+     "A> after the last line. The text can use the escapes of TYPE, such as \\r.\n"
+     "UNTIL watches the console, so a unit must hold the console.\n"
+     "\n"
+     "TIMEOUT=<seconds> stops the run after that many seconds of real time. The\n"
+     "number is decimal. A timeout is a failure, so QUIT then exits with status 1.\n"
+     "Without UNTIL, a run from a pipe stops when its input ends. With UNTIL, it\n"
+     "continues until the text, the timeout, or another stop.\n"
+     "\n"
+     "A machine file can run a CP/M job with these. In TOML the backslash doubles:\n"
+     "\n"
+     "  startup = [\"RUN FF00 UNTIL \\\"A>\\\"\", \"TYPE \\\"SUBMIT JOB\\\\r\\\"\",\n"
+     "             \"RUN UNTIL \\\"A>\\\" TIMEOUT=600\", \"QUIT\"]\n"
+     "\n"
+     "  RUN F800             ; boot the monitor PROM\n"
+     "  RUN                  ; carry on from wherever the PC is\n"
+     "  RUN FF00 UNTIL \"A>\"  ; boot CP/M and stop at its prompt"},
     {"HISTORY", true, nullptr, "HISTORY [BUS|CPU] [n]",
      "The last n INSTRUCTIONS the machine ran, oldest first -- a flight recorder that\n"
      "is always running while the machine runs, so it already holds the run-up to a\n"

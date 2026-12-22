@@ -298,6 +298,8 @@ Each one is reported by name under `WARNINGS`, along with a pin 73 that is asser
 
 Both stop on a breakpoint, on a HLT nothing can wake, and on STOP, and both say which. That is why GO had nothing left to be.
 
+**`RUN [addr] [UNTIL "text"] [TIMEOUT=<seconds>]` (#1041)** adds two stops, so a `startup` list can wait for a guest prompt. `UNTIL` stops once the guest has printed the text **and then reads an empty console** — the judgement the idle nap uses (`guestIsWaiting`), held for two slices as the MCP `run` holds it. The text alone is not enough: the CCP prints `A>` before each SUBMIT line but reads the line from `$$$.SUB`. The watch is on `Console::writeRaw`, so UNTIL needs a unit on the host console. `TIMEOUT` is wall-clock seconds and sets `failed_`. With UNTIL, the piped `input ended` stop is off: the operator asked for the text, and TIMEOUT is the limit.
+
 ### STOP (^E) is the stop key. ^C is not.
 
 **Ctrl-C belongs to the guest** — CP/M reads it, and a stop key the guest also wants is one that either breaks the guest or gets eaten by it. So the way out is **STOP (^E)** — the front panel's STOP switch — and it is the same key whatever is in the backplane: with a console, with no console, on a terminal, always.

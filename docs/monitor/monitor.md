@@ -364,6 +364,23 @@ A `RUN` ends when it reaches a **breakpoint**, or a `HLT` that no interrupt can 
 tells you which. If no board holds the console, the guest does not get the keyboard. To stop
 that run, press `Ctrl-C`.
 
+Two words after `RUN` add two more ways for the run to end:
+
+```
+RUN FF00 UNTIL "A>"         stop when the guest prints A> and then waits for a key
+RUN UNTIL "A>" TIMEOUT=600  the same, or stop after 600 seconds
+```
+
+The guest must print the text and then wait for a key. CP/M prints `A>` before each line of a
+`SUBMIT` job, but it reads that line from the disk, so the run continues. `TIMEOUT` is in
+seconds of real time, and the number is decimal. A timeout is a failure, so a script that
+ends with `QUIT` exits with status 1. The *User Manual* shows a machine file that uses both.
+
+```
+UNTIL "A>" matched -- the guest waits for a key at CA7C.
+timeout after 2 s -- UNTIL "NEVER" did not match. The machine is still at CA7C. RUN resumes.
+```
+
 After a `HLT`, the processor stays halted until `RESET`. On a halted processor, `RUN`,
 `EXAMINE` and `DEPOSIT` do nothing, as the front-panel switches do. The monitor tells you:
 *"processor halted at PC=0101 -- RESET ends the halt."* *The Debugger* has the details.

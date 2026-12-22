@@ -705,6 +705,8 @@ const char* stopReasonName(StopReason w) {
     case StopReason::StepTarget:   return "step-target";
     case StopReason::Unclaimed:    return "unclaimed";
     case StopReason::TapeStop:     return "tape-stop";
+    case StopReason::Matched:      return "match";    // the run tool's own words for these two
+    case StopReason::Timeout:      return "timeout";
     }
     return "?";
 }

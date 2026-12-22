@@ -111,7 +111,7 @@ backplane resets the processor and nothing else.
 ### RUN — `R[UN]`
 
 ```
-RUN [addr]
+RUN [addr] [UNTIL "text"] [TIMEOUT=<seconds>]
 ```
 Start the machine. `RUN <addr>` is EXAMINE + RUN -- it loads the PC first,
 exactly as you would on the panel.
@@ -144,9 +144,28 @@ refuses any halt, because it cannot move the PC. A bare RUN refuses a HLT that
 nothing can end. It continues a HLT that waits for an interrupt (EI, then HLT),
 and the interrupt ends the halt.
 
+UNTIL "text" stops the run when the guest prints the text and then waits for
+a key. The guest must do both. A CP/M SUBMIT job prints A> before each of its
+lines, but it does not wait for a key there. UNTIL "A>" thus stops at the
+A> after the last line. The text can use the escapes of TYPE, such as \r.
+UNTIL watches the console, so a unit must hold the console.
+
+TIMEOUT=<seconds> stops the run after that many seconds of real time. The
+number is decimal. A timeout is a failure, so QUIT then exits with status 1.
+Without UNTIL, a run from a pipe stops when its input ends. With UNTIL, it
+continues until the text, the timeout, or another stop.
+
+A machine file can run a CP/M job with these. In TOML the backslash doubles:
+
 ```
-RUN F800  ; boot the monitor PROM
-RUN       ; carry on from wherever the PC is
+startup = ["RUN FF00 UNTIL \"A>\"", "TYPE \"SUBMIT JOB\\r\"",
+           "RUN UNTIL \"A>\" TIMEOUT=600", "QUIT"]
+```
+
+```
+RUN F800             ; boot the monitor PROM
+RUN                  ; carry on from wherever the PC is
+RUN FF00 UNTIL "A>"  ; boot CP/M and stop at its prompt
 ```
 
 

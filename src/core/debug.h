@@ -130,6 +130,9 @@ enum class StopReason {
                   // decodes. Stopped at the boundary, like a cycle breakpoint (4.6.1).
     TapeStop,     // a BREAK TAPE STOP device-event breakpoint fired -- a cassette deck
                   // reached its auto-stop mark. Polled at the boundary, like Unclaimed.
+    Matched,      // RUN ... UNTIL: the guest printed the text and then waited for a key.
+                  // Only the monitor's run loop gives it; Debugger::run never does.
+    Timeout,      // RUN ... TIMEOUT=<s>: the wall-clock limit ran out. Monitor only, too.
 };
 
 // A DEVICE-EVENT BREAKPOINT KIND: BREAK <kind> <action>. The first (and, for now, only)

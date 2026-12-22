@@ -184,6 +184,39 @@ void test_cli() {
         }
     }
 
+    // RUN ... UNTIL and TIMEOUT on a running guest are tested in
+    // tests/acceptance/run-until.cmake, in a process of their own. A run with a unit on the
+    // console reads the real stdin, and in this binary an ended stdin would stay ended for
+    // every later suite (Console::eof is the one Console's, and it never resets).
+    SECTION("RUN UNTIL/TIMEOUT -- bad words are refused before the guest runs (#1041)");
+    {
+        Machine m;
+        Monitor mon(m);
+        std::ostringstream sink;
+        mon.exec("BOARDS ADD 8080 cpu0", sink);
+        mon.exec("BOARDS ADD memory mem0", sink);
+        mon.exec("REGION ADD mem0 type=ram at=0 size=1K", sink);
+        mon.exec("DEPOSIT 0 C3 00 00", sink);
+        struct Bad { const char* cmd; const char* says; };
+        for (const Bad& b : {Bad{"RUN 0 UNTIL", "UNTIL needs a text"},
+                             Bad{"RUN 0 UNTIL \"\"", "the UNTIL text is empty"},
+                             Bad{"RUN 0 TIMEOUT=0", "must be 1 or more"},
+                             Bad{"RUN 0 TIMEOUT=x", "DECIMAL"},
+                             Bad{"RUN 0 SOON", "is not understood"},
+                             // No board here holds the console, so UNTIL has nothing to watch.
+                             Bad{"RUN 0 UNTIL \"A>\"", "no unit holds it"}}) {
+            Monitor fresh(m);
+            std::ostringstream o;
+            const uint16_t     before = m.cpu()->pc();  // DEPOSIT moved it; RUN 0 would too
+            fresh.exec(b.cmd, o);
+            CHECK(o.str().find(b.says) != std::string::npos,
+                  (std::string(b.cmd) + " says: " + b.says + "\n" + o.str()).c_str());
+            CHECK(fresh.failed(), (std::string(b.cmd) + " is a failure").c_str());
+            CHECK(m.cpu()->pc() == before,
+                  (std::string(b.cmd) + " did not set the PC or run the guest").c_str());
+        }
+    }
+
     SECTION("HISTORY -- a four-byte Z80 instruction reads back as DISASM shows it (#983)");
     {
         // The instruction ring kept three bytes of each instruction, so the fourth byte of

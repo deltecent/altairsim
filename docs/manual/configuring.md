@@ -227,6 +227,42 @@ builds the machine, and it shows each one on a `startup>` line.
 A path in a `startup` command is relative to the machine file, the same as every other relative
 path. A `startup` line and the same command that you type find the same file.
 
+### Wait for a prompt: `RUN ... UNTIL`
+
+`RUN ... UNTIL "text"` stops the run when the guest prints the text and then waits for a key.
+The next `startup` command then runs. This file boots CP/M, starts the `SUBMIT` job
+`JOB.SUB`, and quits when the job ends:
+
+```toml
+[machine]
+base    = "default"
+startup = [
+  "RUN FF00 UNTIL \"A>\"",
+  "TYPE \"SUBMIT JOB\\r\"",
+  "RUN UNTIL \"A>\" TIMEOUT=600",
+  "QUIT",
+]
+
+[[board]]
+id = "dsk0"
+  [[board.drive]]
+  unit  = 0
+  mount = "cpm22b23-56k.dsk"
+```
+
+- **The guest must print the text and then wait for a key.** CP/M prints `A>` before each line of
+  a `SUBMIT` job, but it reads that line from the disk. Thus the run stops only at the `A>`
+  after the last line.
+- **Put each `TYPE` after a `RUN ... UNTIL`.** The guest then waits at its prompt for the keys. A
+  key that you type before the boot can be lost, because a BIOS can clear the keyboard when it
+  starts.
+- **`TIMEOUT=<seconds>` stops the run after that many seconds.** The number is decimal. After a
+  timeout, the next command runs, and `QUIT` exits with status 1.
+- **The file also runs with no person at the keyboard**, for example with its input from a pipe.
+  A run with `UNTIL` continues when that input ends.
+- **`UNTIL` watches the console.** A unit must hold the console, as the `2sio` unit `a` does in
+  the `default` machine.
+
 ### What `[machine]` does not accept
 
 ```toml
