@@ -67,6 +67,33 @@ void test_hex() {
         CHECK(!b.contiguous(), "and the gap is still a gap -- we do not invent bytes");
     }
 
+    {
+        // A type 02 segment can put a record past FFFF. That byte has no address on
+        // an 8080, so the load FAILS rather than wrap it onto low memory.
+        Image img;
+        std::string err;
+        CHECK(!loadHex(sv(":020000021000EC\n:01000000AA55\n:00000001FF\n"), img, err),
+              "segment 1000 puts the record at 10000: FAILS");
+        CHECK(err.find("record 2") != std::string::npos, "and it names the record");
+        CHECK(err.find("10000") != std::string::npos, "and the address");
+
+        Image img2;
+        CHECK(!loadHex(sv(":020000020FFFEE\n:01001000AA45\n:00000001FF\n"), img2, err),
+              "segment 0FFF + offset 0010 is 10000 too: FAILS");
+
+        Image img3;
+        CHECK(loadHex(sv(":020000020FFFEE\n:01000F00AA46\n:00000001FF\n"), img3, err),
+              "segment 0FFF + offset 000F is FFFF: loads");
+        CHECK(img3.bytes.count(0xFFFF) && img3.bytes[0xFFFF] == 0xAA, "at FFFF");
+    }
+
+    {
+        Image img;
+        std::string err;
+        CHECK(!loadHex(sv(":0000000AF6\n:00000001FF\n"), img, err), "an unknown record type FAILS");
+        CHECK(err.find("type 0x0A") != std::string::npos, "and names the type in hex");
+    }
+
     CHECK(looksLikeHex(sv(":00000001FF")), "autodetect: hex");
     CHECK(!looksLikeHex(sv("\xC3\x00\x2C")), "autodetect: binary");
 

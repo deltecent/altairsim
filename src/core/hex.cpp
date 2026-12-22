@@ -40,6 +40,18 @@ static int hexNib(int c) {
     return -1;
 }
 
+static std::string hexAddr(uint32_t a) {
+    char buf[16];
+    std::snprintf(buf, sizeof buf, "%04X", (unsigned)a);
+    return buf;
+}
+
+static std::string hexByte(uint8_t b) {
+    char buf[8];
+    std::snprintf(buf, sizeof buf, "0x%02X", (unsigned)b);
+    return buf;
+}
+
 bool loadHex(std::span<const uint8_t> text, Image& out, std::string& err) {
     size_t i = 0;
     int recNo = 0;
@@ -95,6 +107,9 @@ bool loadHex(std::span<const uint8_t> text, Image& out, std::string& err) {
 
         switch (type) {
         case 0x00:  // data
+            // A type 02 segment can put a record past FFFF. An 8080 has no address
+            // there, and the byte would wrap onto low memory with no message.
+            if (base + addr > 0xFFFF) return fail("data at " + hexAddr(base + addr) + " is beyond 64K");
             // The FIRST data record's address, in file order -- LOAD's AT anchors to
             // it. Grab it here because `bytes` is sorted and cannot answer this later.
             if (!out.hasFirst) {
@@ -126,7 +141,7 @@ bool loadHex(std::span<const uint8_t> text, Image& out, std::string& err) {
             out.start = (uint32_t)((rec[4] << 24) | (rec[5] << 16) | (rec[6] << 8) | rec[7]);
             break;
         default:
-            return fail("unknown record type 0x" + std::to_string(type));
+            return fail("unknown record type " + hexByte(type));
         }
         if (sawEof) break;
     }
@@ -210,6 +225,9 @@ bool loadSrec(std::span<const uint8_t> text, Image& out, std::string& err) {
 
         switch (type) {
         case 1: case 2: case 3:  // data
+            // S2/S3 carry 24/32-bit addresses; past FFFF there is no memory to put
+            // the byte in, and it would wrap onto low memory with no message.
+            if (addr > 0xFFFF) return fail("data at " + hexAddr(addr) + " is beyond 64K");
             if (!out.hasFirst) {
                 out.hasFirst = true;
                 out.first = addr;
