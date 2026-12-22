@@ -11,8 +11,8 @@ operands by **watching the bus** while the CPU reads them from ordinary memory.
 
 This file omits the warranty, the assembly notes and most of the bill of materials. It does not
 transcribe the microcode PROM listing (Appendix B), see §8. **The schematics (Appendix C) are
-not in this scan.** Page numbers below are the manual's printed numbers (PDF page = printed
-page + 2).
+not in this scan.** They are in the Revision 5 (1978) manual: see "Schematics (Rev 5)" below.
+Page numbers below are the manual's printed numbers (PDF page = printed page + 2).
 
 Emulated as the `fpb` board: see [docs/boards/northstar-fpb.md](../docs/boards/northstar-fpb.md).
 
@@ -360,22 +360,54 @@ PROM against the others.
 
 ---
 
+## Schematics (Rev 5)
+
+Source: `North_Star_Floating_Point_Board_FPB-A_Rev_5_1978.pdf`, North Star Computers, Inc.
+(Berkeley, CA), *Floating Point Board FPB-A*, © 1978, Revision 5, 27 PDF pages. Appendix C is
+on PDF pp. 24–26, and p. 27 is the example listing (`FPGO EQU 0DFF2H`). Only the address
+decode on p. 25 was read. The rest of the schematics is not transcribed.
+
+**Address decode (p. 25):**
+
+- **MATCH** decodes A15–A4 only. A15–A12 go through four XOR gates (XR) with the jumpers. A11–A4
+  go to an 8-input NAND (8N). **A3 and A2 go nowhere.**
+- The board select is gate 3A pin 8: MATCH with PDBIN and SMEMR. A memory write is not decoded.
+- The select goes to two NAND gates (MN):
+  - with **A0** (pin 5): turns on the NR gates that drive BUSY RESPONSE and DONE RESPONSE onto
+    the data bus. This is **DATAIN**.
+  - with **A1** (pin 9): makes **/GO**. This is **RESTART**.
+
+| A1 A0 | Offsets | Function |
+|---|---|---|
+| 0 1 | +1, +5, +9, +D | DATAIN |
+| 1 0 | +2, +6, +A, +E | RESTART. The board drives nothing |
+| 1 1 | +3, +7, +B, +F | Both: DATAIN drives the bus, and GO restarts the board |
+| 0 0 | +0, +4, +8, +C | Nothing. The board drives nothing |
+
+**Operand snoop.** ARGS-AV is gate 3A pin 6. Its inputs include XRDY and PRDY, and a gate on
+PHLDA and SM1 (3A pin 12, through an RC delay). The board takes no operand from an M1 cycle or
+a DMA cycle. An
+interrupt routine's data reads during intake are taken as operands, so a program must disable
+interrupts until the last operand byte.
+
+---
+
 ## Quirks worth carrying
 
 - ⚠ **The NS DOS `FPBASIC` reads other addresses.** Every copy found reads RESTART at
   **EFFE** and DATAIN at **EFFD**, which no jumper setting in §2 gives. The check-out in §9
   runs the factory FPBASIC on this board, and xFFE/xFFD differ from xFF2/xFF1 only in A3 and
-  A2. The `fpb` board therefore does not decode A3 and A2: RESTART is +2/6/A/E and DATAIN is
-  +1/5/9/D. The schematics are missing, so this decode is inferred.
+  A2. The Rev 5 schematic shows that A3 and A2 are not decoded: RESTART is +2/6/A/E and DATAIN
+  is +1/5/9/D (see "Schematics (Rev 5)").
 
 - ⚠ **The operands are snooped, so instruction operand bytes count.** Every non-M1, non-DMA
   memory read after RESTART is the next byte, wherever it is in memory. The immediate byte of
   `MVI`, the two address bytes of `LDA`, `LXI` or `JMP`: all are data reads. A model must count
   bus cycles, not instructions. The manual's sample uses one-byte `LDAX` loads for that reason.
 - ⚠ **A 1 bit is jumpered to ground.** In §2, G = 1 and H = 0.
-- ⚠ **The rest of the 16-byte block is not described.** The FPB "requires full use" of
-  xFF0–xFFF, but the scan does not say what a read of the other 14 addresses returns, or what
-  the RESTART read itself puts on DI. The schematics, which would settle it, are missing.
+- ⚠ **The rest of the 16-byte block is not described in the text.** The FPB "requires full
+  use" of xFF0–xFFF. The Rev 5 schematic settles it: A1 A0 = 11 is both RESTART and DATAIN,
+  and A1 A0 = 00 does nothing. The RESTART read drives nothing onto DI.
 - ⚠ **The power-on dummy operation does not match the protocol.** It sends OPER 0 (not a
   defined operation) and 9 data reads where 4 operand bytes are expected, and it reads no
   result. The manual does not say why this initializes the board. Without the schematics or the
@@ -387,7 +419,7 @@ PROM against the others.
 - ⚠ **Errors return zero.** Overflow and underflow return the value zero with OF or UF set.
   Divide by zero returns zero with DZ set.
 - ⚠ **The scan is incomplete without saying so.** The contents list "Appendix C – Schematics",
-  but the last PDF page is the back cover. The first caution says to correct the document from
+  but the last PDF page is the back cover. The Rev 5 (1978) manual has them. The first caution says to correct the document from
   its addenda; no addenda are in the scan.
 - ⚠ **A wording slip in Multiply step 4** (p. 15): "one is added to get the result exponent".
   Step 5 computes the exponent, so step 4 adds one to the fraction, as Divide step 4 says.
