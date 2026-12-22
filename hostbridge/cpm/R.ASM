@@ -1,8 +1,8 @@
 ;-----------------------------------------------------------------------
 ; R.COM: copy a file from the host into CP/M.
 ;
-;       R <hostfile> [cpmfile]
-;       R <pattern>                     e.g.  R *.ASM     R SRC/*.MAC
+;       R <hostfile> [cpmfile] [B|T]
+;       R <pattern> [B|T]               e.g.  R *.ASM     R SRC/*.MAC
 ;
 ; Part of the altairsim Host Bridge. Assemble it in the machine:
 ;
@@ -14,6 +14,17 @@
 ;       1.1  2026-09-20  The CP/M name is folded to upper case.
 ;       1.2  2026-10-02  A space does not go into a CP/M name.
 ;       1.3  2026-11-14  The no-board message says what to do.
+;       1.4  2026-12-22  T makes CP/M line ends. With no switch, the
+;                        extension selects T or B.
+;
+; B copies every byte. T is for a host text file: a lone LF becomes
+; CR LF, a CR LF does not change, and the first ^Z ends the copy. With
+; no switch, R looks at the extension of the CP/M name (PICKMD):
+;
+;   ASM MAC Z80 HEX PRN LST SYM INC SUB TXT     -> T, and R says so
+;   anything else                               -> B
+;
+; This is the list that W uses. A switch always wins over the extension.
 ;
 ; R uses only BDOS calls for the disk, and only ports B0H and B1H. It
 ; does not use the BIOS or a disk controller, so the same R.COM runs on
@@ -129,7 +140,7 @@ EXIT:	JMP	0		; warm boot
 ;=======================================================================
 ONE:	LXI	H,0
 	SHLD	RECS		; records written
-	SHLD	BYTES		; the true host byte count, 24 bits. The
+	SHLD	BYTES		; the bytes written to CP/M, 24 bits. The
 	XRA	A		; last record is padded, so RECS*128 is wrong.
 	STA	BYTES+2
 
@@ -152,6 +163,7 @@ ONE:	LXI	H,0
 	JMP	ONEFCB
 ONEDER: CALL	BASENM		; SRC/FOO.ASM -> FOO.ASM
 ONEFCB: CALL	MKFCB
+	CALL	PICKMD		; B or T for this file
 
 	CALL	SAYXFR		; "R: SRC/FOO.ASM -> FOO.ASM"
 
@@ -192,39 +204,96 @@ ONEBAD: CALL	REPERR
 ;
 ; The board reads the whole file into memory when OPEN_READ commits.
 ; DAV clear means the end of the data, so R does not wait for DAV.
+;
+; In T mode a lone LF becomes CR LF, so one byte from the host can be
+; two bytes in CP/M, and the two can be in different records. PUTB
+; stores one byte at a time and writes each record when it is full.
 ;-----------------------------------------------------------------------
-COPY:	IN	HBCMD
-	ANI	DAV
-	RZ			; no more data: done, no carry. An empty
-				; host file makes an empty CP/M file.
-
+COPY:	XRA	A
+	STA	PREVCR		; no CR before the first byte
 	LXI	H,BUF		; start a record
-	MVI	B,RECLEN
+	SHLD	BUFP
+	MVI	A,RECLEN
+	STA	BUFN
 
 CP1:	IN	HBCMD
 	ANI	DAV
-	JZ	CPPAD		; the data ended in the record: pad it
+	JZ	FLUSH		; no more data. An empty host file makes
+				; an empty CP/M file.
 	IN	HBDATA
+	MOV	B,A		; the byte
+	LDA	XMODE		; (LDA does not change the flags)
+	CPI	'T'
+	MOV	A,B		; (MOV does not change the flags)
+	JNZ	CPPUT		; B: every byte as it is
+
+	CPI	CPMEOF
+	JZ	FLUSH		; T: a ^Z ends the text
+	CPI	LF
+	JNZ	CPT1
+	LDA	PREVCR
+	ORA	A
+	JNZ	CPLF		; CR LF: it is already a CP/M line end
+	MVI	A,CR		; a lone LF: put a CR in front of it
+	CALL	PUTB
+	RC
+CPLF:	MVI	A,LF
+
+CPT1:	MOV	B,A		; PREVCR = 1 if this byte is a CR
+	MVI	C,0
+	CPI	CR
+	JNZ	CPT2
+	INR	C
+CPT2:	MOV	A,C
+	STA	PREVCR
+	MOV	A,B
+
+CPPUT:	CALL	PUTB
+	RC			; the disk is full, and R said so
+	JMP	CP1
+
+;-----------------------------------------------------------------------
+; PUTB: put the byte in A into the record. When the record is full,
+; write it. Returns CY on failure.
+;-----------------------------------------------------------------------
+PUTB:	LHLD	BUFP
 	MOV	M,A
 	INX	H
-	DCR	B
-	JNZ	CP1
-	MVI	A,RECLEN	; a full record: count 128 bytes
+	SHLD	BUFP
+	LXI	H,BUFN
+	DCR	M		; one slot fewer
+	JZ	PBFULL
+	ORA	A		; clear CY: no error
+	RET
+PBFULL: MVI	A,RECLEN	; a full record: count 128 bytes
 	CALL	ADDBYT
-	JMP	CPWRIT
+	JMP	WREC		; tail call
 
-; Pad the rest of the last record with ^Z. CP/M keeps no byte count, and
-; TYPE and ED stop at the ^Z.
-CPPAD:	MVI	A,RECLEN	; count only the bytes from the host:
+;-----------------------------------------------------------------------
+; FLUSH: write the last record, if it has any bytes in it. Pad the rest
+; of it with ^Z. CP/M keeps no byte count, and TYPE and ED stop at the
+; ^Z. Returns CY on failure.
+;-----------------------------------------------------------------------
+FLUSH:	LDA	BUFN
+	CPI	RECLEN
+	RZ			; the record is empty: CY is clear
+	MOV	B,A		; B = the slots left
+	MVI	A,RECLEN	; count only the bytes that R stored:
 	SUB	B		; 128 - the slots left.
-	CALL	ADDBYT		; ADDBYT keeps B and HL for the pad below.
+	CALL	ADDBYT		; ADDBYT keeps B.
+	LHLD	BUFP
 	MVI	A,CPMEOF
-CPPAD1: MOV	M,A
+FL1:	MOV	M,A
 	INX	H
 	DCR	B
-	JNZ	CPPAD1
+	JNZ	FL1
+				; and on into WREC
 
-CPWRIT: LXI	D,FCB
+;-----------------------------------------------------------------------
+; WREC: write BUF as the next CP/M record, and start a new record.
+; Returns CY on failure.
+;-----------------------------------------------------------------------
+WREC:	LXI	D,FCB
 	MVI	C,FWRITE
 	CALL	BDOS
 	ORA	A
@@ -233,7 +302,54 @@ CPWRIT: LXI	D,FCB
 	LHLD	RECS
 	INX	H
 	SHLD	RECS
-	JMP	COPY		; the next record
+	LXI	H,BUF
+	SHLD	BUFP
+	MVI	A,RECLEN
+	STA	BUFN
+	ORA	A		; clear CY: no error
+	RET
+
+;-----------------------------------------------------------------------
+; PICKMD: set XMODE, the mode for the file in FCB.
+;
+; A switch decides. With no switch, R looks for the extension in
+; EXTTAB. On the list is T, and AUTO is set so SAYXFR says so. Off the
+; list is B. This is the PICKMD of W.
+;-----------------------------------------------------------------------
+PICKMD: XRA	A
+	STA	AUTO
+	LDA	MODSET
+	ORA	A
+	LDA	MODE		; (LDA does not change the flags)
+	JNZ	PM9		; a switch was given
+
+	LXI	D,EXTTAB
+PM1:	LDAX	D
+	ORA	A
+	MVI	A,'B'		; (MVI does not change the flags)
+	JZ	PM9		; the end of the table: B
+
+	LXI	H,FCB+9		; the extension
+	MVI	B,3
+	MVI	C,0		; C collects the bits that differ
+PM2:	LDAX	D
+	XRA	M
+	ANI	7FH
+	ORA	C
+	MOV	C,A
+	INX	H
+	INX	D
+	DCR	B
+	JNZ	PM2		; all three, so DE ends on the next entry
+	MOV	A,C
+	ORA	A
+	JNZ	PM1
+
+	MVI	A,1
+	STA	AUTO
+	MVI	A,'T'
+PM9:	STA	XMODE
+	RET
 
 ;=======================================================================
 ; THE HOST BRIDGE
@@ -329,7 +445,17 @@ RPE2:	LXI	D,MCRLF
 ;=======================================================================
 
 ;-----------------------------------------------------------------------
-; PARSE: get two words from the command tail at 0080H.
+; PARSE: get up to three words from the command tail at 0080H.
+;
+;       R FOO.TXT                 HNAME=FOO.TXT
+;       R FOO.TXT T               HNAME=FOO.TXT              MODE=T
+;       R *.TXT B                 a wildcard takes the switch too
+;       R FOO.TXT BAR.TXT         HNAME=FOO.TXT CNAME=BAR.TXT
+;       R FOO.TXT B:BAR.TXT T     a CP/M name and a switch
+;
+; A lone B or T as the second word is the switch, as in W. A CP/M name
+; cannot be B or T alone: CP/M stores it as B. or T., with no
+; extension, so give it as B. or T. to make that file.
 ;
 ; R does not use the CCP's FCBs at 005CH and 006CH. The CCP parses the
 ; first word as 8.3, so `readme.markdown` would become `README  MAR`.
@@ -347,7 +473,44 @@ PARSE:	LXI	H,TAIL
 	LXI	D,CNAME
 	MVI	C,HNMAX+1
 	CALL	TOKEN
+
+	CALL	SKIPSP
+	LXI	D,TOK3
+	MVI	C,HNMAX+1
+	CALL	TOKEN
+
+	LDA	TOK3
+	ORA	A
+	JZ	PA2		; two words or fewer
+	LXI	H,TOK3		; three words: the third is the switch
+	JMP	SETMOD
+
+PA2:	LDA	CNAME
+	ORA	A
+	RZ			; one word
+	LDA	CNAME+1
+	ORA	A
+	RNZ			; more than one character: a CP/M name
+	LDA	CNAME
+	CPI	'B'
+	JZ	PA2S
+	CPI	'T'
+	RNZ			; one character, not a switch: a name
+PA2S:	LXI	H,CNAME
+	CALL	SETMOD
+	XRA	A
+	STA	CNAME		; it was the switch, not a name
 	RET
+
+SETMOD: MOV	A,M
+	CPI	'B'
+	JZ	SM1
+	CPI	'T'
+	JNZ	EBADSW
+SM1:	STA	MODE
+	MVI	A,1
+	STA	MODSET		; a switch was given, so PICKMD does
+	RET			; not look at the extension
 
 SKIPSP: MOV	A,B
 	ORA	A
@@ -600,7 +763,13 @@ SAYXFR: LXI	D,MPFX
 	MVI	C,PRSTR
 	CALL	BDOS
 	CALL	PRFCB
-	LXI	D,MCRLF
+	LDA	AUTO
+	ORA	A
+	JZ	SX1
+	LXI	D,MBYEXT	; " (text, by extension)"
+	MVI	C,PRSTR
+	CALL	BDOS
+SX1:	LXI	D,MCRLF
 	MVI	C,PRSTR
 	JMP	BDOS
 
@@ -610,14 +779,14 @@ SAYREC: LHLD	RECS
 	LXI	D,MRECS		; " records, "
 	MVI	C,PRSTR
 	CALL	BDOS
-	CALL	PRBYT		; the bytes from the host
+	CALL	PRBYT		; the bytes written to CP/M
 	LXI	D,MBYTES	; " bytes",CR,LF
 	MVI	C,PRSTR
 	JMP	BDOS
 
 ;-----------------------------------------------------------------------
 ; ADDBYT: add A (0..128) to the 24-bit count at BYTES. Changes A. HL
-; and B are kept, so CPPAD keeps its pointer and its count.
+; and B are kept, so FLUSH keeps its count.
 ;-----------------------------------------------------------------------
 ADDBYT: PUSH	H
 	LXI	H,BYTES
@@ -794,6 +963,11 @@ EWILD:	LXI	D,MEWILD
 	CALL	BDOS
 	JMP	0
 
+EBADSW: LXI	D,MEBADSW
+	MVI	C,PRSTR
+	CALL	BDOS
+	JMP	0
+
 ENODIR: LXI	D,MENODIR
 	JMP	ESAY
 EDISK:	LXI	D,MEDISK
@@ -812,6 +986,16 @@ ESAY:	MVI	C,PRSTR
 ;=======================================================================
 IDWANT: DB	'ALTAIRSIM HOSTBRIDGE',0
 
+MODE:	DB	'B'		; the switch, when one was given
+MODSET: DB	0		; 1 = a switch was given. A DB, because it
+				; must start at 0 (a DS is not in the .COM)
+
+; EXTTAB: the text extensions (see the header), the same as in W. Three
+; characters each, and a 0 ends the table.
+EXTTAB: DB	'ASM','MAC','Z80','HEX','PRN'
+	DB	'LST','SYM','INC','SUB','TXT'
+	DB	0
+
 ; The printable characters that CP/M does not store in a name. LEGAL
 ; checks a space, a control character and DEL and up before this table.
 ; 5CH is the backslash and 2FH the slash. BASENM removed the path first.
@@ -825,21 +1009,25 @@ MNOHB:	DB	CR,LF,'R: no hostbridge board at port B0H.',CR,LF
 	DB	'Add a hostbridge board to the machine, or set its port'
 	DB	' to B0.',CR,LF,'$'
 
-MUSAGE: DB	CR,LF,'R -- copy a file from the host into CP/M.  (1.3)',CR,LF,CR,LF
-	DB	'   R <hostfile> [cpmfile]',CR,LF
-	DB	'   R <pattern>',CR,LF,CR,LF
+MUSAGE: DB	CR,LF,'R -- copy a file from the host into CP/M.  (1.4)',CR,LF,CR,LF
+	DB	'   R <hostfile> [cpmfile] [B|T]',CR,LF
+	DB	'   R <pattern> [B|T]',CR,LF,CR,LF
 	DB	'Examples',CR,LF
 	DB	'   R FOO.ASM            host FOO.ASM -> CP/M FOO.ASM',CR,LF
 	DB	'   R FOO.ASM B:BAR.ASM  ...to B:, under another name',CR,LF
 	DB	'   R SRC/FOO.ASM        out of a subdirectory of hostdir',CR,LF
-	DB	'   R *.ASM              every match',CR,LF,CR,LF
-	DB	'Files are copied BYTE FOR BYTE. The last CP/M record is'
-	DB	' padded with ^Z.',CR,LF
+	DB	'   R *.ASM              every match',CR,LF
+	DB	'   R FOO.DAT T          text: a lone LF becomes CR LF',CR,LF,CR,LF
+	DB	'B copies every byte. T makes CP/M line ends and stops at'
+	DB	' the first ^Z.',CR,LF
+	DB	'With no switch, ASM MAC Z80 HEX PRN LST SYM INC SUB TXT'
+	DB	' are T, others B.',CR,LF
 	DB	'HDIR lists what is on the host. W copies the other way.'
 	DB	CR,LF,'$'
 
 MPFX:	DB	'R: $'
 MARROW: DB	' -> $'
+MBYEXT: DB	' (text, by extension)$'
 MRECS:	DB	' records, $'
 MBYTES: DB	' bytes',CR,LF,'$'
 MERR:	DB	'R: $'
@@ -851,13 +1039,21 @@ MEWILD: DB	'R: a wildcard copies each file under its own name -- so a'
 MENODIR:DB	'R: the CP/M directory is full.',CR,LF,'$'
 MEDISK: DB	'R: the CP/M disk is full, or is read-only.',CR,LF,'$'
 MEWORD: DB	'R: a name is too long.',CR,LF,'$'
+MEBADSW:DB	'R: the switch is B (every byte) or T (CP/M line ends).'
+	DB	CR,LF,'$'
 MECLOSE:DB	'R: could not close the CP/M file.',CR,LF,'$'
 
 ;---- variables --------------------------------------------------------
 BUF:	DS	RECLEN		; the DMA buffer: one CP/M record
+BUFP:	DS	2		; the next free byte in BUF (PUTB)
+BUFN:	DS	1		; the free bytes left in BUF
+
+XMODE:	DS	1		; B or T for this file (PICKMD)
+AUTO:	DS	1		; 1 = the extension chose T
+PREVCR: DS	1		; 1 = the last byte stored was a CR
 
 RECS:	DS	2		; records written to CP/M
-BYTES:	DS	3		; the host byte count, 24 bits. 16 bits
+BYTES:	DS	3		; the bytes written to CP/M, 24 bits. 16 bits
 				; cannot count the board's 8 MB limit.
 FCB:	DS	36		; R's own FCB, not the CCP's at 5CH
 HNAME:	DS	HNMAX+1		; the host name, the pattern, or a match.
@@ -865,6 +1061,7 @@ HNAME:	DS	HNMAX+1		; the host name, the pattern, or a match.
 				; past the count.
 CNAME:	DS	HNMAX+1		; the CP/M name, if the user gave one.
 				; MKFCB cuts it to 8.3.
+TOK3:	DS	HNMAX+1		; the third word: the switch
 IDBUF:	DS	IDMAX+1		; the board's signature (+1: as above)
 NUMBUF: DS	8		; 16777215, the largest 24-bit count, is
 NUMEND: DS	1		; 8 digits. PRDEC and PRBYT end here.

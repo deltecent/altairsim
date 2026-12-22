@@ -5,7 +5,7 @@
 
 ```
 HDIR [pattern]                  what is on the host, ls -l style: size, date, name
-R  <hostfile> [cpmfile]         host -> CP/M      R *.ASM     R SRC/FOO.ASM
+R  <hostfile> [cpmfile] [B|T]   host -> CP/M      R *.ASM     R FOO.DAT T
 W  <cpmfile> [hostfile] [B|T]   CP/M -> host      W *.HEX     W FOO.DAT T
 W  <pattern> [hostfolder] [B|T]                   W *.ASM SRC
 SIMCLK [hz]                     set or show the crystal: SIMCLK 0   SIMCLK 2000000

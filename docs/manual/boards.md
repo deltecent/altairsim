@@ -640,7 +640,8 @@ SIMCLK 2000000
 HELLO
 ```
 
-Write the file on your computer, with CR/LF line ends, and copy it in with `R BUILD.SUB`.
+Write the file on your computer, and copy it in with `R BUILD.SUB`. `SUB` is a text extension,
+so `R` gives the file CP/M line ends.
 `SUBMIT BUILD` then prints:
 
 ```

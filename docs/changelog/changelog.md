@@ -56,6 +56,15 @@ startup = ["RUN FF00 UNTIL \"A>\"", "TYPE \"SUBMIT JOB\\r\"",
 Each `TYPE` goes to a guest that waits at its prompt, so the BIOS does not discard the
 first key. A run with `UNTIL` continues when piped input ends.
 
+**New: `R` has the modes `B` and `T`, the same as `W` (issue #1043).** In text mode, `R` puts
+a CR before each LF that has no CR. A host file with LF line ends then arrives in CP/M with the
+CR LF line ends that `ASM`, `ED` and `MBASIC` need. A CR LF does not change, and the copy stops
+at the first `Ctrl-Z`. When you give no mode, `R` chooses from the extension of the CP/M name,
+with the list that `W` uses. For example, `R HELLO.ASM` copies in text mode and prints
+`(text, by extension)`, and `R GAME.COM` copies every byte. Before, `R` always copied every
+byte. The CP/M disks in the package have the new `R.COM`. The disk in `examples/cpm` now has
+4K free.
+
 **The Quick Start tells you where to get the package and how to unpack it.** `QUICK-START.pdf`
 and the *Running it* chapter of the *User Manual* now give the download address,
 https://altairsim.com, and the file for each computer. They also give the commands that unpack
