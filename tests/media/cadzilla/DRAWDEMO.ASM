@@ -32,6 +32,10 @@
 ; are (see RUNSCR). Each command's low byte is its drawing mode: AREA
 ; (bits 7-5), COL (bits 4-3) and OPM (bits 2-0).
 ;
+; The ACRTC's PAINT remembers only four places to come back to (seeds).
+; It gives any more to the host through the read FIFO, and does not end
+; until the host has read them. FILL reads them and paints from each one.
+;
 ; Before each screen the drawing parameters are reset (DPINIT up to
 ; DPREND): pattern RAM all ones, pattern scan, CL0/CL1, CCMP, EDG, and
 ; the area set to the whole screen.
@@ -70,6 +74,7 @@ MODEVAL EQU     03H
 ;
 SRWFE   EQU     01H             ;write FIFO empty
 SRWFR   EQU     02H             ;write FIFO ready (not full)
+SRRFR   EQU     04H             ;read FIFO has a word
 SRCED   EQU     20H             ;command end
 SRCER   EQU     80H             ;command error
 ;
@@ -244,6 +249,18 @@ PUTW:   IN      ACRSR
         OUT     ACRDAT
         RET
 ;
+; GETW -- DE = the next word from the read FIFO, high byte first.
+; AR must already be r00. Waits for RFR. Uses A and DE.
+;
+GETW:   IN      ACRSR
+        ANI     SRRFR
+        JZ      GETW
+        IN      ACRDAT
+        MOV     D,A
+        IN      ACRDAT
+        MOV     E,A
+        RET
+;
 ; LDW -- DE = word at (HL), HL += 2
 ;
 LDW:    MOV     E,M
@@ -266,7 +283,8 @@ SENDBLK:
         RET
 ;
 ; RUNSCR -- send the FIFO script at HL: chunks of DW n (n > 0) and n
-; words, each chunk one ACRTC command; DW 0 ends the script.
+; words, each chunk one ACRTC command; DW 0 ends the script. A PAINT
+; (0C8xxH, 0C9xxH) is followed by FILL.
 ;
 RUNSCR: CALL    LDW             ;DE = n
         MOV     A,D
@@ -274,8 +292,83 @@ RUNSCR: CALL    LDW             ;DE = n
         RZ
         MOV     B,D
         MOV     C,E
+        MOV     E,M             ;keep the command word for FILL
+        INX     H
+        MOV     D,M
+        DCX     H
+        XCHG
+        SHLD    CMDW
+        XCHG
         CALL    SENDBLK
+        LDA     CMDW+1
+        ANI     0FEH            ;E = 0 or E = 1
+        CPI     0C8H
+        CZ      FILL
         JMP     RUNSCR
+;
+; FILL -- finish the PAINT in CMDW. Put the seeds that the chip hands
+; out (X, Y, pattern pointer) on the list at SEEDS. When the PAINT ends,
+; take the last seed off the list and PAINT again from there, which can
+; hand out more. Returns when the list is empty. Preserves HL.
+;
+FILL:   PUSH    H
+        LXI     H,SEEDS         ;empty list
+        SHLD    SEEDP
+FILL1:  IN      ACRSR
+        MOV     B,A
+        ANI     SRRFR
+        JZ      FILL3
+        LHLD    SEEDP           ;a seed: three words
+        MVI     C,3
+FILL2:  CALL    GETW
+        MOV     M,E
+        INX     H
+        MOV     M,D
+        INX     H
+        DCR     C
+        JNZ     FILL2
+        SHLD    SEEDP
+        JMP     FILL1
+FILL3:  MOV     A,B             ;no seed: has the PAINT ended?
+        ANI     SRWFE+SRCED
+        CPI     SRWFE+SRCED
+        JNZ     FILL1
+        LHLD    SEEDP
+        LXI     D,SEEDS
+        MOV     A,L
+        CMP     E
+        JNZ     FILL4
+        MOV     A,H
+        CMP     D
+        JNZ     FILL4
+        POP     H               ;list empty: all painted
+        RET
+FILL4:  DCX     H               ;DE = pattern pointer
+        MOV     D,M
+        DCX     H
+        MOV     E,M
+        PUSH    H
+        LXI     H,0805H         ;WPR pattern pointer
+        CALL    PUTW
+        XCHG
+        CALL    PUTW
+        POP     H
+        DCX     H               ;DE = Y
+        MOV     D,M
+        DCX     H
+        MOV     E,M
+        DCX     H               ;HL = X
+        MOV     B,M
+        DCX     H
+        MOV     C,M
+        SHLD    SEEDP
+        MOV     H,B
+        MOV     L,C
+        MVI     A,OPMOVE
+        CALL    XYCMD
+        LHLD    CMDW
+        CALL    PUTW
+        JMP     FILL1
 ;
 ; WAITDN -- wait until the write FIFO is empty and the last command
 ; has ended. Returns A = status register.
@@ -3307,6 +3400,8 @@ OLDSP:  DS      2
 LEVEL:  DS      1               ;PALINIT
 SCRPTR: DS      2               ;screen loop
 ROUTN:  DS      2
+CMDW:   DS      2               ;RUNSCR, FILL: the command word
+SEEDP:  DS      2               ;FILL: end of the seed list
 PLOP:   DS      1               ;DRAWPL command
 ROP:    DS      1               ;CRECT command
 SEED:   DS      2               ;RAND state
@@ -3339,5 +3434,6 @@ COLC:   DS      1
 ROWR:   DS      1
         DS      64
 STACK:
+SEEDS   EQU     $               ;FILL: seed list, up from here in free memory
 ;
         END     START

@@ -305,10 +305,12 @@ expect_contains("${out}" "`cd turnkey && altairsim hdsk.toml` did not boot CP/M 
 # What it proves: the disk boots and carries the program (a machine that merely started gets
 # no banner), drawdemo started the board at 1024x768 with the wiring right (SHOW cad0 -- a
 # program that never touched the ACRTC leaves the video off), and ESC takes it back to A>.
+# At full speed it goes through all 21 screens: a PAINT whose seeds are never read stalls the
+# ACRTC at screen 16 (issue #1049), which a run of two screens cannot see.
 file(COPY "${SRC}/tests/media/cadzilla" DESTINATION "${dist}")
 set(cz "${dist}/cadzilla")
 
-file(WRITE "${dist}/drawdemo.jsonl" [=[
+set(cz_start [=[
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"media","version":"1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run","arguments":{"from":65280,"until":"A>","timeout_ms":30000}}}
@@ -316,14 +318,24 @@ file(WRITE "${dist}/drawdemo.jsonl" [=[
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"run","arguments":{"input":" ","until":"quits)... ","timeout_ms":30000}}}
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"monitor","arguments":{"command":"SHOW cad0"}}}
 {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"monitor","arguments":{"command":"SHOW cpu0"}}}
+]=])
+file(WRITE "${dist}/drawdemo-esc.jsonl" "${cz_start}" [=[
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"run","arguments":{"input":"\u001b","until":"A>","timeout_ms":30000}}}
 ]=])
 
-function(expect_drawdemo toml wants)
+# Screens 3 to 21, one key each, then the key that ends the program after the last one.
+set(cz_all "${cz_start}")
+foreach(screen RANGE 3 21)
+  string(APPEND cz_all "{\"jsonrpc\":\"2.0\",\"id\":1${screen},\"method\":\"tools/call\",\"params\":{\"name\":\"run\",\"arguments\":{\"input\":\" \",\"until\":\"quits)... \",\"timeout_ms\":10000}}}\n")
+endforeach()
+string(APPEND cz_all "{\"jsonrpc\":\"2.0\",\"id\":200,\"method\":\"tools/call\",\"params\":{\"name\":\"run\",\"arguments\":{\"input\":\" \",\"until\":\"A>\",\"timeout_ms\":10000}}}\n")
+file(WRITE "${dist}/drawdemo-all.jsonl" "${cz_all}")
+
+function(expect_drawdemo toml keys wants)
   execute_process(
     COMMAND           "${SIM}" ${toml} --mcp
     WORKING_DIRECTORY "${cz}"
-    INPUT_FILE        "${dist}/drawdemo.jsonl"
+    INPUT_FILE        "${dist}/${keys}.jsonl"
     OUTPUT_VARIABLE   out
     ERROR_VARIABLE    err
     TIMEOUT           60
@@ -350,8 +362,10 @@ endfunction()
 
 # The full-speed machine, and the real-speed one beside it. drawdemo-real.toml names
 # `base = "drawdemo.toml"`, so this also proves a relative base resolves in the copied folder.
-expect_drawdemo(drawdemo.toml      "draw_rate        full;clock_hz         0 ")
-expect_drawdemo(drawdemo-real.toml "draw_rate        real;clock_hz         2000000")
+expect_drawdemo(drawdemo.toml      drawdemo-all
+                "draw_rate        full;clock_hz         0 ;16/21  PAINT;21/21  AREA")
+expect_drawdemo(drawdemo-real.toml drawdemo-esc
+                "draw_rate        real;clock_hz         2000000")
 
 file(REMOVE_RECURSE "${dist}")
 message(STATUS "media: the fixture machines boot from their own folders, and a typed path "
