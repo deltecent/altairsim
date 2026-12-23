@@ -305,7 +305,7 @@ shipped example carries the same image, git stores the two identical files once:
 | `mits-88mds/cpm22/CPM56K-2.DSK` | `0f6480b1…586db` | Its tools disk (B:) — `cpm22-mini.toml` mounts both, so one without the other does not boot. |
 | `tests/media/diskbasic/Disk BASIC 4.1.dsk` | `e1fb7255…36b69` | Altair BASIC Rev 4.1 [Disk Extended Version], MITS 1977. `acceptance-diskbasic`. Added 2026-07-19. |
 | `tests/media/cpm/CPM22-48K-HDF.dsk` | `6cb1d68b…5c413eb` | 48K CP/M 2.2b for the FDC+ **1.5 MB floppy** (drive type 5), from `…/1.5mb_floppy/CPM 2.2/`. Untouched. `acceptance-media` boots it. Added 2026-09-25. |
-| `tests/media/cadzilla/cpm22b23-56k-drawdemo.dsk` | *derived*; tracked `25909be4…7b9141` | The CADzilla floppy: `cpm22b23-56k.dsk` above with `DRAWDEMO.COM` put on (`tools/make-drawdemo-disk.sh`). `acceptance-media`. Added 2026-09-26. |
+| `tests/media/cadzilla/cpm22b23-56k-drawdemo.dsk` | *derived*; tracked `a89b2cce…359aa6` | The CADzilla floppy: `cpm22b23-56k.dsk` above with `DRAWDEMO.COM` put on (`tools/make-drawdemo-disk.sh`). `acceptance-media`. Added 2026-09-26. |
 | `tests/media/northstar/CPM22b14-48K-SDC-ALTAIR.NSI` | `4aad23cb…1043e7` | 48K CP/M 2.2b v1.4 for the North Star single-density controller on an Altair with an 88-2SIO (Mike Douglas), from `…/north_star_floppy_controllers/single_density_controller/cpm/`. Untouched. `acceptance-northstar`. Added 2026-10-02. |
 | `tests/media/northstar/NSDOS-51-SDC-ALTAIR.NSI` | `519c81aa…8ca44b` | North Star DOS 5.1S with BASIC, console patched for the 88-2SIO, from `…/single_density_controller/nsdos/`. Untouched. `acceptance-northstar`. Added 2026-10-02. |
 | `tests/media/northstar/CPM223DQ-48K-SSDD.NSI` | `1a5aead1…3d47f5` | Lifeboat CP/M 2.23DQ, double density, one side, from `…/double_density_controller/CPM/` (upstream name `CPM 223DQ-48K-SSDD.NSI`; the space is removed here). Untouched. `acceptance-northstardd`. Added 2026-10-02. |
@@ -340,8 +340,8 @@ The copy in `tests/media/cpm/` keeps WordMaster, has no `SIMCLK.COM` and has 18K
 because the acceptance tests depend on that disk.
 
 **`cpm22b23-56k-drawdemo.dsk` is derived from that tracked disk in turn**, so it has no download
-to check against. 18K free did not hold the 18K `DRAWDEMO.COM`, so `MBASIC.COM` and the four
-BASIC programs that need it (`LUNAR`, `STARINS`, `STARTRK`, `TICTAK`) come off, and 60K is left
+to check against. 18K free did not hold `DRAWDEMO.COM`, which takes 20K on the disk, so `MBASIC.COM` and the four
+BASIC programs that need it (`LUNAR`, `STARINS`, `STARTRK`, `TICTAK`) come off, and 56K is left
 free. The recipe is `tools/make-drawdemo-disk.sh`: it copies `tests/media/cpm`'s disk,
 erases those five files, fetches `DRAWDEMO.HEX` with `R`, `LOAD`s it into `DRAWDEMO.COM` on the
 disk, and then boots the result again and `W`s the program back out to check its SHA-256

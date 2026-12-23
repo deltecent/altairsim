@@ -7,7 +7,7 @@
 # WHY A FLOPPY. drawdemo was developed on an 8 MB hard-disk image, which is far too big to
 # track. The CADzilla test disk is the same 330 KB 8" floppy as tests/media/cpm instead --
 # cpm22b23-56k.dsk, with R/W/HDIR already on it (tools/install-hostbridge-utils.sh). That disk
-# has 18K free and DRAWDEMO.COM is 18K, so room is made first: MBASIC.COM (24K) and the four
+# has 18K free and DRAWDEMO.COM takes 20K, so room is made first: MBASIC.COM (24K) and the four
 # BASIC programs that need it (LUNAR, STARINS, STARTRK, TICTAK -- 36K) come off. 78K free.
 #
 # THE TRACKED IMAGE ALREADY IS THE RESULT. This script is how it was made, and the recipe that
@@ -34,7 +34,7 @@ out=$ex/cpm22b23-56k-drawdemo.dsk
 
 # The SHA-256 of the DRAWDEMO.COM that LOAD makes from DRAWDEMO.HEX. If the program is rebuilt,
 # commit the new .ASM and .HEX and change this line with them.
-EXPECT=e611caa83925f58f89f755fdffb7ae36159cc4dd75e9fa742be4d198bb8b4b42
+EXPECT=78d92b7ff2875ec12f8678a08bfe325f16e76406b61bf5768ec2d87d9747fd37
 
 [ -x "$sim" ] || { echo "make-drawdemo-disk: no $sim -- build first." >&2; exit 1; }
 [ -f "$src" ] || { echo "make-drawdemo-disk: no $src" >&2; exit 1; }

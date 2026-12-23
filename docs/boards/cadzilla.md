@@ -489,7 +489,9 @@ program: drawdemo, under CP/M 2.2 on an 8" floppy, steps through every drawing c
 `draw_rate = "full"`, `drawdemo-real.toml` at a 2 MHz 8080 and `draw_rate = "real"`).
 `acceptance-media` boots those machine files and that floppy from a copy of the folder,
 runs DRAWDEMO, and checks through
-`SHOW` that it started the board at 1024x768 with the wiring right.
+`SHOW` that it started the board at 1024x768 with the wiring right. With `drawdemo.toml` it goes
+through all 21 screens. The last PAINT on screen 16 gives nine seeds to the host. `FILL` in
+`DRAWDEMO.ASM` reads them and paints from each one, as Figure C34-6 shows.
 
 ## References
 
