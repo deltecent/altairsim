@@ -153,7 +153,7 @@ altairsim> RUN
 HELLO, WORLD
 
 breakpoint 1 (pc     011A) -- stopped at 011A
-822 instructions, 7405 T-states.
+2822 instructions, 25448 T-states.
 C0Z1M0E1I0 A=00 BC=0000 DE=0000 HL=0135 SP=0146 IE=0 PC=011A  HLT
 ```
 
