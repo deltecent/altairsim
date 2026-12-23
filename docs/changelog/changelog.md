@@ -10,127 +10,60 @@ register, the bit or the command that was wrong.
 
 ---
 
-## Unreleased
+## 1.5.0
 
-**The CADzilla board follows the measured board, not the HD63484 manual.** trgeuy measured a
-real board for pascal100, a simulator based on altairsim, and wrote these changes.
+**1.5.0 adds the PolyMorphic Systems POLY 88 and System 88, and the North Star FPB-A floating
+point board. `RUN` can stop when the guest prints a text, and `R` copies a text file with CP/M
+line ends.**
 
-- The ACRTC makes HDW+2 display fetches on each line, and the first fetch comes one cycle
-  before the display starts. Before, a 1024 by 768 picture was 16 pixels too narrow and 16
-  pixels too far left.
-- A front porch of fewer than 5 cycles is 5 cycles long.
-- The monitor modes use the board's own timing. For example, 1024 by 768 runs at 64 MHz.
-- An AREA stop sets CED and does not set ARD. The chip then ignores each word until ABT.
-- PAINT keeps 4 seeds. It gives each further seed to the host through the read FIFO, as X, Y
-  and PP, and CED waits until the host reads them.
-- The count of WPTN is in words on the 8-bit bus too. The manual says bytes, and the real chip
-  uses words. Before, WPTN with a count of 16 took only 8 words, and the chip read the other 8
-  words as commands.
-  `DRAWDEMO` on the demo disk now gives counts in words and uses the measured timing.
+**New: the PolyMorphic Systems POLY 88 and System 88.** The *User Manual* has the steps and a
+machine file for each.
 
-**Snapshots are now version 12.** A snapshot holds the silence of the CADzilla board after an
-AREA stop. A version 11 file restores all of the machine except the CADzilla board, which
-starts at power-on.
+- `poly88` is a POLY 88 with 56K of RAM and no disk controller. It starts monitor 4.0, and
+  `Ctrl-Z` shows its front panel. The `cassette` unit of `cpu0` loads a tape file.
+- `poly8813` and `poly8813dd` are 8813 machines with the single-density and the double-density
+  controller. Each boots Exec from a disk image that you supply.
+- The new boards are `polycpu` (processor), `polyvti` (screen and keyboard), `polysd` and
+  `polydd` (disk controllers). `polyvti` also works in an Altair. `FAULT` works on the disks of
+  both controllers.
+- The new ROMs are the PolyMorphic monitors 4.0 and 8.1, the disk ROMs 7.5 and 8.1, Polex 3.11,
+  the Helper Monitor 1.2 and Bootmod 1.2. Bootmod boots a disk from an Altair, Tarbell,
+  Micropolis, North Star or PolyMorphic controller.
 
-**Under `--mcp`, altairsim's windows answer the close box.** Before, the MCP server never
-serviced altairsim's windows. On macOS a video window showed a busy cursor, and its close box
-did nothing. Now the server services the windows while it waits and while it steps. The close
-box closes its own window, and the guest continues. The window opens again at the next `run`,
-`start` or `step`. trgeuy wrote this for pascal100.
+**New board: the North Star FPB-A, `fpb`.** It adds, subtracts, multiplies and divides decimal
+values of 2 to 14 digits for North Star `FPBASIC`. For the `FPBASIC` of North Star DOS, set
+`base=EFF0`. RAM must end below the page of the board.
 
-**New monitor command: `DISPLAY CLOSE`.** It closes all of altairsim's windows until the next
-`RUN`, and it does not change the guest. A window that you close at the monitor prompt also
-stays closed until the next `RUN`. `RUN` then shows the window again at once, with its last
-picture.
-
-**New: `RUN ... UNTIL "text"` and `TIMEOUT=<seconds>` (issue #1041).** `UNTIL` stops the run
-when the guest prints the text and then waits for a key. `TIMEOUT` stops the run after that
-many seconds, and `QUIT` then exits with status 1. A machine file can now start a CP/M
-`SUBMIT` job and quit when it ends, also with no person at the keyboard:
+**New: `RUN ... UNTIL "text"` and `TIMEOUT=<seconds>` (issue #1041).** `UNTIL` stops the run when
+the guest prints the text and then waits for a key. `TIMEOUT` stops the run after that many
+seconds, and `QUIT` then exits with status 1. A machine file can start a `SUBMIT` job and quit when
+the job ends, with no person at the keyboard:
 
 ```toml
 startup = ["RUN FF00 UNTIL \"A>\"", "TYPE \"SUBMIT JOB\\r\"",
            "RUN UNTIL \"A>\" TIMEOUT=600", "QUIT"]
 ```
 
-Each `TYPE` goes to a guest that waits at its prompt, so the BIOS does not discard the
-first key. A run with `UNTIL` continues when piped input ends.
+**New: `R` has the modes `B` and `T`, the same as `W` (issue #1043).** In text mode, `R` puts a CR
+before each LF that has no CR, as `ASM`, `ED` and `MBASIC` need. When you give no mode, `R` chooses
+from the extension of the CP/M name. Before, `R` always copied every byte. The CP/M disks in the
+package have the new `R.COM`.
 
-**New: `R` has the modes `B` and `T`, the same as `W` (issue #1043).** In text mode, `R` puts
-a CR before each LF that has no CR. A host file with LF line ends then arrives in CP/M with the
-CR LF line ends that `ASM`, `ED` and `MBASIC` need. A CR LF does not change, and the copy stops
-at the first `Ctrl-Z`. When you give no mode, `R` chooses from the extension of the CP/M name,
-with the list that `W` uses. For example, `R HELLO.ASM` copies in text mode and prints
-`(text, by extension)`, and `R GAME.COM` copies every byte. Before, `R` always copied every
-byte. The CP/M disks in the package have the new `R.COM`. The disk in `examples/cpm` now has
-4K free.
+**The CADzilla board follows a measured board, not the HD63484 manual.** trgeuy measured a real
+board for pascal100, a simulator based on altairsim, and wrote these changes. The display timing,
+the AREA stop, the PAINT seeds and the WPTN word count changed. Before, a 1024 by 768 picture was
+16 pixels too narrow and 16 pixels too far left. WPTN with a count of 16 took only 8 words.
 
-**The Quick Start tells you where to get the package and how to unpack it.** `QUICK-START.pdf`
-and the *Running it* chapter of the *User Manual* now give the download address,
-https://altairsim.com, and the file for each computer. They also give the commands that unpack
-the file on macOS, Linux and Windows. A new section tells you how to put the program on your
-`PATH`, so that you can type `altairsim` in any folder.
+**altairsim's windows.** `DISPLAY CLOSE` closes all of them until the next `RUN`. Under `--mcp`, a
+window now answers its close box, and the guest continues. Before, macOS showed a busy cursor.
+trgeuy wrote the `--mcp` change for pascal100.
 
-**New: the PolyMorphic Systems POLY 88 and System 88, with three machines and four boards.** The
-*User Manual* has the steps and a machine file for each.
+**The serial and parallel chips.** The 8251 now has synchronous mode. Before, it took a SYNC
+character as a command. The 8255 of the `vgzcb` now has the handshake of mode 1.
 
-- `poly88` is a POLY 88 with 56K of RAM and no disk controller. It starts monitor 4.0. Press
-  `Ctrl-Z` for its front panel, which shows the registers and memory and runs one instruction at a
-  time. `CONNECT cpu0:cassette in:FILE` connects a tape file in the byte standard or the PolyPhase
-  format.
-- `poly8813` is an 8813 with the single-density controller. `poly8813dd` is an 8813 with the
-  double-density controller. Each has three drives, 56K of RAM, the screen at `1800` and the
-  `hostbridge` board `hb0` at port `B0`. Each boots Exec from a disk image that you supply, such
-  as `EXEC961.PM`. The *User Manual* shows how to make a double-density image from `EXEC961.PM`.
-  `poly8813` runs at 1.8432 MHz, and with `clock_hz = 0` it boots as fast as the host can run it.
-- `polyvti`, the Video Terminal Interface, is the screen and the keyboard port. It shows 16 lines of
-  64 characters from 1K of memory, with block graphics of 128 by 48. The `base` property moves the
-  screen and the keyboard ports together. It also works in an Altair: `BOARDS ADD polyvti vti0`
-  adds it to a machine that has 1K of memory free.
-- `polycpu`, the processor board, is an 8080 with three 1K ROM sockets, 512 bytes of RAM, an 8251
-  serial port, a 50 or 60 Hz clock, a single-step circuit and its own vectored interrupts. Its
-  interrupt order is the reverse of the MITS 88-VI: `VI7` is the highest and gives `RST 0`. The
-  `base` property moves its memory and its ports together.
-- `polysd`, the single-density disk controller, has three 5¼-inch drives with 35 tracks of 10 hard
-  sectors, at ports `20` to `2F`. A disk image holds the 89,600 bytes of data, and the board makes
-  the sector headers and the checksums.
-- `polydd`, the double-density disk controller, has three two-sided drives with 35 cylinders of 10
-  hard sectors. The host works through its memory at `1C00` to `1EFF`. The real board has its own
-  Z80. altairsim does not run that Z80. It does what the board's ROM does with each command. A disk
-  image holds the 358,400 bytes of data.
-- `FAULT` works on the disks of both controllers.
-
-**New built-in ROMs for the PolyMorphic machines.**
-
-- `polymon40`, monitor 4.0, for `poly88`. `polydisk75-2` and `polydisk75-1`, the disk ROMs
-  version 7.5, for `poly8813`.
-- `polymon81`, `polydisk81-2` and `polydisk81-1`, version 8.1, for the double-density controller
-  and `poly8813dd`. PolyMorphic's MACRO-88 assembler builds their source to the same bytes.
-- `polex311`, Polex 3.11 by Martin Eberhard and Mike Douglas, for the second ROM socket of the
-  `polycpu` board. It has a `>` prompt, with commands to show, fill and run memory and to load Intel
-  hex from the serial port. It turns the onboard memory off, so a program can use the RAM from `0040`.
-- `helprmon`, the Helper Monitor 1.2 by Mike Douglas, for the same socket. It has a `*` prompt, with
-  commands to show, fill, move, compare, search and test memory. It also loads an Intel hex file or
-  a tape file through the `printer` unit of the `polycpu` board.
-- `bootmod`, Bootmod 1.2 by Mike Douglas, for the third ROM socket. It adds the command `BO`, which
-  boots a disk from an Altair, Tarbell, Micropolis, North Star or PolyMorphic controller. With it,
-  the CP/M disks that Mike Douglas made for the POLY 88 boot.
-
-The *User Manual* has a machine file for Polex, the Helper Monitor and Bootmod, and the address
-that each controller needs for Bootmod.
-
-**New: synchronous mode in the 8251 serial chip.** The mode word can now select synchronous mode, with one
-or two SYNC characters and hunt mode. Before, the chip had only asynchronous mode. It took a SYNC
-character as a command, and `E6` reset the chip. The `polycpu`, `sbc`, `vgzcb`, `vgbs` and `vgbsii` boards
-have this chip.
-
-**New: mode 1 in the 8255 parallel chip of the `vgzcb` board.** The `polysd` board also uses it. In mode 1 a read of port C now gives the
-status word, with IBF, OBF*, INTE and INTR. Before, the chip stored the mode word but had no handshake.
-No device connects to the port of the `vgzcb`, so an output port takes one byte and then stays full.
-
-**Changed: a snapshot from an earlier release does not load the state of `sbc`, `vgzcb`, `vgbs` and
-`vgbsii`.** The state of the 8251 has new fields, and so has the state of the 8255 on the `vgzcb`. The monitor names each of these boards, and the board
-starts as it does at power-on.
+**Changed: a snapshot from 1.4.1 or earlier does not load the state of `cadzilla`, `sbc`, `vgzcb`,
+`vgbs` and `vgbsii`.** The monitor names each of these boards, and the board starts as it does at
+power-on.
 
 **Fixes.**
 
@@ -154,14 +87,8 @@ starts as it does at power-on.
   unknown HEX record type is now shown in hex. Type 0A gave `unknown record type 0x10`, and it now
   gives `0x0A`.
 
-**New board: the North Star FPB-A floating point board, `fpb`.** It adds, subtracts, multiplies and
-divides decimal values of 2 to 14 digits for North Star `FPBASIC`. It decodes the 16 bytes from
-`DFF0` to `DFFF` in memory, and takes its operands from the memory reads that the program makes. Add it
-with `BOARDS ADD fpb fpb0`. For the `FPBASIC` of North Star DOS, set `base=EFF0`. Every
-`FPBASIC` reads `EFFE` and `EFFD`, but the FPB-A manual's text gives only `+2` and `+1`. The
-board's schematic decodes A1 as RESTART and A0 as DATAIN, and does not decode A3 and A2. The
-board therefore answers RESTART at `+2`, `+6`, `+A` and `+E`, and DATAIN at `+1`, `+5`, `+9` and
-`+D`. A read at `+3`, `+7`, `+B` or `+F` is both. At the default `DFF0`, no RAM can be in the page of the board, so RAM must end at `DEFF`.
+**Documents.** `QUICK-START.pdf` and the *User Manual* tell you where to get the package, how to
+unpack it, and how to put `altairsim` on your `PATH`.
 
 ## 1.4.1
 
