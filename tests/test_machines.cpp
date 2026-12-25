@@ -1495,6 +1495,8 @@ void test_toml_errors() {
           "text after the closing ] is refused");
     CHECK(refusedWith(hdr + "startup = [\n  \"RUN\",\n],\n", {"line 5: unexpected text"}),
           "...and so is a comma there");
+    CHECK(refusedWith(hdr + "startup = [\"RUN\"]]\n", {"line 3: unexpected text"}),
+          "...and so is a second ]");
     CHECK(refusedWith(hdr + "startup = [\"RUN]\n", {"line 3: unterminated string"}),
           "an entry with no closing quote is refused");
     CHECK(refusedWith(hdr + "startup = [\n  \"RUN,\n[[board]]\nid = \"cpu0\"\n",
