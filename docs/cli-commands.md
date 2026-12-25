@@ -294,7 +294,7 @@ Each one is reported by name under `WARNINGS`, along with a pin 73 that is asser
 | the backplane | what RUN does |
 |---|---|
 | a unit holds the console | the guest gets the keyboard — every key, including ^C — and the machine runs at the CPU board's `clock_hz` (flat out unless you set one) |
-| nothing holds the console | there is nothing to hand over, so it just runs, flat out |
+| nothing holds the console | there is nothing to hand over, so it just runs, at the same `clock_hz` |
 
 Both stop on a breakpoint, on a HLT nothing can wake, and on STOP, and both say which. That is why GO had nothing left to be.
 

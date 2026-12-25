@@ -63,7 +63,7 @@ The video RAM is 1K at `base`, read and write. The address of a cell is `base` +
 - **`pump()`** is the host turn. It takes one key from the `keyboard` unit when the latch is empty. After that, it paints the picture into the injected `Display`, but only when there is a change to show. The board never touches SDL. A headless build paints into a `NullDisplay`.
 - **Picture.** 640 by 480 pixels. A cell is 10 dots wide and 15 sweeps high. The board draws each of the 240 sweeps twice, to give the shape of a 4:3 tube. A character has 3 dark dots at the left and then the 7 dots of the ROM. The color is the VDM-1's green, because the manuals name no color.
 - **Interrupts.** A waiting key holds one line low until the guest reads the data port. `interrupt` selects the line, as jumper `JMP2` does. The board has no vector. On `int`, nothing answers the acknowledge, so the bus reads `FF` and an 8080 runs `RST 7`.
-- **Idle.** A status read with no key counts as a poll of an empty line (`Board::emptyPolls`). The machine stands down while a guest waits for a key.
+- **Idle.** A status read with no key counts as a poll of an empty line (`Board::emptyPolls`). While a guest waits for a key, the machine stands down only if the guest reads the status port in a loop. The processor must also run at full speed (`clock_hz = 0`), with `idle` on, which is the default. A guest that takes keys by interrupt, such as monitor 4.0, is not seen as idle. The `poly88` machine runs that monitor, and it also sets a crystal.
 - **DMA:** none.
 - **`peek()`** reads the video RAM without effect, so the debugger and `DUMP` do not disturb the board.
 

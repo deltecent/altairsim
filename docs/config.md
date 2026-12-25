@@ -276,8 +276,9 @@ idle     = true          # ...and so is the OTHER sleeping policy, and it is the
                          # A guest at a prompt does nothing but poll an empty keyboard,
                          # and running that flat out cost a whole host core. Now it costs
                          # about 3%. The guest cannot tell -- no board behaves differently
-                         # and emulated time is untouched; only the HOST sleeps. It is
-                         # independent of clock_hz (a 2 MHz machine idles too), and
+                         # and emulated time is untouched; only the HOST sleeps. It
+                         # takes that sleep only flat out (clock_hz = 0). With a crystal,
+                         # as here, it already sleeps to keep time. Flat out,
                          # `idle = false` gets the spin back.
 
 # ...and so is the front panel, which is where the SENSE switches live. DBL reads

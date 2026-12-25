@@ -432,7 +432,7 @@ bool unitHoldsDevice(const std::string& state, const std::string& device);
 // WHERE THE CONSOLE IS DOES NOT MATTER (#948). A console on a serial port, a socket or a
 // terminal window waits at a prompt as a console on the host terminal does, and guestIsWaiting
 // reads every line. The one exception: the host console wired to a stdin that is NOT a
-// terminal. That is a script. It has a byte ready or it is at its end, and it runs flat out.
+// terminal. That is a script. It has a byte ready or it is at its end, and it never naps.
 bool mayNap(bool idle, bool stdioConsole, bool tty, bool paced);
 
 // THE ACHIEVED CRYSTAL: T-states per real second, published to the CPU card for SHOW

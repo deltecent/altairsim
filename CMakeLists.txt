@@ -1208,8 +1208,8 @@ add_test(NAME acceptance-disk1a
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/acceptance/disk1a.cmake)
 set_tests_properties(acceptance-disk1a PROPERTIES LABELS acceptance TIMEOUT 200)
 
-# The Vector 3 machines, each with its Monitor on the Flashwriter II: the banner reaches the screen, the machine
-# stands down at the prompt, and keys typed at the board run the Monitor's R and D commands.
+# The Vector 3 machines, each with its Monitor on the Flashwriter II: the banner reaches the screen, `run`
+# stops as idle at the prompt, and keys typed at the board run the Monitor's R and D commands.
 add_test(NAME acceptance-vg3
          COMMAND ${CMAKE_COMMAND}
                  -DSIM=$<TARGET_FILE:altairsim>
@@ -1725,9 +1725,9 @@ if(EXPECT_EXECUTABLE)
                    $<TARGET_FILE:altairsim>)
   set_tests_properties(acceptance-cli PROPERTIES LABELS acceptance TIMEOUT 60)
 
-  # A guest at a prompt keeps its crystal's time (#606). It is an EXPECT test because the idle
-  # nap and the throttle are both gated on a real terminal; a piped run does neither. The
-  # bound has one side -- the guest gains no more than 1.1 times the wall time -- so a loaded
+  # A guest at a prompt keeps its crystal's time (#606). It is an EXPECT test because the fault
+  # was in the idle nap, and a run with its console on a pipe never naps. The bound
+  # has one side -- the guest gains no more than 1.1 times the wall time -- so a loaded
   # runner, which only makes a paced guest slower, cannot fail it.
   add_test(NAME acceptance-clock-idle-pace
            COMMAND ${EXPECT_EXECUTABLE}

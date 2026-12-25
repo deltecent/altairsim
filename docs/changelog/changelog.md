@@ -14,6 +14,13 @@ register, the bit or the command that was wrong.
 
 **Fixes.**
 
+- Under `--mcp`, a reply is valid UTF-8 whatever bytes the guest prints. A guest that sent `C0 80` to
+  the console put those two bytes in the reply as they were. They are not UTF-8, and a client can
+  refuse the whole line. Now the reply has `\u00c0\u0080`. The same is true of `ED A0 80`,
+  `F4 90 80 80` and all other bytes that only look like UTF-8.
+- Under `--mcp`, a character above `U+FFFF` that the client writes as two `\u` escapes is one
+  character. The simulator read `\ud83d\ude00` as two characters, and `send` refused it with
+  `character 1 is U+D83D`. The character is `U+1F600`, and the message now says so.
 - A `]` in a `startup` command does not end the list. Before, with `"TYPE \"DIR [FULL]\\r\"",` on a
   line of its own, the list stopped at `[FULL]`, and the next line gave `expected key = value`.
   `CONFIG SAVE` writes one command on each line, so `CONFIG LOAD` refused the file that it wrote.

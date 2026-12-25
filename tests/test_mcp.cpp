@@ -376,6 +376,29 @@ public:
     }
 };
 
+// Strict UTF-8 (RFC 3629): decode each character, then refuse an overlong form, a surrogate
+// and anything above U+10FFFF. Written apart from util/json.cpp, which it checks.
+bool strictUtf8(const std::string& s) {
+    const size_t n = s.size();
+    for (size_t i = 0; i < n;) {
+        const unsigned long lead = (unsigned char)s[i++];
+        if (lead < 0x80) continue;
+        int           more  = 0;
+        unsigned long cp    = 0;
+        unsigned long least = 0;  // the first code point that needs this many bytes
+        if ((lead & 0xE0) == 0xC0)      { more = 1; cp = lead & 0x1F; least = 0x80; }
+        else if ((lead & 0xF0) == 0xE0) { more = 2; cp = lead & 0x0F; least = 0x800; }
+        else if ((lead & 0xF8) == 0xF0) { more = 3; cp = lead & 0x07; least = 0x10000; }
+        else return false;  // a continuation byte with no lead, or F8-FF
+        for (; more > 0; --more) {
+            if (i >= n || ((unsigned char)s[i] & 0xC0) != 0x80) return false;
+            cp = (cp << 6) | ((unsigned char)s[i++] & 0x3F);
+        }
+        if (cp < least || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return false;
+    }
+    return true;
+}
+
 } // namespace
 
 void test_mcp() {
@@ -400,6 +423,41 @@ void test_mcp() {
         CHECK(back.str().find("caf\xc3\xa9") != std::string::npos, "and the UTF-8 in it survived the trip");
     }
 
+    SECTION("MCP: the encoder passes only well-formed UTF-8 through");
+    {
+        // A lead byte with the right number of continuation bytes is not yet UTF-8: C0 80 is
+        // overlong, ED A0 80 is a surrogate, F4 90 80 80 is above U+10FFFF, F8 leads nothing.
+        std::string bad;
+        for (int lead = 0x80; lead <= 0xFF && bad.empty(); ++lead)
+            for (int second = 0; second <= 0xFF && bad.empty(); ++second) {
+                std::string raw(1, (char)lead);
+                raw += (char)second;
+                raw += "\x80\x80";
+                if (strictUtf8(Json(raw).dump())) continue;
+                char h[32];
+                std::snprintf(h, sizeof h, "%02X %02X 80 80", (unsigned)lead, (unsigned)second);
+                bad = h;
+            }
+        CHECK(bad.empty(), ("the encoder writes valid UTF-8 for any bytes (first failure: " +
+                            bad + ")").c_str());
+
+        CHECK(Json("\xC0\x80").dump() == R"("\u00c0\u0080")",
+              "each byte of an overlong form is \\u-escaped");
+        CHECK(Json("\xE2\x82" "A").dump() == R"("\u00e2\u0082A")",
+              "each byte of a sequence cut short is \\u-escaped, and the text after it is kept");
+
+        // The first and last character of each well-formed range.
+        const struct { const char* name; const char* utf8; } edges[] = {
+            {"U+0080", "\xC2\x80"},          {"U+07FF", "\xDF\xBF"},
+            {"U+0800", "\xE0\xA0\x80"},      {"U+D7FF", "\xED\x9F\xBF"},
+            {"U+E000", "\xEE\x80\x80"},      {"U+FFFF", "\xEF\xBF\xBF"},
+            {"U+10000", "\xF0\x90\x80\x80"}, {"U+10FFFF", "\xF4\x8F\xBF\xBF"},
+        };
+        for (const auto& e : edges)
+            CHECK(Json(e.utf8).dump() == "\"" + std::string(e.utf8) + "\"",
+                  (std::string(e.name) + " passes through untouched").c_str());
+    }
+
     SECTION("MCP: a \\uXXXX control byte decodes to that one raw byte for the guest");
     {
         // The INPUT direction of the section above, and the reason issue #491 was filed:
@@ -419,6 +477,41 @@ void test_mcp() {
         // are filtered out and printable text gets through", which is what it was read as.
         CHECK(Json::parse(R"("\x03")", j, err), "\\x03 is not rejected -- we are lenient");
         CHECK(j.str() == "x03", "it is NOT a control byte: it types the characters x03");
+    }
+
+    SECTION("MCP: a \\uXXXX surrogate pair decodes to one character");
+    {
+        // JSON writes a character above U+FFFF as two escapes, a high surrogate and then a low
+        // one. A surrogate with no partner is no character: it decodes to three bytes on its
+        // own, and what follows it is parsed as usual.
+        const struct { const char* json; const char* want; } cases[] = {
+            {R"("\ud83d\ude00")", "\xF0\x9F\x98\x80"},  // U+1F600
+            {R"("\uD83D\uDE00")", "\xF0\x9F\x98\x80"},
+            {R"("\ud800\udc00")", "\xF0\x90\x80\x80"},  // U+10000, the first pair
+            {R"("\udbff\udfff")", "\xF4\x8F\xBF\xBF"},  // U+10FFFF, the last
+            {R"("\ud83d\ud83d\ude00")", "\xED\xA0\xBD" "\xF0\x9F\x98\x80"},
+            // No partner.
+            {R"("\ud83d")", "\xED\xA0\xBD"},
+            {R"("\ud83dA")", "\xED\xA0\xBD" "A"},
+            {R"("\ud83d\u0041")", "\xED\xA0\xBD" "A"},
+            // As long as a \u escape, but one of its first two characters is another.
+            {R"("\ud83d\nde00")", "\xED\xA0\xBD" "\nde00"},
+            {R"("\ud83d-ude00")", "\xED\xA0\xBD" "-ude00"},
+            {R"("\ude00\ud83d")", "\xED\xB8\x80" "\xED\xA0\xBD"},
+            {R"("\ude00\ude00")", "\xED\xB8\x80" "\xED\xB8\x80"},
+            // The neighbours of the two surrogate ranges.
+            {R"("\ud7ff\udc00")", "\xED\x9F\xBF" "\xED\xB0\x80"},
+            {R"("\ud83d\ue000")", "\xED\xA0\xBD" "\xEE\x80\x80"},
+            // Each range's inner edge, on the wrong side of the pair.
+            {R"("\udc00\udc00")", "\xED\xB0\x80" "\xED\xB0\x80"},
+            {R"("\ud83d\udbff")", "\xED\xA0\xBD" "\xED\xAF\xBF"},
+        };
+        for (const auto& c : cases) {
+            Json        j;
+            std::string err;
+            CHECK(Json::parse(c.json, j, err) && j.str() == c.want,
+                  (std::string(c.json) + " decodes to the right bytes").c_str());
+        }
     }
 
     SECTION("MCP: interactive tools drive a running guest (ALTMON)");
@@ -2766,6 +2859,11 @@ void test_mcp() {
         CHECK(sent.at("content").items().at(0).at("text").str().find("U+0100") !=
                   std::string::npos,
               "the refusal names the character");
+        const Json pair = mcp.call("send", R"({"text":"\ud83d\ude00"})");
+        CHECK(LiveMcp::isError(pair), "send refuses a surrogate pair");
+        CHECK(pair.at("content").items().at(0).at("text").str().find("U+1F600") !=
+                  std::string::npos,
+              "the refusal names the one character the pair stands for");
         CHECK(LiveMcp::isError(mcp.call("run", R"({"from":0,"input":"AĀ"})")),
               "run refuses a character above U+00FF");
         CHECK(LiveMcp::isError(mcp.call("start", R"({"from":0,"input":"AĀ"})")),
@@ -2774,6 +2872,23 @@ void test_mcp() {
         CHECK(mcp.data("regs").at("pc").integer() == pc, "the refused calls did not move PC");
         mcp.call("run", R"({"from":0,"timeout_ms":200})");
         CHECK(read() == "00 00 00 00 ", "the refused calls typed nothing, not even the A");
+    }
+
+    SECTION("MCP: the reply line is valid UTF-8 whatever bytes the guest prints");
+    {
+        Machine m;
+        if (!loadAltmon(m)) return;
+        LiveMcp mcp(m);
+
+        // 0000: reset the console 2SIO and set 8N1, print C0 80 -- an overlong form, so not
+        // UTF-8 -- and halt.
+        mcp.call("mem_deposit", R"({"addr":0,"bytes":")"
+                                R"(3E 03 D3 10 3E 15 D3 10 3E C0 D3 11 3E 80 D3 11 76"})");
+        const Json d = mcp.data("run", R"({"from":0,"timeout_ms":4000})");
+        CHECK(d.at("stopped").str() == "halt", "set up: the guest printed and halted");
+        CHECK(strictUtf8(mcp.sinkBuf.text()), "every line the server wrote is valid UTF-8");
+        CHECK(d.at("output").str() == "\xC3\x80\xC2\x80",
+              "the client reads the two bytes as the characters U+00C0 and U+0080");
     }
 
     SECTION("MCP: a paced free run keeps to its crystal and still answers at once; EOF ends "
