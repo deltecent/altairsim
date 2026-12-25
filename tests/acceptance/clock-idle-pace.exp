@@ -7,8 +7,8 @@
 # its `*` prompt spent 6.63 s of guest time in 5.01 s of wall time. A guest that counts a
 # timeout while it polls the console counted it short.
 #
-# IT HAS TO BE AN EXPECT TEST. The nap and the throttle are both gated on a real terminal;
-# a piped run does neither, so no piped test can see this.
+# IT HAS TO BE AN EXPECT TEST. The fault was in the nap, and a run with its console on
+# a pipe never naps (mayNap, src/cli/monitor.h), so no piped test can see it.
 #
 # THE BOUND HAS ONE SIDE, and that is why it cannot flake. A loaded host makes a paced guest
 # SLOWER than its crystal, never faster, so "the guest gained no more than 1.1 times the wall

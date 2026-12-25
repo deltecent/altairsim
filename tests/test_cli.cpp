@@ -3653,7 +3653,7 @@ void test_may_nap() {
     CHECK(mayNap(/*idle=*/true, /*stdioConsole=*/false, /*tty=*/false, /*paced=*/false),
           "no line on the host console, stdin not a terminal -> may nap: stdin is not read");
 
-    // A piped console is a script: it has a byte or it is at its end, so it runs flat out.
+    // A piped console is a script: it has a byte or it is at its end, so it never naps.
     CHECK(!mayNap(/*idle=*/true, /*stdioConsole=*/true, /*tty=*/false, /*paced=*/false),
           "a piped console is a script -> never");
 

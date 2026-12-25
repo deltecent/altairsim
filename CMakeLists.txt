@@ -1725,9 +1725,9 @@ if(EXPECT_EXECUTABLE)
                    $<TARGET_FILE:altairsim>)
   set_tests_properties(acceptance-cli PROPERTIES LABELS acceptance TIMEOUT 60)
 
-  # A guest at a prompt keeps its crystal's time (#606). It is an EXPECT test because the idle
-  # nap and the throttle are both gated on a real terminal; a piped run does neither. The
-  # bound has one side -- the guest gains no more than 1.1 times the wall time -- so a loaded
+  # A guest at a prompt keeps its crystal's time (#606). It is an EXPECT test because the fault
+  # was in the idle nap, and a run with its console on a pipe never naps. The bound
+  # has one side -- the guest gains no more than 1.1 times the wall time -- so a loaded
   # runner, which only makes a paced guest slower, cannot fail it.
   add_test(NAME acceptance-clock-idle-pace
            COMMAND ${EXPECT_EXECUTABLE}
