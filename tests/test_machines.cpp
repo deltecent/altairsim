@@ -1504,6 +1504,9 @@ void test_toml_errors() {
           "...in single quotes too");
     CHECK(refusedWith(hdr + "startup = [\n  \"RUN\\\n  \",\n]\n", {"line 4: unterminated string"}),
           "...and a backslash at the end of the line does not carry it to the next");
+    CHECK(refusedWith(hdr + "startup = [\n  \"LOAD \\nope\",\n  \"RUN\",\n]\n",
+                      {"line 4: unknown escape `\\n`"}),
+          "an unknown escape is refused at its own line, not at the line the list ends");
 
     SECTION("every loader error carries the line of the key or the table at fault");
 
