@@ -32,12 +32,17 @@ static void escape(const std::string& s, std::string& o) {
         // A high byte: JSON must be valid UTF-8, and the strings passing through here
         // are two kinds at once -- a host path that really is UTF-8, and 8-bit-clean
         // bytes off a serial line that are not text at all (a guest terminal can print
-        // any byte). So pass a VALID multibyte sequence through untouched, and escape a
-        // lone or malformed byte as \u00XX -- lossless per byte, and never invalid JSON.
-        const int len = (c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : (c >= 0xC0) ? 2 : 0;
+        // any byte). So pass a WELL-FORMED multibyte sequence through untouched, and
+        // write every byte of anything else as \u00XX, which is never invalid JSON.
+        // Well-formed is RFC 3629: the bounds on the lead and on the byte after it keep
+        // out overlong forms, surrogates and anything above U+10FFFF.
+        const int len = (c > 0xF4) ? 0 : (c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : (c >= 0xC2) ? 2 : 0;
+        const unsigned char lo = (c == 0xE0) ? 0xA0 : (c == 0xF0) ? 0x90 : 0x80;
+        const unsigned char hi = (c == 0xED) ? 0x9F : (c == 0xF4) ? 0x8F : 0xBF;
         bool ok = len > 0 && i + (size_t)len <= n;
         for (int k = 1; ok && k < len; ++k)
             if (((unsigned char)s[i + k] & 0xC0) != 0x80) ok = false;
+        if (ok && ((unsigned char)s[i + 1] < lo || (unsigned char)s[i + 1] > hi)) ok = false;
         if (ok) { o.append(s, i, (size_t)len); i += (size_t)len; }
         else    { escapeByte(c, o); ++i; }
     }
@@ -107,6 +112,11 @@ struct P {
     }
     bool value(Json& out);
 
+    // The four digits of a \uXXXX escape, starting at `at`. The caller checks the length.
+    int hex4(size_t at) const {
+        return (int)std::strtol(s.substr(at, 4).c_str(), nullptr, 16);
+    }
+
     bool string(std::string& out) {
         if (i >= s.size() || s[i] != '"') {
             err = "expected string";
@@ -127,15 +137,29 @@ struct P {
                         err = "bad \\u";
                         return false;
                     }
-                    int cp = (int)std::strtol(s.substr(i + 1, 4).c_str(), nullptr, 16);
+                    int cp = hex4(i + 1);
                     i += 4;
-                    // Enough UTF-8 for the BMP; MCP payloads are text.
+                    // A character above U+FFFF is two escapes, a high surrogate and then a
+                    // low one. A surrogate with no partner decodes on its own, to 3 bytes.
+                    if (cp >= 0xD800 && cp <= 0xDBFF && i + 6 < s.size() &&
+                        s[i + 1] == '\\' && s[i + 2] == 'u') {
+                        const int low = hex4(i + 3);
+                        if (low >= 0xDC00 && low <= 0xDFFF) {
+                            cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                            i += 6;
+                        }
+                    }
                     if (cp < 0x80) out += (char)cp;
                     else if (cp < 0x800) {
                         out += (char)(0xC0 | (cp >> 6));
                         out += (char)(0x80 | (cp & 0x3F));
-                    } else {
+                    } else if (cp < 0x10000) {
                         out += (char)(0xE0 | (cp >> 12));
+                        out += (char)(0x80 | ((cp >> 6) & 0x3F));
+                        out += (char)(0x80 | (cp & 0x3F));
+                    } else {
+                        out += (char)(0xF0 | (cp >> 18));
+                        out += (char)(0x80 | ((cp >> 12) & 0x3F));
                         out += (char)(0x80 | ((cp >> 6) & 0x3F));
                         out += (char)(0x80 | (cp & 0x3F));
                     }
