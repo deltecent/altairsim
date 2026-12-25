@@ -155,7 +155,8 @@ number is decimal. A timeout is a failure, so QUIT then exits with status 1.
 Without UNTIL, a run from a pipe stops when its input ends. With UNTIL, it
 continues until the text, the timeout, or another stop.
 
-A machine file can run a CP/M job with these. In TOML the backslash doubles:
+A machine file can run a CP/M job with these. In a TOML "..." string the
+backslash doubles:
 
 ```
 startup = ["RUN FF00 UNTIL \"A>\"", "TYPE \"SUBMIT JOB\\r\"",
@@ -231,8 +232,8 @@ TYPE "\^C"               ; Ctrl-C, to stop a BASIC program
 This is how a machine file starts a program the monitor cannot reach. `startup`
 runs MONITOR commands; `XE TRK80` is input to SOLOS, a program INSIDE the machine.
 Put TYPE before the RUN that starts the guest and the guest reads it at its first
-prompt -- in a TOML the backslash doubles (\\r), because the config parser keeps
-one for the command:
+prompt -- in a TOML "..." string the backslash doubles (\\r), because the
+config parser keeps one for the command:
 
 ```
 startup = ["MOUNT sol0:tape1 \"TRK80.WAV\"", "TYPE \"XE TRK80\\r\"", "RUN C000"]
