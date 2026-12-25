@@ -223,7 +223,8 @@ bool parse(const std::string& text, std::vector<Table>& out, std::string& err,
                         closed = true;
                     } else if (!std::isspace((unsigned char)c) && (closed || c != ',')) {
                         err = "line " + std::to_string(lineNo) + ": unexpected text " +
-                              (closed ? "after the array" : "in the array (an entry needs quotes)");
+                              (closed ? "after the array"
+                                      : "in the array (an entry needs quotes, or the `]` is missing)");
                         return false;
                     }
                 }
