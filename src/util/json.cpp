@@ -8,6 +8,20 @@
 
 namespace altair {
 
+size_t utf8Length(const std::string& s, size_t i, bool surrogates) {
+    const unsigned char c   = (unsigned char)s[i];
+    const size_t        len = (c > 0xF4) ? 0 : (c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : (c >= 0xC2) ? 2 : 0;
+    if (len == 0 || i + len > s.size()) return 0;
+    for (size_t k = 1; k < len; ++k)
+        if (((unsigned char)s[i + k] & 0xC0) != 0x80) return 0;
+    // The bounds on the byte after the lead keep out the overlong forms, the surrogates and
+    // anything above U+10FFFF.
+    const unsigned char next = (unsigned char)s[i + 1];
+    const unsigned char lo   = (c == 0xE0) ? 0xA0 : (c == 0xF0) ? 0x90 : 0x80;
+    const unsigned char hi   = (c == 0xED && !surrogates) ? 0x9F : (c == 0xF4) ? 0x8F : 0xBF;
+    return (next < lo || next > hi) ? 0 : len;
+}
+
 static void escapeByte(unsigned char c, std::string& o) {
     char b[8];
     std::snprintf(b, sizeof b, "\\u%04x", c);
@@ -34,17 +48,9 @@ static void escape(const std::string& s, std::string& o) {
         // bytes off a serial line that are not text at all (a guest terminal can print
         // any byte). So pass a WELL-FORMED multibyte sequence through untouched, and
         // write every byte of anything else as \u00XX, which is never invalid JSON.
-        // Well-formed is RFC 3629: the bounds on the lead and on the byte after it keep
-        // out overlong forms, surrogates and anything above U+10FFFF.
-        const int len = (c > 0xF4) ? 0 : (c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : (c >= 0xC2) ? 2 : 0;
-        const unsigned char lo = (c == 0xE0) ? 0xA0 : (c == 0xF0) ? 0x90 : 0x80;
-        const unsigned char hi = (c == 0xED) ? 0x9F : (c == 0xF4) ? 0x8F : 0xBF;
-        bool ok = len > 0 && i + (size_t)len <= n;
-        for (int k = 1; ok && k < len; ++k)
-            if (((unsigned char)s[i + k] & 0xC0) != 0x80) ok = false;
-        if (ok && ((unsigned char)s[i + 1] < lo || (unsigned char)s[i + 1] > hi)) ok = false;
-        if (ok) { o.append(s, i, (size_t)len); i += (size_t)len; }
-        else    { escapeByte(c, o); ++i; }
+        const size_t len = utf8Length(s, i);
+        if (len) { o.append(s, i, len); i += len; }
+        else     { escapeByte(c, o); ++i; }
     }
     o += '"';
 }

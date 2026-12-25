@@ -21,6 +21,11 @@ register, the bit or the command that was wrong.
 - Under `--mcp`, a character above `U+FFFF` that the client writes as two `\u` escapes is one
   character. The simulator read `\ud83d\ude00` as two characters, and `send` refused it with
   `character 1 is U+D83D`. The character is `U+1F600`, and the message now says so.
+- Under `--mcp`, bytes that only look like UTF-8 reach the guest without a change. When a client put
+  the raw bytes `C0 80` in the `text` of `send`, the simulator joined them into one character. The
+  guest read the one byte `00`. Now it reads `C0 80`. The simulator refused `F4 90 80 80` as
+  `U+110000`, and now the guest reads those four bytes. The `input` of `run` and `start` had the
+  same fault.
 
 ## 1.5.0
 
