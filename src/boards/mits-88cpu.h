@@ -107,8 +107,9 @@ private:
     // byte, the loop naps -- and the moment a key arrives, or the guest does anything
     // else, it is flat out again inside one slice.
     //
-    // It is ORTHOGONAL to clock_hz: a 2 MHz machine idles too, and either can be turned
-    // off without the other. `SET cpu0 idle=off` gets the spin back, which is what you
+    // ONLY FLAT OUT: with a crystal set, the throttle already sleeps and the loop never
+    // naps (mayNap, cli/monitor.h). The two are still SET separately, and setting one
+    // never changes the other. `SET cpu0 idle=off` gets the spin back, which is what you
     // want if you are measuring the host, and nothing else.
     //
     // No hardware behaves differently -- this is the HOST sleeping, exactly as the

@@ -3198,7 +3198,7 @@ void test_cli() {
 
         mon6.exec("SET cpu0 idle=on", o);
         CHECK(m6.clock.idle() && !m6.clock.free(),
-              "a 2 MHz machine idles too -- the two are orthogonal");
+              "`idle` is on beside a 2 MHz crystal -- the two are set separately");
     }
 
     // TYPE puts keystrokes in the console's input buffer, as though a key were pressed --
