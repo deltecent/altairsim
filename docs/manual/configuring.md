@@ -224,6 +224,13 @@ startup = ["RUN FF00"]
 `startup` is a list of **ordinary monitor commands**. The program runs them in order after it
 builds the machine, and it shows each one on a `startup>` line.
 
+Use these rules for the quotes:
+
+- **Each command needs quotes**, and the closing quote must be on the same line.
+- **In `"..."`, write `\"` for a quote and `\\` for a backslash.** Any other escape is an error.
+- **In `'...'`, there are no escapes.** Thus `'TYPE "SUBMIT JOB\r"'` is the same command as
+  `"TYPE \"SUBMIT JOB\\r\""`.
+
 A path in a `startup` command is relative to the machine file, the same as every other relative
 path. A `startup` line and the same command that you type find the same file.
 

@@ -171,19 +171,10 @@ bool parse(const std::string& text, std::vector<Table>& out, std::string& err,
 
         if (!v.empty() && v.front() == '[') {
             // An inline array. We only use it for `startup`, and multi-line
-            // arrays are common there, so keep reading until the bracket closes.
-            std::string acc = v;
-            while (acc.find(']') == std::string::npos && std::getline(in, line)) {
-                ++lineNo;
-                acc += " " + trim(stripComment(line, &notes));
-            }
-            size_t lb = acc.find('['), rb = acc.rfind(']');
-            if (rb == std::string::npos) {
-                err = "line " + std::to_string(keyLine) + ": unterminated array";
-                return false;
-            }
-            std::string body = acc.substr(lb + 1, rb - lb - 1);
-
+            // arrays are common there, so keep reading until a `]` OUTSIDE a string: `[`
+            // and `]` are CP/M option syntax, so a command line can hold them. A string
+            // closes on its own line, or a missing quote would swallow the tables below.
+            //
             // ---- A STARTUP ENTRY IS A COMMAND LINE, AND A COMMAND LINE QUOTES ITS
             // FILENAMES. So `\"` has to survive to the monitor, and until it did, this
             // could not be written at all:
@@ -201,33 +192,53 @@ bool parse(const std::string& text, std::vector<Table>& out, std::string& err,
             // rest of TOML's basic-string alphabet (\n, \t, \uXXXX) means nothing to a
             // monitor command, and quietly eating an unknown one would turn a Windows path
             // typed with single backslashes into a shorter, wrong path. Say so instead.
+            // A '...' entry is a literal string and has none, as in stripComment().
             std::string item;
-            bool        inq = false, esc = false;
-            for (char c : body) {
-                if (esc) {
-                    if (c != '"' && c != '\\') {
-                        err = "line " + std::to_string(lineNo) + ": unknown escape `\\" +
-                              std::string(1, c) + "` in " + k +
-                              " (this parser knows \\\" and \\\\)";
-                        return false;
-                    }
-                    item += c;
-                    esc = false;
-                    continue;
-                }
-                if (inq && c == '\\') {
-                    esc = true;
-                    continue;
-                }
-                if (c == '"') {
-                    inq = !inq;
-                    if (!inq) {
+            char        quote  = 0;  // the quote that opened the string we are in, or 0
+            bool        esc    = false;
+            bool        closed = false;
+            v.erase(0, 1);
+            for (;;) {
+                for (char c : v) {
+                    if (esc) {
+                        if (c != '"' && c != '\\') {
+                            err = "line " + std::to_string(lineNo) + ": unknown escape `\\" +
+                                  std::string(1, c) + "` in " + k +
+                                  " (this parser knows \\\" and \\\\)";
+                            return false;
+                        }
+                        item += c;
+                        esc = false;
+                    } else if (quote == '"' && c == '\\') {
+                        esc = true;
+                    } else if (quote && c == quote) {
                         cur->list.push_back(item);
                         item.clear();
+                        quote = 0;
+                    } else if (quote) {
+                        item += c;
+                    } else if (!closed && (c == '"' || c == '\'')) {
+                        quote = c;
+                    } else if (!closed && c == ']') {
+                        closed = true;
+                    } else if (!std::isspace((unsigned char)c) && (closed || c != ',')) {
+                        err = "line " + std::to_string(lineNo) + ": unexpected text " +
+                              (closed ? "after the array"
+                                      : "in the array (an entry needs quotes, or the `]` is missing)");
+                        return false;
                     }
-                    continue;
                 }
-                if (inq) item += c;
+                if (quote) {
+                    err = "line " + std::to_string(lineNo) + ": unterminated string";
+                    return false;
+                }
+                if (closed) break;
+                if (!std::getline(in, line)) {
+                    err = "line " + std::to_string(keyLine) + ": unterminated array";
+                    return false;
+                }
+                ++lineNo;
+                v = trim(stripComment(line, &notes));
             }
             cur->hasList = true;
             cur->kv.push_back({k, "[]"});

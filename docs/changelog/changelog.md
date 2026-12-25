@@ -26,6 +26,16 @@ register, the bit or the command that was wrong.
   guest read the one byte `00`. Now it reads `C0 80`. The simulator refused `F4 90 80 80` as
   `U+110000`, and now the guest reads those four bytes. The `input` of `run` and `start` had the
   same fault.
+- A `]` in a `startup` command does not end the list. Before, with `"TYPE \"DIR [FULL]\\r\"",` on a
+  line of its own, the list stopped at `[FULL]`, and the next line gave `expected key = value`.
+  `CONFIG SAVE` writes one command on each line, so `CONFIG LOAD` refused the file that it wrote.
+- A `startup` command in single quotes runs. Before, `startup = ['RUN']` gave an empty list and no
+  message. The text in single quotes has no escapes: `'TYPE "DIR [FULL]\r"'` is the same command as
+  `"TYPE \"DIR [FULL]\\r\""`.
+- A mistake in a `startup` list is an error that gives the line. Before, the simulator ignored a
+  command with no quotes, as in `startup = [RUN]`, and text after the closing `]`. When a command had
+  no closing quote, it ignored that command or put the next lines into it. **A machine file
+  that loaded before can be refused now.**
 
 ## 1.5.0
 

@@ -408,6 +408,68 @@ startup = [
           "an escape this parser does not know is refused");
     CHECK(ebad.find("\\n") != std::string::npos, "...and the message names the offender");
 
+    SECTION("a startup list ends at the first ] that is outside a string");
+
+    // A refused list comes back as an entry no test expects, so it is never mistaken for an
+    // empty one.
+    using Lines    = std::vector<std::string>;
+    auto startupOf = [](const std::string& list) {
+        Machine     ml;
+        std::string el;
+        if (loadTomlText("[machine]\nname = \"x\"\nstartup = " + list + "\n", "list", ml, el))
+            return ml.startup;
+        std::printf("      %s\n", el.c_str());
+        return Lines{"(refused)"};
+    };
+
+    // `[` and `]` are CP/M option syntax, so a command line holds them.
+    const char* kBrackets = R"([
+  "RUN FF00 UNTIL \"A>\"",
+  "TYPE \"DIR [FULL]\\r\"",
+  "]",
+  "RUN",
+])";
+    const Lines bracketLines = {"RUN FF00 UNTIL \"A>\"", "TYPE \"DIR [FULL]\\r\"", "]", "RUN"};
+    CHECK(startupOf(kBrackets) == bracketLines, "a ] inside a quoted entry does not end the list");
+
+    Machine mbr;
+    mbr.name    = "brackets";
+    mbr.startup = bracketLines;
+    Machine     brback;
+    std::string ebr;
+    CHECK(loadTomlText(saveTomlText(mbr), "brackets (saved)", brback, ebr),
+          "...and what CONFIG SAVE writes for it loads back in");
+    CHECK(brback.startup == mbr.startup, "...with every command byte-identical");
+
+    CHECK(startupOf("['RUN']") == Lines{"RUN"}, "a single-quoted entry is not dropped");
+    const char* kLiteral = R"([
+  'LOAD "C:\roms\a#b [1].hex"',
+  "RUN",
+])";
+    CHECK(startupOf(kLiteral) == (Lines{"LOAD \"C:\\roms\\a#b [1].hex\"", "RUN"}),
+          "...and it is taken literally: a quote, a backslash, a # and a ] are text in it");
+    CHECK(startupOf("[\"TYPE 'A'\", 'TYPE \"B\"', '']") ==
+              (Lines{"TYPE 'A'", "TYPE \"B\"", ""}),
+          "...and each kind of quote is text inside the other");
+
+    CHECK(startupOf("[]").empty() && startupOf("[\n]").empty(), "an empty list is still empty");
+
+    const char* kCommented = R"(
+[machine]
+name    = "commented"
+startup = [            # not the end: ]
+  "TYPE \"DON'T\"",    #> a note with a ] and a "
+  "",
+]  # done
+)";
+    Machine     mcm;
+    std::string ecm;
+    Lines       cmnotes;
+    CHECK(loadTomlText(kCommented, "commented", mcm, ecm, &cmnotes) &&
+              mcm.startup == (Lines{"TYPE \"DON'T\"", ""}) &&
+              cmnotes == Lines{"a note with a ] and a \""},
+          "comments and `#>` notes between the entries are still not part of the list");
+
     SECTION("base = \"default\" -- start from a machine and say what is DIFFERENT");
 
     // THE MACHINE IS THE HARD PART TO GET RIGHT, AND IT IS THE PART NOBODY WANTS TO
@@ -1423,6 +1485,30 @@ void test_toml_errors() {
                       "\n",
                       {"line 3: unterminated array"}),
           "a startup list that never closes is refused, at the line it opened");
+    CHECK(refusedWith(hdr + "startup = [\n  \"DIR [FULL]\",\n", {"line 3: unterminated array"}),
+          "...and a ] inside an entry does not close it");
+    CHECK(refusedWith(hdr + "startup = [RUN]\n", {"line 3: unexpected text"}),
+          "an entry with no quotes is refused, not dropped");
+    CHECK(refusedWith(hdr + "startup = [\n  \"RUN FF00\",\n  RUN,\n]\n", {"line 5: unexpected text"}),
+          "...at its own line, not the line the list opened");
+    CHECK(refusedWith(hdr + "startup = [\"RUN FF00\"] \"RUN\"\n", {"line 3: unexpected text"}),
+          "text after the closing ] is refused");
+    CHECK(refusedWith(hdr + "startup = [\n  \"RUN\",\n],\n", {"line 5: unexpected text"}),
+          "...and so is a comma there");
+    CHECK(refusedWith(hdr + "startup = [\"RUN\"]]\n", {"line 3: unexpected text"}),
+          "...and so is a second ]");
+    CHECK(refusedWith(hdr + "startup = [\"RUN]\n", {"line 3: unterminated string"}),
+          "an entry with no closing quote is refused");
+    CHECK(refusedWith(hdr + "startup = [\n  \"RUN,\n[[board]]\nid = \"cpu0\"\n",
+                      {"line 4: unterminated string"}),
+          "...at its own line, before the list can swallow the tables below it");
+    CHECK(refusedWith(hdr + "startup = [\n  'RUN,\n  'RUN',\n]\n", {"line 4: unterminated string"}),
+          "...in single quotes too");
+    CHECK(refusedWith(hdr + "startup = [\n  \"RUN\\\n  \",\n]\n", {"line 4: unterminated string"}),
+          "...and a backslash at the end of the line does not carry it to the next");
+    CHECK(refusedWith(hdr + "startup = [\n  \"LOAD \\nope\",\n  \"RUN\",\n]\n",
+                      {"line 4: unknown escape `\\n`"}),
+          "an unknown escape is refused at its own line, not at the line the list ends");
 
     SECTION("every loader error carries the line of the key or the table at fault");
 
