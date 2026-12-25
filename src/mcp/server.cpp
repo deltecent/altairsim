@@ -1109,23 +1109,21 @@ bool sliceStops(StopReason w) {
 // "ð" is C3 B0 here -- but a console line carries bytes, and the output side already
 // writes a guest byte F0 as ð. So each character up to U+00FF is that one byte. A
 // character above U+00FF is no byte at all and is refused. A byte that is not part of a
-// valid UTF-8 sequence goes through as itself.
+// valid UTF-8 sequence goes through as itself (#1055). Half of a surrogate pair is the
+// exception: the parser hands a lone \ud83d over as ED A0 BD, and it is refused by name.
 bool consoleBytes(const std::string& s, std::string& out, std::string& err) {
     out.clear();
     const size_t n = s.size();
     for (size_t i = 0; i < n;) {
         const unsigned char c   = (unsigned char)s[i];
-        const int           len = (c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : (c >= 0xC0) ? 2 : 1;
-        bool ok = len > 1 && i + (size_t)len <= n;
-        for (int k = 1; ok && k < len; ++k)
-            if (((unsigned char)s[i + k] & 0xC0) != 0x80) ok = false;
-        if (!ok) {
+        const size_t        len = utf8Length(s, i, /*surrogates=*/true);
+        if (len == 0) {
             out += (char)c;
             ++i;
             continue;
         }
         unsigned long cp = c & (0x7Fu >> len);
-        for (int k = 1; k < len; ++k) cp = (cp << 6) | ((unsigned char)s[i + k] & 0x3F);
+        for (size_t k = 1; k < len; ++k) cp = (cp << 6) | ((unsigned char)s[i + k] & 0x3F);
         if (cp > 0xFF) {
             char b[160];
             std::snprintf(b, sizeof b,
@@ -1136,7 +1134,7 @@ bool consoleBytes(const std::string& s, std::string& out, std::string& err) {
             return false;
         }
         out += (char)cp;
-        i += (size_t)len;
+        i += len;
     }
     return true;
 }

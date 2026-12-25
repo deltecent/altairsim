@@ -5,6 +5,7 @@
 // story on four platforms) to parse `{"method":...}` would cost more than it
 // saves. DESIGN.md 2 keeps the core dependency-free; this is why that is cheap.
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -12,6 +13,12 @@
 #include <vector>
 
 namespace altair {
+
+// The length, 2 to 4, of the well-formed UTF-8 sequence that starts at s[i], or 0 if none
+// does (a plain ASCII byte is 0 too). Well-formed is RFC 3629: no overlong form, no
+// surrogate, nothing above U+10FFFF. `surrogates` accepts a surrogate as well: the parser
+// decodes a \uD800 with no partner to three bytes, and a caller may want to name it.
+size_t utf8Length(const std::string& s, size_t i, bool surrogates = false);
 
 class Json {
 public:

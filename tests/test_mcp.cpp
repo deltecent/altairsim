@@ -2849,6 +2849,26 @@ void test_mcp() {
         mcp.call("run", R"({"from":0,"timeout_ms":200})");
         CHECK(read() == want, "a byte that is not UTF-8 goes through as itself");
 
+        // Bytes with the shape of a UTF-8 sequence that are not UTF-8 go through as themselves
+        // too (#1055): overlong forms, a lead byte above F4, a character above U+10FFFF. The
+        // last case is the two ends of the range that IS one byte per character.
+        const struct { const char* raw; const char* guest; } shapes[] = {
+            {"\xC0\x80\xC1\x81", "C0 80 C1 81 "},
+            {"\xE0\x80\x80", "E0 80 80 00 "},
+            {"\xF0\x80\x80\x80", "F0 80 80 80 "},
+            {"\xF4\x90\x80\x80", "F4 90 80 80 "},
+            {"\xF8\x80\x80\x80", "F8 80 80 80 "},
+            {"\xC2\x80\xC3\xBF", "80 FF 00 00 "},
+        };
+        for (const auto& c : shapes) {
+            clear();
+            mcp.call("send", "{\"text\":\"" + std::string(c.raw) + "\"}");
+            mcp.call("run", R"({"from":0,"timeout_ms":200})");
+            const std::string got = read();
+            CHECK(got == c.guest, ("send: the guest gets " + std::string(c.guest) + "(got " +
+                                   got + ")").c_str());
+        }
+
         // Above U+00FF is no byte: refused, and the call changes nothing.
         clear();
         mcp.call("mem_deposit", R"({"addr":256,"bytes":"C3 00 01"})");  // JMP 0100: PC is 0100
@@ -2864,6 +2884,11 @@ void test_mcp() {
         CHECK(pair.at("content").items().at(0).at("text").str().find("U+1F600") !=
                   std::string::npos,
               "the refusal names the one character the pair stands for");
+        const Json half = mcp.call("send", R"({"text":"\ud83d"})");
+        CHECK(LiveMcp::isError(half), "send refuses half of a surrogate pair");
+        CHECK(half.at("content").items().at(0).at("text").str().find("U+D83D") !=
+                  std::string::npos,
+              "the refusal names the half");
         CHECK(LiveMcp::isError(mcp.call("run", R"({"from":0,"input":"AĀ"})")),
               "run refuses a character above U+00FF");
         CHECK(LiveMcp::isError(mcp.call("start", R"({"from":0,"input":"AĀ"})")),
