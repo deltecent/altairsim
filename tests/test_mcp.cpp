@@ -443,6 +443,8 @@ void test_mcp() {
 
         CHECK(Json("\xC0\x80").dump() == R"("\u00c0\u0080")",
               "each byte of an overlong form is \\u-escaped");
+        CHECK(Json("\xE2\x82" "A").dump() == R"("\u00e2\u0082A")",
+              "each byte of a sequence cut short is \\u-escaped, and the text after it is kept");
 
         // The first and last character of each well-formed range.
         const struct { const char* name; const char* utf8; } edges[] = {
@@ -492,11 +494,15 @@ void test_mcp() {
             {R"("\ud83d")", "\xED\xA0\xBD"},
             {R"("\ud83dA")", "\xED\xA0\xBD" "A"},
             {R"("\ud83d\u0041")", "\xED\xA0\xBD" "A"},
+            {R"("\ud83d--de00")", "\xED\xA0\xBD" "--de00"},  // as long as an escape, but text
             {R"("\ude00\ud83d")", "\xED\xB8\x80" "\xED\xA0\xBD"},
             {R"("\ude00\ude00")", "\xED\xB8\x80" "\xED\xB8\x80"},
             // The neighbours of the two surrogate ranges.
             {R"("\ud7ff\udc00")", "\xED\x9F\xBF" "\xED\xB0\x80"},
             {R"("\ud83d\ue000")", "\xED\xA0\xBD" "\xEE\x80\x80"},
+            // Each range's inner edge, on the wrong side of the pair.
+            {R"("\udc00\udc00")", "\xED\xB0\x80" "\xED\xB0\x80"},
+            {R"("\ud83d\udbff")", "\xED\xA0\xBD" "\xED\xAF\xBF"},
         };
         for (const auto& c : cases) {
             Json        j;
