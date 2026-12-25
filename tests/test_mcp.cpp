@@ -494,7 +494,9 @@ void test_mcp() {
             {R"("\ud83d")", "\xED\xA0\xBD"},
             {R"("\ud83dA")", "\xED\xA0\xBD" "A"},
             {R"("\ud83d\u0041")", "\xED\xA0\xBD" "A"},
-            {R"("\ud83d--de00")", "\xED\xA0\xBD" "--de00"},  // as long as an escape, but text
+            // As long as a \u escape, but one of its first two characters is another.
+            {R"("\ud83d\nde00")", "\xED\xA0\xBD" "\nde00"},
+            {R"("\ud83d-ude00")", "\xED\xA0\xBD" "-ude00"},
             {R"("\ude00\ud83d")", "\xED\xB8\x80" "\xED\xA0\xBD"},
             {R"("\ude00\ude00")", "\xED\xB8\x80" "\xED\xB8\x80"},
             // The neighbours of the two surrogate ranges.
