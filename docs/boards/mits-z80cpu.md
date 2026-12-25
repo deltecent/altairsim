@@ -35,7 +35,7 @@ that are identical here, because they *are* identical — same code, different c
 | Property | Default | Runtime? | What it is |
 |---|---|---|---|
 | `clock_hz` | `0` | yes | The crystal on the card. `0` runs flat out (the default). `2000000` or `4000000` buy back a period Z80's real timing and the real waiting with it; the guest cannot tell the difference in emulated time. |
-| `idle` | `on` | yes | Stand down when the guest is only polling an empty keyboard. A host policy, orthogonal to `clock_hz`; the guest cannot tell. `SET cpu0 idle=off` for the spin. |
+| `idle` | `on` | yes | When running flat out (`clock_hz = 0`), stand down when the guest is only polling an empty keyboard. With a crystal set, the host already sleeps to keep time. A host policy; the guest cannot tell. `SET cpu0 idle=off` for the spin. |
 | `achieved_hz` | — | read-only | T-states per real second the run loop last reached. `0` until it has run. |
 
 ## Units

@@ -240,16 +240,16 @@ void test_clock() {
     // free() is "do we keep time?". idle() is "do we stand down when the guest has
     // nothing to do?". They are set by two different properties on the CPU card, and
     // setHz() must never touch idle_ -- fuse them and `SET cpu0 clock_hz=2000000`
-    // would silently turn the nap off, which is exactly the class of bug that made
+    // would silently turn `idle` off, which is exactly the class of bug that made
     // hz() and free() one number in the first place.
     {
         Clock c;
         CHECK(c.idle(), "a machine STANDS DOWN at a prompt by default (Patrick, 2026-07-13)");
 
         c.setHz(2000000);
-        CHECK(c.idle(), "a 2 MHz machine idles too -- the crystal did not decide this");
+        CHECK(c.idle(), "a 2 MHz crystal leaves `idle` on -- the two are set separately");
         c.setHz(0);
-        CHECK(c.idle(), "...and flat out idles as well. THAT IS THE WHOLE POINT of it");
+        CHECK(c.idle(), "...and on when flat out, where it naps. THAT IS THE WHOLE POINT of it");
 
         c.setIdle(false);
         CHECK(!c.idle(), "`SET cpu0 idle=off` gets the spin back");
