@@ -36,6 +36,10 @@ register, the bit or the command that was wrong.
   command with no quotes, as in `startup = [RUN]`, and text after the closing `]`. When a command had
   no closing quote, it ignored that command or put the next lines into it. **A machine file
   that loaded before can be refused now.**
+- A `SYMBOLS LOAD` that is refused does not change the symbols. A relocatable `M80` listing is
+  refused at its first relocatable label. Before, `SYMBOLS LOAD PROG.PRN REPLACE` with such a listing
+  gave the error, but the symbols that you had were gone. Without `REPLACE`, a `BDOS EQU 5` above that
+  label went into the table. Now the table stays as it was, with `REPLACE` or without it.
 
 ## 1.5.0
 

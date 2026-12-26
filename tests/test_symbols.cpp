@@ -105,12 +105,13 @@ void test_symbols() {
 
     // ---- .PRN: real listings from the assemblers (tests/programs/symbols/README.md) ----
     {
-        auto load = [](const char* rel, SymbolTable& t, std::string& err) {
+        auto load = [](const char* rel, SymbolTable& t, std::string& err, bool replace = true) {
             std::ifstream f(std::string(ALTAIR_SOURCE_DIR) + "/" + rel, std::ios::binary);
             std::string text((std::istreambuf_iterator<char>(f)), {});
             SymbolTable::LoadStats st;
             CHECK(!text.empty(), "fixture is readable");
-            return loadPrn(sv(text), rel, t, true, st, err);
+            auto* loader = std::string(rel).ends_with(".SYM") ? loadSym : loadPrn;
+            return loader(sv(text), rel, t, replace, st, err);
         };
         auto value = [](const SymbolTable& t, const char* n) {
             auto it = t.byName.find(n);
@@ -160,6 +161,32 @@ void test_symbols() {
             CHECK(err.find(rel) != std::string::npos, "and names the file");
             CHECK(err.find("line ") != std::string::npos, "and the line");
             CHECK(err.find("relocatable") != std::string::npos, "and says why");
+        }
+
+        // ---- THE REFUSED LOAD CHANGES NOTHING ----
+        // M80REL.PRN has a good `BDOS EQU 5` ABOVE the refused START, so a parse straight into
+        // the table leaves that BDOS behind. A .SYM fills no byAddr; M80ABS.PRN has labels.
+        auto dump = [](const SymbolTable& t) {
+            std::string s;
+            for (const auto& [name, sym] : t.byName)
+                s += name + "=" + std::to_string(sym.value) + (sym.isAddr ? " label " : " value ") +
+                     sym.source + "\n";
+            for (const auto& [addr, name] : t.byAddr) s += std::to_string(addr) + ":" + name + "\n";
+            for (const std::string& file : t.loadOrder) s += file + "\n";
+            return s;
+        };
+        for (const char* good : {"tests/programs/symbols/ATEST.SYM",
+                                 "tests/programs/symbols/M80ABS.PRN"}) {
+            for (bool replace : {true, false}) {
+                SymbolTable t;
+                std::string err;
+                CHECK(load(good, t, err) && !t.empty(), "a good symbol file loads");
+                const std::string before = dump(t);
+                CHECK(!load("tests/programs/symbols/M80REL.PRN", t, err, replace),
+                      "a relocatable listing on top of it is refused");
+                CHECK(dump(t) == before, replace ? "...and REPLACE did not clear the table"
+                                                 : "...and the merge left nothing behind");
+            }
         }
     }
 

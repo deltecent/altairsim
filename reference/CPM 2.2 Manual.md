@@ -81,7 +81,8 @@ Code address   Source program
 
 That `=` is why a `.PRN` can tell an `EQU`/constant from a real label — the split
 [[altairsim-symbolic-debugging]] relies on so `0008` never prints as `LEN`. (This is the ASM
-listing; M80/MAC produce the same 16-column shape, verified across assemblers.)
+listing; MAC produces the same 16-column shape. M80 has its own layout, with the source at
+column 33 and no `=`.)
 
 **Assembler directives (Table 3-3):** `ORG`, `END [addr]`, `EQU`, `SET`, `IF`/`ENDIF`
 (conditional; body listed-but-not-assembled when the expr is 0), `DB`, `DW`, `DS`.

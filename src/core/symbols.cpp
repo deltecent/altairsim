@@ -1,6 +1,7 @@
 #include "core/symbols.h"
 
 #include <cctype>
+#include <utility>
 
 namespace altair {
 
@@ -198,7 +199,9 @@ bool m80Line(const std::string& line, int lineNo, const std::string& source, Sym
 
 bool loadPrn(std::span<const uint8_t> raw, const std::string& source, SymbolTable& t,
              bool replace, SymbolTable::LoadStats& st, std::string& err) {
-    if (replace) t.clear();
+    // Built off to one side, because m80Line can refuse the file at any line.
+    SymbolTable built;
+    if (!replace) built = t;
 
     std::span<const uint8_t> d = untilEof(raw);
     size_t i = 0;
@@ -214,7 +217,7 @@ bool loadPrn(std::span<const uint8_t> raw, const std::string& source, SymbolTabl
             m80 = isM80Header(line);
         }
         if (m80) {
-            if (!m80Line(line, lineNo, source, t, st, err)) return false;
+            if (!m80Line(line, lineNo, source, built, st, err)) return false;
             continue;
         }
 
@@ -238,16 +241,17 @@ bool loadPrn(std::span<const uint8_t> raw, const std::string& source, SymbolTabl
         // apart, so it feeds name->value ONLY -- never the reverse map (else 0015 renders
         // as some FWRITE).
         bool isConst = line.size() > 6 && (line[6] == '=' || line[6] == '#');
-        t.put(label, value, /*isAddr=*/!isConst, source, st);
+        built.put(label, value, /*isAddr=*/!isConst, source, st);
     }
 
-    if (st.added > 0 || replace) t.loadOrder.push_back(source);
+    if (st.added > 0 || replace) built.loadOrder.push_back(source);
+    t = std::move(built);
     return true;
 }
 
 bool loadSym(std::span<const uint8_t> raw, const std::string& source, SymbolTable& t,
              bool replace, SymbolTable::LoadStats& st, std::string& err) {
-    (void)err;  // a .SYM has no format error to report -- no relocation, no records to fail
+    (void)err;  // a .SYM has no format error to report -- no relocation mark, no records to fail
     if (replace) t.clear();
 
     std::span<const uint8_t> d = untilEof(raw);
