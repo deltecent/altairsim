@@ -26,8 +26,7 @@ linking the sources through the Host Bridge:
 
 - **`MAC`/`RMAC` write a `.SYM`; L80 writes one only with `/N/Y`.** `ATEST.SYM` is from `MAC`,
   and `SID` reads it. The L80 manual says that `FOO/N/Y/E` writes `FOO.COM` and `FOO.SYM`, with
-  the globals only; its `/M` map goes to the console. So `SYMBOLS LOAD *.SYM` targets the
-  classic CP/M `.SYM`.
+  the globals only; its `/M` map goes to the console.
 - **`.SYM` format:** tab-stop-aligned `HHHH NAME` records, several per line, `\t`-separated,
   lines end CRLF, file `^Z`-padded, symbols alphabetical, values 4-hex **absolute**. It has
   **no EQU-vs-label distinction** — `BDOS`/`CR` (EQUs) sit beside `START`/`LOOP` (labels).

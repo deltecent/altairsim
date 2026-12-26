@@ -1694,12 +1694,15 @@ leading `NAME:` line comes from the label-only reverse map (`byAddr`), so an `EQ
 line; an operand is named by `operandName`, which prefers a label but falls back to any symbol
 with the value, so an `EQU` that is really an address (`BDOS`) still names its target.
 
-**Two formats, and absolute addresses only.** A **`.PRN`/`.LST`** is an assembler listing (CP/M
-`ASM`, Microsoft `M80`, DR `MAC` — one column geometry: address in columns 2–5, `=` in column
-7 marks an `EQU`, source at column 17). Because it marks an `EQU`, it tells a constant from a
-program label, and **only labels feed the reverse map** — otherwise a `BDOS EQU 5` makes
-address `0005` render as `BDOS`. A **`.SYM`** is the flat `HHHH NAME` symbol file DR `MAC`/`RMAC`
-write and `SID` reads; it has no label/constant distinction, so it feeds name→value only.
+**Two formats, and absolute addresses only.** A **`.PRN`/`.LST`** is an assembler listing, in
+one of two column geometries. CP/M `ASM` and DR `MAC` put the address in columns 2–5 and the
+source at column 17, and column 7 marks a constant (`=` for an `EQU`, `#` for a `MAC` `SET`).
+Microsoft `M80` starts with a `MACRO-80` page header, puts the address in columns 3–6 and the
+source at column 33, and marks no constant, so an `EQU` is read from the source field. Both
+layouts show an `EQU`, so a listing tells a constant from a program label, and **only labels feed
+the reverse map** — otherwise a `BDOS EQU 5` makes address `0005` render as `BDOS`. A **`.SYM`**
+is the flat `HHHH NAME` symbol file DR `MAC`/`RMAC` write and `SID` reads; it has no
+label/constant distinction, so it feeds name→value only.
 (Microsoft **`L80` writes one too, but only with `/N/Y`** and only the globals: `FOO/N/Y/E` gives
 `FOO.COM` and `FOO.SYM`. Its `/M` map goes to the console, not to a file.) A relocatable `M80`
 listing marks its addresses with a trailing apostrophe and is **refused, by the line** — a
