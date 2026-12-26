@@ -35,5 +35,5 @@ linking the sources through the Host Bridge:
   `TITLE` comes before it), address cols 3-6, relocation mark col 7, source col 33, and no
   constant mark. An `ASEG` line prints `0000'` in an absolute M80 listing.
 
-`core/symbols.cpp` is written to these bytes; `tests/test_symbols.cpp` re-embeds the exact
-`ATEST.SYM` content so the unit test needs no file I/O.
+`core/symbols.cpp` is written to these bytes; `tests/test_symbols.cpp` embeds the `ATEST.SYM`
+records, and reads `ATEST.SYM` and the `CASES` and `M80` listings from this directory.
