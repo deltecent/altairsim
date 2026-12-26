@@ -28,8 +28,9 @@ linking the sources through the Host Bridge:
   and `SID` reads it. The L80 manual says that `FOO/N/Y/E` writes `FOO.COM` and `FOO.SYM`, with
   the globals only; its `/M` map goes to the console.
 - **`.SYM` format:** tab-stop-aligned `HHHH NAME` records, several per line, `\t`-separated,
-  lines end CRLF, file `^Z`-padded, symbols alphabetical, values 4-hex **absolute**. It has
-  **no EQU-vs-label distinction** — `BDOS`/`CR` (EQUs) sit beside `START`/`LOOP` (labels).
+  lines end CRLF, file `^Z`-padded, symbols alphabetical, values 4-hex, **absolute** from
+  `MAC`. It has **no EQU-vs-label distinction** — `BDOS`/`CR` (EQUs) sit beside `START`/`LOOP`
+  (labels).
 - **`.PRN` has two geometries.** ASM and MAC: address cols 2-5, source col 17, constant
   mark in col 7 (`=` for `EQU`, `#` for a MAC `SET`). M80: a `MACRO-80` page header (a
   `TITLE` comes before it), address cols 3-6, relocation mark col 7, source col 33, and no

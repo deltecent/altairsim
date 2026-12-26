@@ -251,7 +251,7 @@ bool loadPrn(std::span<const uint8_t> raw, const std::string& source, SymbolTabl
 
 bool loadSym(std::span<const uint8_t> raw, const std::string& source, SymbolTable& t,
              bool replace, SymbolTable::LoadStats& st, std::string& err) {
-    (void)err;  // a .SYM has no format error to report -- no relocation, no records to fail
+    (void)err;  // a .SYM has no format error to report -- no relocation mark, no records to fail
     if (replace) t.clear();
 
     std::span<const uint8_t> d = untilEof(raw);
