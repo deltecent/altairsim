@@ -720,8 +720,9 @@ ADDRESSES MUST BE ABSOLUTE. A relocatable M80 listing is refused, by the line --
 link it and load the .SYM, or assemble to an absolute origin.
 
 LOAD merges (the newest of a clashing name wins, and it says how many); REPLACE
-clears first; CLEAR empties the table. A file named in a machine's startup is
-reloaded on CONFIG LOAD and round-trips through CONFIG SAVE.
+clears first, unless the file is refused; CLEAR empties the table. A file named
+in a machine's startup is reloaded on CONFIG LOAD and round-trips through
+CONFIG SAVE.
 
 ```
 SYMBOLS LOAD prog.SYM
