@@ -99,8 +99,9 @@ struct SymbolTable {
 bool looksLikeSym(std::span<const uint8_t> data);
 
 // Merge an assembler LISTING into `t`. `source` is the name SHOW SYMBOLS prints.
-// `replace` clears the table first. Returns false and fills `err` (naming the line)
-// ONLY on a hard format error -- a relocatable address. A listing this parser does not
+// `replace` drops what `t` held; without it the listing merges in. Returns false and
+// fills `err` (naming the line) ONLY on a hard format error -- a relocatable address --
+// and then `t` is exactly as it was, `replace` or not. A listing this parser does not
 // recognise simply yields no symbols (st.added == 0); the caller says so out loud, it
 // is not an error.
 bool loadPrn(std::span<const uint8_t> text, const std::string& source,
