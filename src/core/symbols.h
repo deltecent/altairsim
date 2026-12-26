@@ -93,8 +93,8 @@ struct SymbolTable {
     };
 };
 
-// True if this looks like a CP/M .SYM (`HHHH NAME` at column 1) rather than a .PRN
-// listing (address at column 2, source at column 17). Backs autodetect when the
+// True if the first non-empty line has a hex digit at column 1, as in a CP/M .SYM
+// (`HHHH NAME`); any other file is taken for a .PRN listing. Backs autodetect when the
 // extension does not decide; the SYMBOLS command tries the extension first.
 bool looksLikeSym(std::span<const uint8_t> data);
 
