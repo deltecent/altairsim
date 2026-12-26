@@ -24,13 +24,15 @@
 //         it (every symbol); Microsoft L80 also writes one, but only with `/N/Y` and only
 //         the GLOBALS -- `FOO/N/Y/E` -> FOO.COM + FOO.SYM. (L80's `/M` prints a map to the
 //         console instead; that is not a file. Verified against the L80 manual 2026-07-17.)
+//         DR LINK writes one with no switches, also only the globals.
 //
 // ABSOLUTE ADDRESSES ONLY. A relocatable M80 listing marks its addresses with a
 // trailing apostrophe; loadPrn REFUSES a file that defines a name at such an address and
 // names the line, because a
 // module-relative address referenced as if it were absolute is a silent wrong answer
-// (Patrick, 2026-07-17). A .SYM has no such mark and is not checked: MAC's and L80's are
-// absolute, but RMAC writes its own before the link.
+// (Patrick, 2026-07-17). A .SYM has no such mark and is not checked: MAC's, LINK's and
+// L80's are absolute. RMAC writes its .PRN and its .SYM before the link and marks neither,
+// and its .PRN lines look the same as an absolute MAC listing, so both are accepted.
 
 #include <cstdint>
 #include <map>

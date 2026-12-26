@@ -1704,12 +1704,17 @@ the reverse map** — otherwise a `BDOS EQU 5` makes address `0005` render as `B
 is the flat `HHHH NAME` symbol file DR `MAC`/`RMAC` write and `SID` reads; it has no
 label/constant distinction, so it feeds name→value only.
 (Microsoft **`L80` writes one too, but only with `/N/Y`** and only the globals: `FOO/N/Y/E` gives
-`FOO.COM` and `FOO.SYM`. Its `/M` map goes to the console, not to a file.) A relocatable `M80`
+`FOO.COM` and `FOO.SYM`. Its `/M` map goes to the console, not to a file. DR `LINK` writes one with
+no switches, also only the globals.) A relocatable `M80`
 listing marks its addresses with a trailing apostrophe and is **refused, by the line** — a
 module-relative address referenced as if absolute is a silent wrong answer. A `.SYM` has no
-such mark, so it is not checked. From `MAC` or `L80` it is absolute already: `MAC` assembles to
-absolute addresses, and `L80` writes the file after it links. `RMAC` writes its `.SYM` before the
-link, so load the linker's instead.
+such mark, so it is not checked. From `MAC`, `LINK` or `L80` it is absolute already: `MAC` assembles
+to absolute addresses, and the linkers write the file after they link.
+
+`RMAC` writes its listing and its `.SYM` before the link, and marks the addresses in neither. The
+lines of its listing have the same layout as those of an absolute `MAC` listing. The loader has
+nothing to refuse on, so it accepts both files. The documents tell the user to load the linker's
+`.SYM` instead.
 
 ### 10.4 Line editing and history
 

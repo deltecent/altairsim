@@ -517,9 +517,11 @@ not an address.
 
 ### The two types of symbol file
 
-A **`.SYM`** file is a list of names and values. Two toolchains write one:
+A **`.SYM`** file is a list of names and values. These programs write one:
 
 - The Digital Research `MAC` and `RMAC` assemblers write all the symbols, for `SID`.
+- The Digital Research **LINK** linker writes one with no switches. `LINK PROG` writes `PROG.COM` and
+  `PROG.SYM`. The `.SYM` has only the `PUBLIC` names.
 - The Microsoft **L80** linker writes one with the correct switches. `L80`'s `/M` shows a
   *map* on the console, but `filename/N/Y/E` writes a real **`filename.SYM`**. An `L80` `.SYM`
   has **only the global names** (the `PUBLIC` names). The local labels and `EQU`s of a module
@@ -533,8 +535,15 @@ lines, so `0005` does not show as `BDOS:`.
 **The addresses must be absolute.** A relocatable `M80` listing marks its addresses, and
 `SYMBOLS LOAD` refuses a listing that gives a name to such an address and names the line. Link the program and load the `.SYM`, or assemble
 it to an absolute origin. A `.SYM` does not mark its addresses, so `SYMBOLS LOAD` does not check
-them. The addresses in a `.SYM` from `MAC` or `L80` are absolute. `RMAC` writes its `.SYM` before
-the link, so load the `.SYM` that the linker writes.
+them. The addresses in a `.SYM` from `MAC`, `LINK` or `L80` are absolute.
+
+**For a relocatable program from `RMAC`, load the `.SYM` that the linker writes.** `RMAC` writes its
+listing and its `.SYM` before the link. The addresses in these two files are not the addresses of the
+program in memory. The two files do not mark them, so `SYMBOLS LOAD` accepts both files, and the
+symbols get the wrong addresses.
+
+`LINK` gives its `.SYM` the same name as the `.SYM` from `RMAC`. If the link fails, the file from
+`RMAC` can stay on the disk. Correct the error and link again before you load the `.SYM`.
 
 ### Symbols belong to you, not to the machine
 
