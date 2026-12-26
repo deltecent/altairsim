@@ -4130,6 +4130,14 @@ void test_achieved_hz() {
         CHECK(s4.str().find("relocatable") != std::string::npos, "a relocatable .PRN is refused");
         CHECK(s4.str().find("line 2") != std::string::npos, "and the line is named");
 
+        // Refused with REPLACE, it clears nothing: OTHER (from the .SYM) still resolves.
+        std::ostringstream s5;
+        mon.exec("SYMBOLS LOAD " + reloc + " REPLACE", s5);
+        CHECK(s5.str().find("relocatable") != std::string::npos, "REPLACE does not get it loaded");
+        std::ostringstream e3;
+        mon.exec("EXAMINE OTHER", e3);
+        CHECK(e3.str().find("0200") != std::string::npos, "and the symbols from before are kept");
+
         // CLEAR empties it.
         mon.exec("SYMBOLS CLEAR", o);
         std::ostringstream sh3;
