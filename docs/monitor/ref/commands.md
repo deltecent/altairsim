@@ -713,7 +713,8 @@ by hex, and SHOW SYMBOLS to read the table. Two file kinds, and one absolute rul
 .PRN / .LST   an assembler LISTING -- CP/M ASM, Microsoft M80, DR MAC. It marks
               an EQU, so a constant is told apart from a program label.
 .SYM          the CP/M symbol file DR MAC/RMAC write and SID reads. A flat list
-              of name=value, no label/constant distinction. (L80 writes no .SYM.)
+              of name=value, no label/constant distinction. (L80 writes one
+              with /N/Y, global names only.)
 ```
 
 ADDRESSES MUST BE ABSOLUTE. A relocatable M80 listing is refused, by the line --

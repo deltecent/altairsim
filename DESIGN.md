@@ -1700,10 +1700,11 @@ with the value, so an `EQU` that is really an address (`BDOS`) still names its t
 program label, and **only labels feed the reverse map** — otherwise a `BDOS EQU 5` makes
 address `0005` render as `BDOS`. A **`.SYM`** is the flat `HHHH NAME` symbol file DR `MAC`/`RMAC`
 write and `SID` reads; it has no label/constant distinction, so it feeds name→value only.
-(Microsoft **`L80` writes no `.SYM`** — it prints its map to the console. The `.SYM` is an
-assembler product, not the linker's.) A relocatable `M80` listing marks its addresses with a
-trailing apostrophe and is **refused, by the line** — a module-relative address referenced as
-if absolute is a silent wrong answer. A `.SYM` is post-link and absolute already.
+(Microsoft **`L80` writes one too, but only with `/N/Y`** and only the globals: `FOO/N/Y/E` gives
+`FOO.COM` and `FOO.SYM`. Its `/M` map goes to the console, not to a file.) A relocatable `M80`
+listing marks its addresses with a trailing apostrophe and is **refused, by the line** — a
+module-relative address referenced as if absolute is a silent wrong answer. A `.SYM` is post-link
+and absolute already.
 
 ### 10.4 Line editing and history
 

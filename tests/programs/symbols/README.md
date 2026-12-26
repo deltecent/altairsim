@@ -24,9 +24,10 @@ linking the sources through the Host Bridge:
 
 ## What they establish
 
-- **`.SYM` is a DR-assembler product, not L80's.** Microsoft **L80 3.44** writes `.COM`
-  and prints its link map to the console — it emits **no** `.SYM`. `MAC`/`RMAC` write the
-  `.SYM`, and `SID` reads it. So `SYMBOLS LOAD *.SYM` targets the classic CP/M `.SYM`.
+- **`MAC`/`RMAC` write a `.SYM`; L80 writes one only with `/N/Y`.** `ATEST.SYM` is from `MAC`,
+  and `SID` reads it. The L80 manual says that `FOO/N/Y/E` writes `FOO.COM` and `FOO.SYM`, with
+  the globals only; its `/M` map goes to the console. So `SYMBOLS LOAD *.SYM` targets the
+  classic CP/M `.SYM`.
 - **`.SYM` format:** tab-stop-aligned `HHHH NAME` records, several per line, `\t`-separated,
   lines end CRLF, file `^Z`-padded, symbols alphabetical, values 4-hex **absolute**. It has
   **no EQU-vs-label distinction** — `BDOS`/`CR` (EQUs) sit beside `START`/`LOOP` (labels).
