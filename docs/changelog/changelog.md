@@ -41,6 +41,13 @@ register, the bit or the command that was wrong.
   gave the error, but the symbols that you had were gone. Without `REPLACE`, a `BDOS EQU 5` above that
   label went into the table. Now the table stays as it was, with `REPLACE` or without it.
 
+**Documents.**
+
+- `HELP SYMBOLS` and the Debugger guide tell you which symbol file to load for a relocatable program
+  from `RMAC` (issue #1062). The `.PRN` and the `.SYM` from `RMAC` have addresses from before the
+  link, and `SYMBOLS LOAD` accepts both. For example, `START` is at `0000` in these files and at
+  `0100` in the linked program. Load the `.SYM` that `LINK` or `L80` writes.
+
 ## 1.5.0
 
 **1.5.0 adds the PolyMorphic Systems POLY 88 and System 88, and the North Star FPB-A floating
