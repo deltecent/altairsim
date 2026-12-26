@@ -1706,8 +1706,10 @@ label/constant distinction, so it feeds name→value only.
 (Microsoft **`L80` writes one too, but only with `/N/Y`** and only the globals: `FOO/N/Y/E` gives
 `FOO.COM` and `FOO.SYM`. Its `/M` map goes to the console, not to a file.) A relocatable `M80`
 listing marks its addresses with a trailing apostrophe and is **refused, by the line** — a
-module-relative address referenced as if absolute is a silent wrong answer. A `.SYM` is post-link
-and absolute already.
+module-relative address referenced as if absolute is a silent wrong answer. A `.SYM` has no
+such mark, so it is not checked. From `MAC` or `L80` it is absolute already: `MAC` assembles to
+absolute addresses, and `L80` writes the file after it links. `RMAC` writes its `.SYM` before the
+link, so load the linker's instead.
 
 ### 10.4 Line editing and history
 

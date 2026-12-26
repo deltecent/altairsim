@@ -532,8 +532,9 @@ lines, so `0005` does not show as `BDOS:`.
 
 **The addresses must be absolute.** A relocatable `M80` listing marks its addresses, and
 `SYMBOLS LOAD` refuses a listing that gives a name to such an address and names the line. Link the program and load the `.SYM`, or assemble
-it to an absolute origin. The linker writes a `.SYM` after it links, so the addresses in a
-`.SYM` are always absolute.
+it to an absolute origin. A `.SYM` does not mark its addresses, so `SYMBOLS LOAD` does not check
+them. The addresses in a `.SYM` from `MAC` or `L80` are absolute. `RMAC` writes its `.SYM` before
+the link, so load the `.SYM` that the linker writes.
 
 ### Symbols belong to you, not to the machine
 

@@ -29,7 +29,8 @@
 // trailing apostrophe; loadPrn REFUSES a file that defines a name at such an address and
 // names the line, because a
 // module-relative address referenced as if it were absolute is a silent wrong answer
-// (Patrick, 2026-07-17). A .SYM is written after linking and is absolute already.
+// (Patrick, 2026-07-17). A .SYM has no such mark and is not checked: MAC's and L80's are
+// absolute, but RMAC writes its own before the link.
 
 #include <cstdint>
 #include <map>
