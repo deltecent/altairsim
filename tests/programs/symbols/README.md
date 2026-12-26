@@ -24,16 +24,17 @@ linking the sources through the Host Bridge:
 
 ## What they establish
 
-- **`.SYM` is a DR-assembler product, not L80's.** Microsoft **L80 3.44** writes `.COM`
-  and prints its link map to the console — it emits **no** `.SYM`. `MAC`/`RMAC` write the
-  `.SYM`, and `SID` reads it. So `SYMBOLS LOAD *.SYM` targets the classic CP/M `.SYM`.
+- **`MAC`/`RMAC` write a `.SYM`; L80 writes one only with `/N/Y`.** `ATEST.SYM` is from `MAC`,
+  and `SID` reads it. The L80 manual says that `FOO/N/Y/E` writes `FOO.COM` and `FOO.SYM`, with
+  the globals only; its `/M` map goes to the console.
 - **`.SYM` format:** tab-stop-aligned `HHHH NAME` records, several per line, `\t`-separated,
-  lines end CRLF, file `^Z`-padded, symbols alphabetical, values 4-hex **absolute**. It has
-  **no EQU-vs-label distinction** — `BDOS`/`CR` (EQUs) sit beside `START`/`LOOP` (labels).
+  lines end CRLF, file `^Z`-padded, symbols alphabetical, values 4-hex, **absolute** from
+  `MAC`. It has **no EQU-vs-label distinction** — `BDOS`/`CR` (EQUs) sit beside `START`/`LOOP`
+  (labels).
 - **`.PRN` has two geometries.** ASM and MAC: address cols 2-5, source col 17, constant
   mark in col 7 (`=` for `EQU`, `#` for a MAC `SET`). M80: a `MACRO-80` page header (a
   `TITLE` comes before it), address cols 3-6, relocation mark col 7, source col 33, and no
   constant mark. An `ASEG` line prints `0000'` in an absolute M80 listing.
 
-`core/symbols.cpp` is written to these bytes; `tests/test_symbols.cpp` re-embeds the exact
-`ATEST.SYM` content so the unit test needs no file I/O.
+`core/symbols.cpp` is written to these bytes; `tests/test_symbols.cpp` embeds the `ATEST.SYM`
+records, and reads `ATEST.SYM` and the `CASES` and `M80` listings from this directory.

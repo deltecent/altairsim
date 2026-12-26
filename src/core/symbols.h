@@ -29,7 +29,8 @@
 // trailing apostrophe; loadPrn REFUSES a file that defines a name at such an address and
 // names the line, because a
 // module-relative address referenced as if it were absolute is a silent wrong answer
-// (Patrick, 2026-07-17). A .SYM is written after linking and is absolute already.
+// (Patrick, 2026-07-17). A .SYM has no such mark and is not checked: MAC's and L80's are
+// absolute, but RMAC writes its own before the link.
 
 #include <cstdint>
 #include <map>
@@ -93,14 +94,15 @@ struct SymbolTable {
     };
 };
 
-// True if this looks like a CP/M .SYM (`HHHH NAME` at column 1) rather than a .PRN
-// listing (address at column 2, source at column 17). Backs autodetect when the
+// True if the first non-empty line has a hex digit at column 1, as in a CP/M .SYM
+// (`HHHH NAME`); any other file is taken for a .PRN listing. Backs autodetect when the
 // extension does not decide; the SYMBOLS command tries the extension first.
 bool looksLikeSym(std::span<const uint8_t> data);
 
 // Merge an assembler LISTING into `t`. `source` is the name SHOW SYMBOLS prints.
-// `replace` clears the table first. Returns false and fills `err` (naming the line)
-// ONLY on a hard format error -- a relocatable address. A listing this parser does not
+// `replace` drops what `t` held; without it the listing merges in. Returns false and
+// fills `err` (naming the line) ONLY on a hard format error -- a relocatable address --
+// and then `t` is exactly as it was, `replace` or not. A listing this parser does not
 // recognise simply yields no symbols (st.added == 0); the caller says so out loud, it
 // is not an error.
 bool loadPrn(std::span<const uint8_t> text, const std::string& source,

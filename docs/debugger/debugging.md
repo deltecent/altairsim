@@ -532,8 +532,9 @@ lines, so `0005` does not show as `BDOS:`.
 
 **The addresses must be absolute.** A relocatable `M80` listing marks its addresses, and
 `SYMBOLS LOAD` refuses a listing that gives a name to such an address and names the line. Link the program and load the `.SYM`, or assemble
-it to an absolute origin. The linker writes a `.SYM` after it links, so the addresses in a
-`.SYM` are always absolute.
+it to an absolute origin. A `.SYM` does not mark its addresses, so `SYMBOLS LOAD` does not check
+them. The addresses in a `.SYM` from `MAC` or `L80` are absolute. `RMAC` writes its `.SYM` before
+the link, so load the `.SYM` that the linker writes.
 
 ### Symbols belong to you, not to the machine
 
@@ -543,9 +544,9 @@ removes the breakpoints.
 
 When you load a second file, `SYMBOLS LOAD` **merges** the two. If a name is in both files, the
 newer value is used, and the command tells you how many names changed. `SYMBOLS LOAD <file>
-REPLACE` removes the old symbols first. A machine file can load a symbol file in its `startup`.
-`CONFIG SAVE` saves the file name back to the machine file, not the symbols. It does the same
-for a built-in ROM.
+REPLACE` removes the old symbols first. A file that is refused changes nothing, with `REPLACE` or
+without it. A machine file can load a symbol file in its `startup`. `CONFIG SAVE` saves the file
+name back to the machine file, not the symbols. It does the same for a built-in ROM.
 
 **A name is used before a hex number.** If a symbol looks like a number, such as `FACE` or
 `BEEF`, the monitor uses the symbol. To type the number, write `0FACE` or `$FACE`. The same
