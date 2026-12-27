@@ -234,6 +234,10 @@ The AY-3-8913 has different limits, on p. 5-24.
   reset. The data manual (pp. 18, 20, 24) says that the lowest period value is 1, "divide by 1". For
   tone, it gives the design of the period counter as the reason. The natural reading is that 0 acts
   as 1.
+- ⚠ **The explosion example reads a noise period of 0 the other way** (data manual p. 54, Figure 29).
+  It prints 000 for R6, and says "Set Noise period to max. value". Page 20 gives 1 as the lowest
+  period, and the maximum is 37 octal (31). This file follows page 20, so 0 acts as 1, the minimum.
+  No source here settles the conflict. A program that needs the deepest noise must write 37 octal.
 - ⚠ **The block diagram swaps the port pins** (p. 5-20). It draws IOB7–IOB0 below port A and IOA7–IOA0
   below port B. The text, the pin list and the register table agree that port A is IOA.
 - **Tone off and noise off is a steady level, not silence** (section 6).
@@ -252,6 +256,6 @@ simulated chip does. ⚠ **Each one is an assumption**, not a fact from GI.
 | Mixer logic when tone and noise are both on | 6 | The channel is high when both are high. A source that is off counts as high |
 | Unused bits on a read | 2 | They read 0 |
 | Write to `0DH` | 8 | Every write starts the envelope again, also with the same value |
-| Period of 0 | Quirks | It acts as 1 |
+| Period of 0 | Quirks | It acts as 1. Figure 29 of the data manual reads noise period 0 as the maximum |
 | New period while a count is in progress | 4, 5, 8 | It takes effect at once. A count that has already passed the new period ends on the next tick |
 | Register number after a reset | 10 | Register `00H` is selected |
