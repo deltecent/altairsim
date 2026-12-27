@@ -16,6 +16,7 @@
 #include "boards/cromemco-16fdc.h"
 #include "boards/cromemco-d7a.h"
 #include "boards/cadzilla.h"
+#include "boards/eda-cvs.h"
 #include "boards/cromemco-dazzler.h"
 #include "boards/proctech-sol.h"
 #include "boards/polymorphic-cpu.h"
@@ -441,6 +442,7 @@ int main(int argc, char** argv) {
     FwiiBoard::setDisplay(&g_display);
     VtiBoard::setDisplay(&g_display);
     CadzillaBoard::setDisplay(&g_display);
+    EdaCvsBoard::setDisplay(&g_display);
 
     // The generic built-in terminal (issue #244) draws into the SAME host video service and
     // paints with the bundled font. A `terminal:` endpoint reads these statics; on a

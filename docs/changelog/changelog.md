@@ -12,6 +12,16 @@ register, the bit or the command that was wrong.
 
 ## Unreleased
 
+**New board: the EDA Color Video & Sound Generator, `edacvs`.** This 1980 board has a TMS9918A
+video chip with 16 KB of its own RAM, and an AY-3-8910 sound chip.
+
+- The picture opens in a window. The board has the Graphics I, Graphics II, Multicolor and Text
+  modes, 16 colors and 32 sprites. Set `vdp=9918` for the first version of the chip, which has no
+  Graphics II.
+- The sound chip has three tone channels, noise and an envelope. The sound needs a crystal, for
+  example `SET cpu0 clock_hz=2000000`.
+- The board decodes four ports from `80`. Its 60 Hz interrupt goes to `vi0` to `vi7`, or to nothing.
+
 **Fixes.**
 
 - Under `--mcp`, a reply is valid UTF-8 whatever bytes the guest prints. A guest that sent `C0 80` to

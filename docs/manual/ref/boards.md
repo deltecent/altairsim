@@ -102,6 +102,7 @@ and within a group the boards are in **alphabetical order**.
 | [`cadzilla`](#cadzilla) | CADzilla: HD63484 ACRTC graphics board with a Bt453 RAMDAC |
 | [`dazzler`](#dazzler) | Cromemco Dazzler: color graphics |
 | [`dazzler2`](#dazzler2) | Cromemco Dazzler II: color graphics, on-board RAM |
+| [`edacvs`](#edacvs) | EDA Color Video & Sound: TMS9918A video and AY-3-8910 sound |
 | [`polyvti`](#polyvti) | PolyMorphic VTI: 64x16 video with block graphics, keyboard port |
 | [`vdb8024`](#vdb8024) | SD Systems VDB-8024: 80x24 video terminal board |
 | [`vdm1`](#vdm1) | Processor Technology VDM-1: 16x64 memory-mapped video |
@@ -1611,6 +1612,22 @@ Cromemco Dazzler II (a modern board): the Dazzler with its picture in 4 KB of RA
 | `base` | int | — | — | LIVE: framebuffer start address in RAM -- OUT BASE D6-D0 << 9. Show-only **(show-only — not a key you may set)** |
 | `page` | enum | `0` | `0` \| `800` | Which 2 KB half of the card's 4 KB RAM is shown: 0 = the first, 800 = the second, at +800H (jumper P18 pins 31-32 closed) |
 | `seed` | int | `1` | any | Seed for the undefined contents of the card RAM at power-on. The same seed gives the same contents at every power |
+
+
+### `edacvs`
+
+EDA Color Video & Sound Generator: a TMS9918A video processor with 16 KB of its own RAM and an AY-3-8910 sound generator. Four ports from BASE (default 80): sound register number and data, video RAM data, video registers and status. The 60 Hz frame interrupt goes to a VI line (interrupt=none|vi0..vi7, default none). Needs a Display, and a crystal (clock_hz) to play
+
+#### Board properties
+
+| Key | Kind | Default | Legal | Meaning |
+|---|---|---|---|---|
+| `port` | int | `0x80` | `0x0` .. `0xFC` | Base of the 4-port block (the DIP switch at U11 sets A7-A2): sound at BASE and BASE+1, video at BASE+2 and BASE+3. A multiple of 4; default 80 |
+| `vdp` | enum | `9918a` | `9918a` \| `9918` | The video chip in U13: 9918a (default), or 9918, the original, which has no Graphics II mode |
+| `interrupt` | enum | `none` | `none` \| `vi0` \| `vi1` \| `vi2` \| `vi3` \| `vi4` \| `vi5` \| `vi6` \| `vi7` | Where the video chip's interrupt goes (J4), about 60 times a second: vi0-vi7, or none (default) *(interrupt strap)* |
+| `wait` | bool | `false` | `true` \| `false` | One wait state for each access to the board (J5 and J6). Default off |
+| `volume` | int | `0` | `-40` .. `24` | How loud the board's sound is on this computer, in dB: -40 to +24. A host setting; the board does not change. A peak that would pass full scale is rounded off. Default 0 |
+| `width` | string | `auto` | text | Video window width in pixels: 'auto' (default) opens about half the screen wide, or a number like 1024. The height follows the board's own aspect, and the picture is a whole multiple of its pixels so it stays crisp |
 
 
 ### `polyvti`

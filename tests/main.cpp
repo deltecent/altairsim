@@ -2,6 +2,7 @@
 
 #include "boards/cromemco-d7a.h"
 #include "boards/cadzilla.h"
+#include "boards/eda-cvs.h"
 #include "boards/cromemco-dazzler.h"
 #include "boards/mits-2sio.h"
 #include "boards/vector-bitstreamer2.h"
@@ -131,6 +132,9 @@ const struct {
     {"am9511a", test_am9511a},
     {"am9512", test_am9512},
     {"hd63484", test_hd63484},
+    {"tms9918", test_tms9918},
+    {"ay38910", test_ay38910},
+    {"edacvs", test_eda_cvs},
     {"cadzilla", test_cadzilla},
     {"versafloppy", test_versafloppy},
     {"tarbell", test_tarbell},
@@ -257,6 +261,7 @@ int main(int argc, char** argv) {
     altair::FwiiBoard::setDisplay(&g_display);
     altair::VtiBoard::setDisplay(&g_display);
     altair::CadzillaBoard::setDisplay(&g_display);
+    altair::EdaCvsBoard::setDisplay(&g_display);
 
     // The generic terminal endpoint reads these the same way (issue #244). A NullDisplay is
     // not windowed, so `terminal:` refuses at CONNECT here -- which test_terminal asserts,

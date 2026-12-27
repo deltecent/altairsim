@@ -13,6 +13,7 @@
 #include "boards/cromemco-dazzler.h"
 #include "boards/cromemco-dazzler2.h"
 #include "boards/cadzilla.h"
+#include "boards/eda-cvs.h"
 #include "boards/dualide.h"
 #include "boards/dualsd.h"
 #include "boards/bankmem.h"
@@ -132,6 +133,7 @@ std::vector<BoardType> boardTypes() {
         {"polysd", "PolyMorphic single-density disk: 5.25\" controller, 3 drives", "PolyMorphic Systems single-density disk controller (POLY 88, System 88): three 5.25\" drives of 35 tracks, 10 hard sectors and 256 bytes, one side. A 6852 at ports 20-27 and an 8255 at ports 28-2F, with no jumpers. The guest moves each byte. Each sector pulls VI5. The image holds the data alone (89,600 bytes), and the board makes the sector header and the checksum"},
         {"polyvti", "PolyMorphic VTI: 64x16 video with block graphics, keyboard port", "PolyMorphic Systems Video Terminal Interface: 1K of memory-mapped video RAM at BASE (default F800) shown as 16 lines of 64 characters. A byte with bit 7 set is a character, and any other byte is six graphics blocks. The high byte of BASE is the keyboard data port, and the next port is the status. Unit 'keyboard' (CONNECT). A key pulls a VI line (`interrupt`, default vi2). Needs a Display"},
         {"cadzilla", "CADzilla: HD63484 ACRTC graphics board with a Bt453 RAMDAC", "CADzilla: an HD63484 ACRTC graphics board with a Bt453 RAMDAC and 2 MB of fixed frame memory, on a fixed VESA monitor (mode: 640x480, 800x600, 1024x768 (default)). One 8-port I/O block at BASE (default 70): ACRTC RS=0 at +0, MODE register at +1 (write-only: HSPOL/VSPOL/AMODE/OLEN), ACRTC RS=1 at +2, Bt453 at +4..+7. Draws by command through the ACRTC FIFO; wired for 8 bpp, GAI +8, single or interleaved access set by MODE AMODE. Interrupts (SW1-8) optional (interrupt=none|int|vi0..vi7). Needs a Display"},
+        {"edacvs", "EDA Color Video & Sound: TMS9918A video and AY-3-8910 sound", "EDA Color Video & Sound Generator: a TMS9918A video processor with 16 KB of its own RAM and an AY-3-8910 sound generator. Four ports from BASE (default 80): sound register number and data, video RAM data, video registers and status. The 60 Hz frame interrupt goes to a VI line (interrupt=none|vi0..vi7, default none). Needs a Display, and a crystal (clock_hz) to play"},
         {"d7a", "Cromemco D+7A: analog + parallel I/O, joysticks", "Cromemco D+7A: analog + parallel I/O. Eight ports from BASE (default 18): one parallel port + seven two's-complement A/D-in/D/A-out channels. Reads 1-2 JS-1 joysticks from the host"},
         {"music6", "Newtech Model 6 Music Board: 6-bit D/A and speaker", "Newtech Model 6 Music Board: one write-only port into a 6-bit D/A, an amplifier and a speaker. Answers at four addresses from BASE (default 24); DO7..DO2 are latched. A program makes the sound by writing the port in a timed loop. Needs a crystal (clock_hz) to play"},
         {"ss100", "PAiA SS-100: Votrax SC-01-A speech synthesizer", "PAiA SS-100: a Votrax SC-01-A phoneme speech synthesizer. Two write-only ports from BASE (default 30): data (phoneme b0-5, inflection b6-7) and control (enable, volume, mode, master clock). A/R raises an interrupt when enabled (interrupt=none|int|vi0..vi7, default vi0). Needs a crystal (clock_hz) to play"},
@@ -202,6 +204,7 @@ std::unique_ptr<Board> makeBoard(const std::string& typeName) {
     if (type == "polysd") return std::make_unique<PolySdBoard>();
     if (type == "polyvti") return std::make_unique<VtiBoard>();
     if (type == "cadzilla") return std::make_unique<CadzillaBoard>();
+    if (type == "edacvs") return std::make_unique<EdaCvsBoard>();
     if (type == "d7a") return std::make_unique<D7aBoard>();
     if (type == "music6") return std::make_unique<NewtechMusicBoard>();
     if (type == "ss100") return std::make_unique<PaiaSs100>();
