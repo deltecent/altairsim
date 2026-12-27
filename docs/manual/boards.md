@@ -246,6 +246,7 @@ The boards are in groups, in the same order as the sections below.
 | `vdb8024` | SD Systems VDB-8024: an 80×24 video terminal on one board. Needs a display |
 | `vgfwii` | Vector Graphic Flashwriter II: memory-mapped 80×24 video with the keyboard port. Needs a display |
 | `polyvti` | PolyMorphic Video Terminal Interface: memory-mapped 64×16 video with block graphics and the keyboard port. Needs a display |
+| `edacvs` | EDA Color Video & Sound Generator: a TMS9918A video chip with its own RAM, and an AY-3-8910 sound chip. Needs a display |
 | `cadzilla` | CADzilla: an HD63484 ACRTC graphics board with a Bt453 color table. Needs a display |
 | `sol` | Processor Technology Sol-PC: the onboard I/O of the Sol-20, on one board |
 
@@ -3178,6 +3179,96 @@ shows, and the Dazzler hides these things:
 The board does not model the second color map, the page bit set by the program, or the
 joystick circuit that is also on the real board. The `d7a` board serves the joystick. For the
 Cromemco games, use `dazzler`.
+
+### `edacvs`: EDA Color Video & Sound Generator
+
+A **color video and sound board** from Electronic Design Associates (1980). It has two chips. The
+Texas Instruments **TMS9918A** makes the picture, with 16 colors and 32 sprites. The General
+Instrument **AY-3-8910** makes the sound, with three tone channels, noise and an envelope.
+
+The picture is in 16 KB of RAM on the board. The processor reaches that RAM only through the video
+chip, so the board uses no memory addresses.
+
+The board decodes four ports from `port` (default `80`, a multiple of 4):
+
+| Port | `OUT` | `IN` |
+|---|---|---|
+| `80` | The number of a sound register | The value of that sound register |
+| `81` | The value for that sound register | `FF` |
+| `82` | A byte for the video RAM | A byte from the video RAM |
+| `83` | The video registers and the video RAM address | The video status |
+
+**The video chip.** Two bytes to port `83` set a video register: the value, then `80` plus the
+register number. Two bytes also set the video RAM address: the low byte, then the high byte. Add
+`40` to the high byte before a write. Each `IN` or `OUT` at port `82` then moves to the next address.
+
+| Mode | Picture |
+|---|---|
+| Graphics I | 32×24 characters of 8×8 pixels. Each group of 8 characters has two colors |
+| Graphics II | 256×192 pixels, with two colors for each 8 pixels of a line |
+| Multicolor | 64×48 blocks, each in its own color |
+| Text | 40×24 characters of 6×8 pixels, in two colors, with no sprites |
+
+The `vdp` setting is the chip in the socket: `9918a`, the default, or `9918`. The `9918` is the
+first version of the chip, and it has no Graphics II mode.
+
+**The sound chip.** Write the register number to port `80`, then the value to port `81`.
+
+**The interrupt.** The video chip can interrupt at the end of each picture, about 60 times a
+second. The `interrupt` setting is the jumper of the real board: `none`, the default, or `vi0` to
+`vi7`. The board has no jumper to the processor's interrupt line. A `vi` line needs a board that
+answers for it, such as the `virtc`. The program must also set bit 5 of video register 1. An `IN`
+from port `83` clears the interrupt. A program with no interrupt can read port `83` and test
+bit 7, which is 1 at the end of each picture.
+
+The pictures come 59.92 times a second at every processor speed, and also at full speed.
+
+**The wait state.** `wait=true` adds one wait state to each access to the board. The real board has
+jumpers for this, because it may need the wait state at 4 MHz. The default is `false`.
+
+**Sound needs a crystal.** At full speed (`clock_hz = 0`, the default), the guest does not keep
+real time, and the board plays nothing. The picture works at every speed. This example shows a
+dark yellow screen and plays a tone of 440 Hz:
+
+```
+altairsim> BOARDS ADD edacvs cvs0
+altairsim> SET cpu0 clock_hz=2000000
+altairsim> DEPOSIT 0000 3E 80 D3 83 3E 81 D3 83 3E 0A D3 83 3E 87 D3 83
+altairsim> DEPOSIT 0010 AF D3 80 3E FE D3 81 3E 07 D3 80 3E FE D3 81
+altairsim> DEPOSIT 001F 3E 08 D3 80 3E 0F D3 81 C3 27 00
+altairsim> RUN 0000
+```
+
+Press `Ctrl-E` to stop it. The first line of the program sets the video registers 1 and 7. The
+other two lines set the sound registers 0, 7 and 8, then the program loops.
+
+`SHOW <id>` gives the video mode, the registers of both chips, and the sound:
+
+```
+  video     blank, interrupt disabled
+  vdp regs  00 80 00 00 00 00 00 0A   status 80, address 0000
+  psg regs  FE 00 00 00 00 00 00 FE 0F 00 00 00 00 00 FF FF
+  sound     -> playing
+```
+
+`blank` means that bit 6 of video register 1 is 0, and the window shows one color. The end of the
+`sound` line tells you the state:
+
+| The line ends with | Meaning |
+|---|---|
+| `-> playing` | The board makes a sound, or the guest wrote a sound register in the last half second of machine time. |
+| `-> silent` | There is nothing to hear now. |
+| `-> silent: the machine has no crystal (clock_hz = 0)` | The machine runs at full speed. Set `clock_hz`. |
+| `-> no sound device` | The program cannot open a sound output on your computer, or this build has no sound. |
+
+The `volume` setting sets how loud the board is on your computer, in dB, from `-40` to `24`. The
+default is `0`. The guest cannot see the setting.
+
+At power-on, the picture is blank and the sound is off. The `RESET` switch does not change the
+board, because the real board has no connection to it.
+
+The board does not model the external video input or the connector for the two parallel ports of the
+sound chip. A change that a program makes in the middle of a picture shows in the whole picture.
 
 ### `cadzilla`: an HD63484 ACRTC graphics board
 

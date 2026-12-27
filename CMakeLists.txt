@@ -499,6 +499,12 @@ add_library(altair_core STATIC
   # frame memory: the register file, the FIFOs, a command subset and the scan-out. The
   # CADzilla video board carries one (src/chips/hd63484.h).
   src/chips/hd63484.cpp
+  # The TI TMS9918/9918A Video Display Processor -- 16 KB of its own RAM, four picture modes,
+  # 32 sprites and the frame interrupt (src/chips/tms9918.h).
+  src/chips/tms9918.cpp
+  # The GI AY-3-8910 Programmable Sound Generator -- three tones, noise, an envelope and two
+  # I/O ports (src/chips/ay38910.h).
+  src/chips/ay38910.cpp
   src/boards/s100-memory.cpp
   src/boards/bankmem.cpp
   src/boards/mits-88cpu.cpp
@@ -665,6 +671,9 @@ add_library(altair_core STATIC
   # The PAiA SS-100: two write-only ports around a Votrax SC-01-A (src/chips/votrax-sc01.h),
   # an interrupt on A/R, and its sound through the shared voice rules. See paia-ss100.h.
   src/boards/paia-ss100.cpp
+  # The EDA Color Video & Sound Generator: a TMS9918A and an AY-3-8910 behind four ports, with
+  # the frame interrupt on a VI line. Renders the same Display and Audio seams. See eda-cvs.h.
+  src/boards/eda-cvs.cpp
   # The Processor Technology Sol-PC's integrated I/O as one composite card (serial,
   # keyboard, parallel, CUTS tape) -- reuses the vdm1 card for video. See proctech-sol.h.
   src/boards/pmmi-mm103.cpp
@@ -957,6 +966,9 @@ add_executable(altair_tests
   tests/test_am9511a.cpp
   tests/test_am9512.cpp
   tests/test_hd63484.cpp
+  tests/test_tms9918.cpp
+  tests/test_ay38910.cpp
+  tests/test_eda_cvs.cpp
   tests/test_cadzilla.cpp
   tests/test_versafloppy.cpp
   tests/test_tarbell.cpp
