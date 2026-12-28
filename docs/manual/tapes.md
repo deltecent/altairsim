@@ -138,7 +138,7 @@ programs, as on a real cassette counter. For this reason, a program that a manua
 seconds from the start of the tape" is at that second here. A byte `.TAP` file has no audio, so
 the program calculates its time from the baud rate.
 
-When a tape plays at its real speed (`rate = real`, below), the counter **counts up on the
+When a tape plays at its real speed (`rate = "real"`, below), the counter **counts up on the
 console while the tape loads**. Turn it off for a machine whose guest writes to the same
 terminal:
 
@@ -193,7 +193,7 @@ stays stopped there, and `SHOW` says why.
 
 ## Speed: `rate = full | real`
 
-**The tape has its own clock, and by default it runs as fast as possible.** With `rate = full`,
+**The tape has its own clock, and by default it runs as fast as possible.** With `rate = "full"`,
 the guest gets each byte as soon as it is ready to read the next one. A cassette that took a
 real Altair about **110 seconds** loads in **about one second**.
 
@@ -201,14 +201,14 @@ real Altair about **110 seconds** loads in **about one second**.
 altairsim> SET acr0:tape rate=real
 ```
 
-`rate = real` plays the tape at the tape's baud rate, 300 or 1200, and a load takes as long as
+`rate = "real"` plays the tape at the tape's baud rate, 300 or 1200, and a load takes as long as
 it took on the real machine. Use it when you want to show the wait, for example in a
 demonstration. It applies to playback only. A recording takes as long as the guest takes.
 
 **`rate` is not the processor clock.** The tape and the processor had separate crystals on the
 real hardware, and they are separate here. `SET cpu0 clock_hz=2000000` gives the *processor* the
 speed of the period, so that a game plays at its real speed. It does not change the speed of the
-tape. With `rate = full`, the guest sees no difference at any processor speed, because a polled
+tape. With `rate = "full"`, the guest sees no difference at any processor speed, because a polled
 loader only asks for the next byte, and the byte is always ready.
 
 ## Audio tapes: `.WAV`

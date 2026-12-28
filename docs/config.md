@@ -94,6 +94,8 @@ Every error from the loader reads `<file>: line N: <what is wrong>`. `N` is the 
 
 **`[machine]`, `[console]`, `[display]` and `[terminal]` appear once per file; `[board.unit.<name>]` once per `[[board]]`; a key once per table.** A second one is refused and the error gives both lines — it is almost always two files pasted together, and before this check the second `[machine]` was reported as whatever its `base` tripped over. The scope is the *file*: a `base` is a separate file, so restating a table the base wrote is the ordinary delta. Two `[[board]]` blocks that MODIFY the same id stay legal. A key above the first table is an error, as is text after a table header, a `startup = [` that never closes, an entry in it with no quotes or no closing quote, and text after its `]`.
 
+**The form of a value is checked, not only its text** (issue #1071). `startup` takes a list and every other key takes one value; the wrong one of the two is refused. So are a key with no value, a value with no closing quote or with text after it, and a missing or extra comma in a `startup` list. A text setting (`name`, `base`, `type`, `id`, and every `Str` or `Enum` property) needs quotes. A bare number stays legal there, and an `Enum` also takes a bare value that starts with a digit (`9511a`) or is hex (`E000`). `parse()` records whether a value had quotes, and `bareTextRefused()` in `src/config/toml.cpp` judges it against the property's kind. `SET` at the monitor has no such rule, because a typed value has no quotes. A UTF-8 byte-order mark at the start of a file is skipped.
+
 ## Verbs
 
 - **`MOUNT`** refers to **host files** (disk and tape images).

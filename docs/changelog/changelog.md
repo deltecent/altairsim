@@ -46,6 +46,20 @@ video chip with 16 KB of its own RAM, and an AY-3-8910 sound chip.
   command with no quotes, as in `startup = [RUN]`, and text after the closing `]`. When a command had
   no closing quote, it ignored that command or put the next lines into it. **A machine file
   that loaded before can be refused now.**
+- `startup = "RUN FF00"`, with no brackets, is an error that gives the line (issue #1071). Before, the
+  simulator made an empty list with no message, and the machine stopped at the prompt. A list for any
+  other key is an error too. Before, `name = ["x"]` gave the machine the name `[]`, and
+  `log = ["x"]` in `[console]` made a file called `[]`.
+- Text in a machine file needs quotes. Before, the simulator removed each `_` from text with no
+  quotes, so `mount = my_disk.dsk` looked for `mydisk.dsk`. Now the error shows the correct line:
+  `mount = "my_disk.dsk"`. A number and a hex value need no quotes, as before. **A machine file that
+  loaded before can be refused now.**
+- These mistakes in a machine file are also errors that give the line: a key with no value, a value
+  with no closing quote, text after the closing quote, and a missing comma in a `startup` list. Before,
+  `name = "abc # note` put the quote and the comment in the name, and `startup = ["REGS" "SHOW BUS"]`
+  ran two commands.
+- A machine file that starts with a UTF-8 byte-order mark loads. Some Windows editors write one. Before,
+  the first line gave `expected key = value`.
 - A `SYMBOLS LOAD` that is refused does not change the symbols. A relocatable `M80` listing is
   refused at its first relocatable label. Before, `SYMBOLS LOAD PROG.PRN REPLACE` with such a listing
   gave the error, but the symbols that you had were gone. Without `REPLACE`, a `BDOS EQU 5` above that

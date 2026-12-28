@@ -301,7 +301,7 @@ port = 10                  # remove = true        -> PULL THE CARD OUT
 
 [console]                  # the window you started altairsim in -- not a board
 strip7out = true
-base      = octal          # read/print the wire class in split octal (MITS style)
+base      = "octal"        # read/print the wire class in split octal (MITS style)
 ```
 
 **Paths:** a path *inside* a machine file is relative to **that file**. A path you

@@ -12,7 +12,8 @@ later without a manual. These rules are enough to read every example in this cha
 
 - **`key = value`** gives one setting on each line, for example `clock_hz = 2000000`.
 - **Quotes are for text.** A string has quotes (`name = "cpm22"`). A number, `true` or `false`
-  has no quotes (`size = 256`, `idle = true`).
+  has no quotes (`size = 256`, `idle = true`). Text without quotes is an error. A number for a
+  text setting can have quotes or not: `type = 8080` and `type = "8080"` are the same.
 - **A `[table]`, with single brackets, is a thing that the machine has one of.** `[machine]` is
   the machine, and `[console]` is the window you started altairsim in. You write it one time.
 - **A `[[table]]`, with double brackets, is a thing that the machine has many of.** Each
@@ -109,6 +110,20 @@ correct form:
 mine.toml: line 6: [board] must be [[board]] -- double brackets, one for each
 mine.toml: line 4: [[console]] must be [console] -- a table that is written one time
 ```
+
+**The wrong form of a value is an error also.** `startup` takes a list in `[` and `]`, and every
+other key takes one value. Text needs an opening and a closing quote. Each of these lines is the
+third line of a file:
+
+| Line 3 | The error |
+|---|---|
+| `startup = "RUN FF00"` | ``line 3: `startup` takes a list of commands: startup = ["RUN FF00"]`` |
+| `name = ["cpm22"]` | ``line 3: 'name' takes one value -- only `startup` takes a list`` |
+| `name = my_box` | `line 3: text needs quotes: name = "my_box"` |
+| `name = "cpm22` | `line 3: unterminated string` |
+| `name =` | ``line 3: no value after the `=` `` |
+
+For an empty text, write `name = ""`. For an empty list, write `startup = []`.
 
 Each key must be below a table. A key above the first table is an error.
 
@@ -227,6 +242,7 @@ builds the machine, and it shows each one on a `startup>` line.
 Use these rules for the quotes:
 
 - **Each command needs quotes**, and the closing quote must be on the same line.
+- **Put a comma between two commands.** A comma after the last command is optional.
 - **In `"..."`, write `\"` for a quote and `\\` for a backslash.** Any other escape is an error.
 - **In `'...'`, there are no escapes.** Thus `'TYPE "SUBMIT JOB\r"'` is the same command as
   `"TYPE \"SUBMIT JOB\\r\""`.

@@ -697,7 +697,7 @@ void cheatsheet(const std::string& dir) {
          "\n"
          "[console]                  # the window you started altairsim in -- not a board\n"
          "strip7out = true\n"
-         "base      = octal          # read/print the wire class in split octal (MITS style)\n"
+         "base      = \"octal\"        # read/print the wire class in split octal (MITS style)\n"
          "```\n\n"
          "**Paths:** a path *inside* a machine file is relative to **that file**. A path you\n"
          "*type* is relative to **your shell**.\n\n";

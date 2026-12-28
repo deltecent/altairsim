@@ -75,7 +75,7 @@ id = "dsk0"
 # and other 8-bit binary, and a strip on the line would corrupt that silently (see the long
 # note in src/host/filter.h). A built-in terminal is the one place these are safe.
 #
-# `bsdel = bs` is the classic CP/M fix and it is ON here: a modern keyboard's Backspace sends
+# `bsdel = "bs"` is the classic CP/M fix and it is ON here: a modern keyboard's Backspace sends
 # DEL (0x7F), and CP/M's line editor only understands BS (0x08), so without this the rubout
 # key appears dead. The rest are OFF because CP/M is 7-bit clean and sends its own CRLFs:
 #

@@ -1152,6 +1152,10 @@ private:
     std::map<std::string, std::string> unitTitles_;
 };
 
+// The property that `key` names in `props`, or null: in any case, and by an alias too. The
+// pointer is into `props`.
+const Property* findProperty(const std::vector<Property>& props, const std::string& key);
+
 // ---------------------------------------------------------------------------
 // The ONE path by which any property is ever set.
 //
