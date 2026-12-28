@@ -83,9 +83,13 @@ uint8_t FwiiBoard::read(const BusCycle& c) {
         // count only after the guest has polled through two blanking starts with no key, in
         // one unbroken run of status reads. A prompt does that within two fields; the speed
         // loop never does. A gap in the reads starts the count over, so the Monitor's own
-        // reads before the boot do not add to the loop's.
+        // reads before the boot do not add to the loop's. The first read after a gap has no
+        // earlier read to fall from, so it is never a blanking start itself (#1076).
         const uint64_t t = clock_ ? clock_->now() : 0;
-        if (t - kbLastPollT_ > kPollGapT) kbBlankStarts_ = 0;
+        if (t - kbLastPollT_ > kPollGapT) {
+            kbBlankStarts_ = 0;
+            kbLastActive_  = false;
+        }
         kbLastPollT_ = t;
         if (!kbHave_) {
             if (kbLastActive_ && !active && kbBlankStarts_ < kWaitBlankStarts) ++kbBlankStarts_;
@@ -177,6 +181,7 @@ void FwiiBoard::reset(Reset r) {
     kbData_ = 0;
     kbHave_ = false;
     kbBlankStarts_ = 0;
+    kbLastActive_  = false;
     intChanged();
 }
 

@@ -496,6 +496,44 @@ void test_fwii() {
         CHECK(h.fw->emptyPolls() == 1, "and a gap of 2000 T-states does not");
     }
 
+    SECTION("Flashwriter II -- the first read after a gap is not a blanking start (#1076)");
+    {
+        // The Monitor's last status read is in the display, and the speed loop's first read is
+        // in the blank. The guest did not see bit 5 fall between them, so that is not a
+        // blanking start. The loop's own is then the only one.
+        auto poll = [](Rig& g, uint64_t line, int n) {
+            g.ns = lineNs(line);
+            for (int i = 0; i < n; ++i) g.status();
+        };
+        Rig g;
+        poll(g, 100, 1);  // the display
+        g.m.clock.advance(5000);
+        poll(g, 250, 100);  // in the blank: wait for the display
+        poll(g, 262, 100);  // the display: wait for the blank
+        poll(g, 262 + 240, 100);  // count through the blank
+        CHECK(g.fw->emptyPolls() == 0, "a speed loop that starts in the blank is not a key wait");
+        CHECK(g.kbd->hungry() == 0, "and it does not ask the line");
+        poll(g, 2 * 262, 1);
+        poll(g, 2 * 262 + 240, 1);
+        CHECK(g.fw->emptyPolls() == 1, "a guest still polling at the next blank is waiting");
+
+        Rig d;
+        poll(d, 100, 1);
+        d.m.clock.advance(5000);
+        poll(d, 110, 100);  // in the display: wait for the blank
+        poll(d, 240, 100);  // count through the blank
+        CHECK(d.fw->emptyPolls() == 0, "nor is one that starts in the display");
+
+        // A power cycle ends the run of reads too, with no gap in T-states.
+        Rig p;
+        poll(p, 100, 1);
+        p.fw->reset(Reset::PowerOn);
+        poll(p, 250, 100);
+        poll(p, 262, 100);
+        poll(p, 262 + 240, 100);
+        CHECK(p.fw->emptyPolls() == 0, "a read from before the power cycle does not count");
+    }
+
     SECTION("Flashwriter II -- the picture is 80 by 24 cells of 8 by 10 dots, lines doubled");
     {
         Rig g;
