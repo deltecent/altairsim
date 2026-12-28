@@ -14,6 +14,7 @@
 
 #include "core/machine.h"
 
+#include <cstdint>
 #include <iosfwd>
 
 namespace altair {
@@ -37,5 +38,10 @@ namespace altair {
 // cannot open makes runMcp return 2 before it reads a request.
 int runMcp(Machine& m, std::istream& in, std::ostream& out, const std::string& mirror = "",
            const std::string& log = "", const std::string& toolLog = "");
+
+// How many idle naps the free runs of this process have taken: Monitor::idleNaps() for the
+// `start` tool (#948). A test reads it, from another thread while the guest runs, to check
+// the nap decision without timing the guest.
+uint64_t freeRunNaps();
 
 } // namespace altair

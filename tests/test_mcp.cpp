@@ -2883,7 +2883,9 @@ void test_mcp() {
         //
         // 0000 reset port B's 6850, then 8N1. `wait` spins on its status. `send` also sends
         // a byte each time TDRE is set.
-        auto steps = [&](bool idle, const char* program) -> long long {
+        // It counts the naps. The steps of two runs of the same wall time are no measure of
+        // one: a busy host can stop either run for half of it.
+        auto naps = [&](bool idle, const char* program, bool untilNap) -> uint64_t {
             Machine m;
             LiveMcp mcp(m);
             for (const char* c : {"BOARDS ADD 8080 cpu0", "BOARDS ADD memory mem0",
@@ -2892,22 +2894,26 @@ void test_mcp() {
             mcp.call("monitor", std::string(R"({"command":"SET cpu0 idle=)") +
                                     (idle ? "on" : "off") + R"("})");
             mcp.call("mem_deposit", std::string(R"({"addr":0,"bytes":")") + program + R"("})");
+            const uint64_t before = freeRunNaps();
             mcp.call("start", R"({"from":0})");
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            if (untilNap)
+                waitFor([&] { return freeRunNaps() > before; }, 10000);
+            else
+                std::this_thread::sleep_for(std::chrono::milliseconds(150));
             const Json stop = mcp.data("stop");
-            CHECK(stop.at("was_running").boolean(), "precondition: the guest free-ran");
-            return stop.at("steps").integer();
+            CHECK(stop.at("was_running").boolean() && stop.at("steps").integer() > 0,
+                  "precondition: the guest free-ran");
+            return freeRunNaps() - before;
         };
         const char* wait = "3E 03 D3 12 3E 15 D3 12 DB 12 23 7C B5 C2 08 00 13 C3 08 00";
         const char* send = "3E 03 D3 12 3E 15 D3 12 DB 12 E6 02 CA 11 00 D3 13 "
                            "23 7C B5 C2 08 00 13 C3 08 00";
 
-        // The same 150 ms: the bar is a factor of 2, far from what a nap does (see may_nap).
-        const long long spun = steps(/*idle=*/false, wait);
-        CHECK(spun > 0 && steps(/*idle=*/true, wait) * 2 < spun,
+        CHECK(naps(/*idle=*/false, wait, /*untilNap=*/false) == 0,
+              "with idle=off a free-running guest waiting on port B never naps");
+        CHECK(naps(/*idle=*/true, wait, /*untilNap=*/true) > 0,
               "a free-running guest waiting on port B naps, with no console line");
-        const long long sendOff = steps(/*idle=*/false, send);
-        CHECK(sendOff > 0 && steps(/*idle=*/true, send) * 2 > sendOff,
+        CHECK(naps(/*idle=*/true, send, /*untilNap=*/false) == 0,
               "a free-running guest sending on port B never naps");
     }
 
