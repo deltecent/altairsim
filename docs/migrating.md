@@ -268,7 +268,8 @@ altairsim also mounts these 5¼-inch images. The size of the file selects the fo
 | PolyMorphic, single density | 89,600 | `polysd` |
 | North Star, double density | 179,200 | `mdsad` |
 | North Star, double density, two sides | 358,400 | `mdsad` |
-| PolyMorphic, double density | 358,400 | `polydd` |
+| PolyMorphic, double density, one side | 179,200 | `polydd` with `sides = 1` |
+| PolyMorphic, double density, two sides | 358,400 | `polydd` |
 | Vector Graphic (Micropolis), one side | 338,800 | `vgmdc`, `vgdmdc` |
 | Vector Graphic (Micropolis), two sides | 677,600 | `vgmdc`, `vgdmdc` |
 

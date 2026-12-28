@@ -9,6 +9,7 @@
 
 #include "boards/polymorphic-dd.h"
 #include "boards/polymorphic-vti.h"
+#include "config/toml.h"
 #include "core/hex.h"
 #include "core/machine.h"
 #include "core/machines.h"
@@ -20,6 +21,7 @@
 #include "host/stream.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <fstream>
 #include <iterator>
@@ -395,6 +397,151 @@ void protocolTests() {
     }
 }
 
+void strapTests() {
+    using Table = std::array<uint8_t, 6>;
+    const Table slow = {0x19, 0x32, 0x0F, 0x23, 0xE8, 0x03}, fast = {0x05, 0x23, 0x0F, 0x23, 0xFA, 0x00},
+                one = {0x19, 0x4B, 0x0A, 0x23, 0xE8, 0x03}, t77 = {0x1E, 0x4B, 0x0A, 0x4D, 0xDC, 0x05};
+    auto tableOf = [](Rig& g) {
+        Table t{};
+        for (size_t i = 0; i < t.size(); ++i) t[i] = g.peek((uint16_t)(0x1C0D + i));
+        return t;
+    };
+    auto sizeOf = [](Rig& g) {
+        g.poke(kStatus, 0xFA);
+        return g.peek(kAddr) | (g.peek(kAddr + 1) << 8);
+    };
+    auto set = [](Rig& g, const char* key, const char* v) { return setProperty(*g.dd, key, v, g.err); };
+
+    SECTION("polydd: each strap setting gives its table and its size");
+    {
+        struct Row { const char *sides, *tracks, *timing; int size; Table table; };
+        const Row rows[] = {
+            {"2", "35", "slow", 1400, slow}, {"2", "35", "fast", 1400, fast},
+            {"1", "35", "slow", 700, one},   {"1", "35", "fast", 700, one},
+            {"1", "77", "slow", 1540, t77},  {"1", "77", "fast", 1540, t77},
+            {"2", "77", "slow", 3080, t77},  {"2", "77", "fast", 3080, t77},
+        };
+        for (const Row& r : rows) {
+            const std::string what = std::string(r.sides) + "/" + r.tracks + "/" + r.timing;
+            Rig g;
+            CHECK(set(g, "sides", r.sides) && set(g, "tracks", r.tracks) && set(g, "timing", r.timing),
+                  (what + ": the straps are set").c_str());
+            g.m.power();
+            CHECK(tableOf(g) == r.table, (what + ": the drive table").c_str());
+            CHECK(sizeOf(g) == r.size, (what + ": the size from FAh").c_str());
+
+            const size_t size = (size_t)r.size;
+            CHECK(!g.load(0, diskOf(size + 1)), (what + ": one sector too many is refused").c_str());
+            CHECK(g.load(0, diskOf(size)), (what + ": a whole disk mounts").c_str());
+            std::vector<Bytes> out;
+            CHECK(g.read(1, r.size - 1, 1, out) == 0 && out[0][0] == pattern(r.size - 1)[0],
+                  (what + ": the last sector reads").c_str());
+            const std::vector<Bytes> two{Bytes(256, 0x5A), Bytes(256, 0x5B)};
+            CHECK(g.write(1, r.size - 2, two) == 0, (what + ": and writes").c_str());
+            CHECK(sectorOf(g.disk->bytes(), r.size - 1) == two[1], (what + ": into the image").c_str());
+
+            CHECK(g.read(1, r.size, 1, out) == 0x01, (what + ": a read past the end is 01h").c_str());
+            CHECK(g.write(1, r.size, two) == 0x01, (what + ": a write past the end is 01h").c_str());
+            CHECK(g.write(1, r.size - 1, two) == 0x01, (what + ": a write across the end is 01h").c_str());
+            CHECK(g.disk->bytes().size() == size * 256, (what + ": the image does not grow").c_str());
+        }
+    }
+
+    SECTION("polydd: with 77 tracks, side 1 starts at LSN 1540");
+    {
+        Rig g;
+        CHECK(set(g, "tracks", "77"), "77 tracks, two sides");
+        g.m.power();
+        g.load(0, diskOf(3080));
+        DiskFaults* f = g.dd->faults("drive0");
+        std::string e;
+        CHECK(f->add("0/1/0 data", e) && f->add("76/0/9 id", e), "a fault on each side of the change");
+        std::vector<Bytes> out;
+        CHECK(g.read(1, 700, 1, out) == 0x00, "LSN 700 is still side 0");
+        CHECK(g.read(1, 1539, 1, out) == 0x02, "LSN 1539 is cylinder 76, side 0");
+        CHECK(g.read(1, 1540, 1, out) == 0x03, "LSN 1540 is cylinder 0, side 1");
+    }
+
+    SECTION("polydd: the sides work at once, the table and the tracks at power-on");
+    {
+        Rig g;
+        g.poke(0x1D00, 0x77);
+        CHECK(set(g, "sides", "1"), "one side");
+        CHECK(sizeOf(g) == 700 && tableOf(g) == slow, "the size changes, the table does not");
+        CHECK(set(g, "tracks", "77"), "77 tracks");
+        CHECK(sizeOf(g) == 700, "the board still has 35 tracks");
+        g.m.reset(Reset::Bus);
+        CHECK(sizeOf(g) == 700 && tableOf(g) == slow, "RESET* does not read the straps");
+        CHECK(g.peek(0x1D00) == 0x77, "and SET did not clear the RAM");
+        g.m.power();
+        CHECK(sizeOf(g) == 1540 && tableOf(g) == t77, "power-on reads them");
+    }
+
+    SECTION("polydd: a disk in a drive holds sides and tracks, and not timing");
+    {
+        Rig g;
+        const Bytes img = diskOf();
+        g.load(1, img);
+        CHECK(!set(g, "sides", "1") && g.err.find("drive1") != std::string::npos, "sides is refused");
+        CHECK(!set(g, "tracks", "77"), "tracks is refused");
+        CHECK(set(g, "sides", "2") && set(g, "tracks", "35"), "the present values are taken");
+
+        // SET in the middle of a write: the transfer goes on.
+        g.setup(2, 40, 2);
+        g.poke(kStatus, 0xF8);
+        for (int i = 0; i < 256; ++i) g.poke((uint16_t)(kPage0 + i), 0x3C);
+        g.poke(kPage0 + 256, checksum(Bytes(256, 0x3C)));
+        g.poke(kStatus, 0xFB);
+        CHECK(g.status() == 0xCF, "the first page is taken");
+        CHECK(set(g, "timing", "fast"), "timing changes with a disk in");
+        CHECK(g.status() == 0xCF && tableOf(g) == slow, "nothing in the shared RAM changes");
+        g.poke(kStatus, 0xFB);
+        CHECK(g.status() == 0x00, "the second page finishes the write");
+        CHECK(sectorOf(g.disk->bytes(), 40) == Bytes(256, 0x3C) &&
+                  sectorOf(g.disk->bytes(), 41) == Bytes(256, 0x3C),
+              "and both sectors are on the disk");
+        g.m.power();
+        CHECK(tableOf(g) == fast, "power-on takes the fast table");
+        CHECK(g.dd->unmount("drive1", g.err) && set(g, "sides", "1"), "an empty drive lets sides go");
+    }
+
+    SECTION("polydd: a machine file with one side, and CONFIG SAVE");
+    {
+        const std::string text = "[machine]\nname = \"ss\"\nbase = \"poly8813dd\"\n\n"
+                                 "[[board]]\nid = \"dd0\"\nsides = 1\ntracks = 77\n\n"
+                                 "  [[board.drive]]\n  unit = 0\n  mount = \"ss.pm\"\n";
+        setMediaResolver([](const std::string& p, bool r, std::string&) {
+            return std::unique_ptr<MediaFile>(std::make_unique<MemoryMedia>(p, diskOf(1540), r, false));
+        });
+        auto size = [](Machine& m) {
+            m.power();
+            m.bus.memWrite(kStatus, 0xFA);
+            return m.bus.memRead(kAddr) | (m.bus.memRead(kAddr + 1) << 8);
+        };
+        std::string err;
+        Machine     a, b;
+        CHECK(loadTomlText(text, "ss.toml", a, err), err.c_str());
+        CHECK(size(a) == 1540, "the board has one side of 77 tracks");
+        CHECK(loadTomlText(saveTomlText(a), "saved.toml", b, err), err.c_str());
+        CHECK(size(b) == 1540, "the saved file gives the same board");
+        setMediaResolver(openHostMedia);
+    }
+
+    SECTION("polydd: a snapshot keeps the tracks that power-on read");
+    {
+        Rig a;
+        CHECK(set(a, "sides", "1") && set(a, "tracks", "77"), "77 tracks");
+        a.m.power();
+        StateWriter w;
+        a.dd->serialize(w);
+        Rig b;
+        CHECK(set(b, "sides", "1") && set(b, "tracks", "77"), "the same straps, and no power-on");
+        CHECK(sizeOf(b) == 700, "35 tracks before");
+        StateReader r(w.data());
+        b.dd->deserialize(r);
+        CHECK(r.ok() && r.remaining() == 0 && sizeOf(b) == 1540, "77 tracks after");
+    }
+}
 
 // SD2DD (disks/polymorphic-dd/exec/SD2DD.ASM) on the built-in `poly8813` with a `polydd` added:
 // the v7.5 PROMs boot Exec from the single density disk, then SD2DD copies that disk to the
@@ -574,6 +721,23 @@ void bootTests() {
         CHECK(g.shows("347 sectors in use, 5 deleted, 1053 sectors free"),
               "and counts the 1400 sectors of the DD disk");
     }
+
+    SECTION("polydd: Exec on a one-sided disk");
+    {
+        const Bytes exec = readFile("tests/media/polymorphic/EXEC961.PM");
+        if (exec.size() != 350 * 256) return;
+        Bytes image(700 * 256, 0);
+        std::copy(exec.begin(), exec.end(), image.begin());
+        Copier g(image);
+        CHECK(setProperty(*g.m.find("dd0"), "sides", "1", g.err), "the one-sided strap");
+        CHECK(g.mount(), "the disk mounts");
+        g.m.power();
+        CHECK(g.shows("(Exec 96 11/23/82- Top of RAM is FFFF)"), "Exec boots");
+        CHECK(g.shows("$"), "to its prompt");
+        g.type("LIST\r");
+        CHECK(g.shows("347 sectors in use, 5 deleted, 353 sectors free"), "LIST counts 700 sectors");
+        CHECK(g.ddm->bytes().size() == image.size(), "and the image keeps its size");
+    }
 }
 
 } // namespace
@@ -584,6 +748,7 @@ void test_polydd() {
     readTests();
     writeTests();
     protocolTests();
+    strapTests();
     copyTests();
     bootTests();
 }

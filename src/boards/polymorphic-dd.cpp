@@ -46,8 +46,11 @@ constexpr uint8_t kErrNoDisk  = 0x06;
 constexpr uint8_t kErrBoard   = 0x0A;
 constexpr uint8_t kErrCommand = 0xCE;  // a command that is not F7h-FAh (01A1h)
 
-// The 5.25" two-sided table at 07E0h, which the board copies to 1C0Dh (reference 13.5).
-constexpr std::array<uint8_t, 6> kDriveTable = {0x19, 0x32, 0x0F, 0x23, 0xE8, 0x03};
+// The four drive tables of the ROM (reference 13.5). Power-up copies one to 1C0Dh.
+constexpr std::array<uint8_t, 6> kTableOneSide = {0x19, 0x4B, 0x0A, 0x23, 0xE8, 0x03};  // 07DAh
+constexpr std::array<uint8_t, 6> kTableSlow    = {0x19, 0x32, 0x0F, 0x23, 0xE8, 0x03};  // 07E0h
+constexpr std::array<uint8_t, 6> kTableFast    = {0x05, 0x23, 0x0F, 0x23, 0xFA, 0x00};  // 07E6h
+constexpr std::array<uint8_t, 6> kTable77      = {0x1E, 0x4B, 0x0A, 0x4D, 0xDC, 0x05};  // 07ECh
 
 // "drive2" -> 2, or -1.
 int driveIndex(const std::string& unit, int count) {
@@ -119,8 +122,8 @@ void PolyDdBoard::command(uint8_t v) {
     if (v < 0xD0) return;                           // the host's own value
     if (v == kExec) { at(kStatus) = kErrBoard; return; }
     if (v == kDiskSize) {                             // 0140h
-        at(kAddr)     = (uint8_t)(kSectors & 0xFF);
-        at(kAddr + 1) = (uint8_t)(kSectors >> 8);
+        at(kAddr)     = (uint8_t)(sectors() & 0xFF);
+        at(kAddr + 1) = (uint8_t)(sectors() >> 8);
         at(kStatus)   = kDone;
         return;
     }
@@ -134,7 +137,7 @@ void PolyDdBoard::startTransfer(uint8_t v) {
     const uint8_t  count = at(kPages);
     const uint32_t lsn   = (uint32_t)at(kAddr) | ((uint32_t)at(kAddr + 1) << 8);
     if (unit == 0 || unit >= 4 || count == 0 || lsn + count > 0xFFFF ||
-        lsn + count > (uint32_t)kSectors) {
+        lsn + count > (uint32_t)sectors()) {
         at(kStatus) = kErrParam;
         return;
     }
@@ -210,8 +213,8 @@ bool PolyDdBoard::checkRead(int track, int from, int to) {
 
 // One physical sector, with the ROM's tries. A failed try counts as a soft error (0301h).
 bool PolyDdBoard::readPhysical(Drive& d, int track, int p) {
-    const int cyl  = track % kCylinders;
-    const int side = track / kCylinders;
+    const int cyl  = track % tracks_;
+    const int side = track / tracks_;
 
     bool written = true;
     for (int half = 0; half < 2; ++half) {
@@ -296,17 +299,90 @@ void PolyDdBoard::reset(Reset r) {
     xfer_       = Transfer{};
     at(kTries)  = 0x0A;
     at(kSeeks)  = 0x02;
-    std::copy(kDriveTable.begin(), kDriveTable.end(), ram_.begin() + (kTable - kBase));
+    // 00E4h: the program looks at the 77-track strap, then the sides, then the timing.
+    tracks_ = trackStrap_;
+    const auto& table = tracks_ == 77 ? kTable77
+                        : sides_ == 1 ? kTableOneSide
+                        : fastStrap_  ? kTableFast
+                                      : kTableSlow;
+    std::copy(table.begin(), table.end(), ram_.begin() + (kTable - kBase));
     at(kStatus) = kDone;
 }
 
 void PolyDdBoard::power() { reset(Reset::PowerOn); }
 
 // ---------------------------------------------------------------------------
+// The straps. SET moves a strap and nothing else: the shared RAM and a transfer go on as they are.
+// ---------------------------------------------------------------------------
+bool PolyDdBoard::drivesEmpty(std::string& err) const {
+    for (int i = 0; i < kDrives; ++i)
+        if (drive_[(size_t)i].img) {
+            err = "drive" + std::to_string(i) + " still has a disk in it";
+            return false;
+        }
+    return true;
+}
+
+std::vector<Property> PolyDdBoard::properties() {
+    std::vector<Property> p;
+    {
+        Property x;
+        x.name  = "sides";
+        x.help  = "Sides of the drives (IC50 pin 15). A one-sided disk has 700 sectors. Remove the "
+                  "disks before you change it";
+        x.kind  = Kind::Int;
+        x.radix = 10;
+        x.min   = 1;
+        x.max   = 2;
+        x.get   = [this] { return Value::ofInt(sides_); };
+        x.set   = [this](const Value& v, std::string& err) {
+            if (v.i() == sides_) return true;
+            if (!drivesEmpty(err)) return false;
+            sides_ = (int)v.i();
+            return true;
+        };
+        p.push_back(std::move(x));
+    }
+    {
+        Property x;
+        x.name    = "tracks";
+        x.help    = "Tracks on each side (IC50 pin 13), read at power-on. 77 is for the Micropolis "
+                    "1015 MOD II, a one-sided drive. Remove the disks before you change it";
+        x.kind    = Kind::Enum;
+        x.choices = {"35", "77"};
+        x.get     = [this] { return Value::ofStr(std::to_string(trackStrap_)); };
+        x.set     = [this](const Value& v, std::string& err) {
+            const int n = v.s() == "77" ? 77 : 35;
+            if (n == trackStrap_) return true;
+            if (!drivesEmpty(err)) return false;
+            trackStrap_ = n;
+            return true;
+        };
+        p.push_back(std::move(x));
+    }
+    {
+        Property x;
+        x.name    = "timing";
+        x.help    = "Drive table for two-sided drives with 35 tracks (IC50 pin 4), read at power-on. "
+                    "It changes only the bytes at 1C0D";
+        x.kind    = Kind::Enum;
+        x.choices = {"slow", "fast"};
+        x.get     = [this] { return Value::ofStr(fastStrap_ ? "fast" : "slow"); };
+        x.set     = [this](const Value& v, std::string&) {
+            fastStrap_ = v.s() == "fast";
+            return true;
+        };
+        p.push_back(std::move(x));
+    }
+    return p;
+}
+
+// ---------------------------------------------------------------------------
 // SNAPSHOT / RESTORE (DESIGN.md 13). The disk images do not travel.
 // ---------------------------------------------------------------------------
 void PolyDdBoard::serialize(StateWriter& w) const {
     Board::serialize(w);
+    w.u8((uint8_t)tracks_);
     w.raw(ram_.data(), ram_.size());
     w.boolean(xfer_.on);
     w.u8(xfer_.cmd);
@@ -326,13 +402,14 @@ void PolyDdBoard::serialize(StateWriter& w) const {
 // Each index is held in its range, so a damaged file cannot reach past the end of an array.
 void PolyDdBoard::deserialize(StateReader& r) {
     Board::deserialize(r);
+    tracks_ = r.u8() == 77 ? 77 : 35;
     r.raw(ram_.data(), ram_.size());
     xfer_.on    = r.boolean();
     xfer_.cmd   = r.u8();
     xfer_.unit  = std::min<int>(r.u8(), kDrives - 1);
-    xfer_.lsn   = std::min<uint16_t>(r.u16(), kSectors - 1);
-    xfer_.left  = std::min<uint16_t>(r.u16(), (uint16_t)(kSectors - xfer_.lsn));
-    xfer_.track = std::min<int>(r.u8(), 2 * kCylinders) - 1;
+    xfer_.lsn   = std::min<uint16_t>(r.u16(), (uint16_t)(sectors() - 1));
+    xfer_.left  = std::min<uint16_t>(r.u16(), (uint16_t)(sectors() - xfer_.lsn));
+    xfer_.track = std::min<int>(r.u8(), sides_ * tracks_) - 1;
     xfer_.first = std::min<int>(r.u8(), kPerTrack - 1);
     r.raw(xfer_.pages.data(), xfer_.pages.size());
     if (xfer_.left == 0) xfer_.on = false;
@@ -347,15 +424,20 @@ void PolyDdBoard::deserialize(StateReader& r) {
 // Media. An empty file is a blank disk, and it grows as the guest writes.
 // ---------------------------------------------------------------------------
 bool PolyDdBoard::probe(Drive& d, std::string& err) const {
-    constexpr uint64_t kBytes = (uint64_t)kSectors * kData;
-    const uint64_t     got    = d.img->size();
-    if (!sizeMatches(got, kBytes) && (got > kBytes || got % kData != 0)) {
+    // The straps as they are now: a disk that goes in after SET is for the next power-up.
+    const int      tracks = sides_ * trackStrap_;
+    const uint64_t bytes  = (uint64_t)tracks * kPerTrack * kData;
+    const uint64_t got    = d.img->size();
+    if (!sizeMatches(got, bytes) && (got > bytes || got % kData != 0)) {
         err = "a " + std::to_string(got) + "-byte image is not a disk for this board, which takes " +
-              std::to_string(kBytes) + " bytes (35 cylinders, 2 sides, 20 sectors of 256 bytes)";
+              std::to_string(bytes) + " bytes (sides=" + std::to_string(sides_) + ", tracks=" +
+              std::to_string(trackStrap_) + ", 20 sectors of 256 bytes on a track)";
         return false;
     }
-    d.img->init(2 * kCylinders, 1, /*interleaved=*/false);
-    d.img->initFormat(0, 2 * kCylinders - 1, 0, 0, Density::DD, kPerTrack, (int)kData,
+    // Before that power-up, the program can still use the larger track count. Give it the room.
+    const int room = sides_ * std::max(trackStrap_, tracks_);
+    d.img->init(room, 1, /*interleaved=*/false);
+    d.img->initFormat(0, room - 1, 0, 0, Density::DD, kPerTrack, (int)kData,
                       /*startSector=*/0);
     d.img->setExtendsOnWrite(true);
     return true;

@@ -734,7 +734,7 @@ North Star MDS-A-D: double-density 5.25" hard-sector floppy (single, double and 
 
 ### `polydd`
 
-PolyMorphic Systems 5.25" double density disk controller (System 88 8813 and 8810): three drives of 35 cylinders, 2 sides and 20 sectors of 256 bytes. The host works through shared memory at 1C00-1EFF: a control area, a state byte at 1C04 and two pages. The board is a model of what its Z80 program (ROM 035095) does there; it does not run that program, so command F7 (run host code) answers an error. The image holds the data alone (358,400 bytes) in logical sector order
+PolyMorphic Systems 5.25" double density disk controller (System 88 8813 and 8810): three drives with 20 sectors of 256 bytes on a track. Straps set one or two sides (`sides`), 35 or 77 tracks (`tracks`) and the drive table (`timing`). The host works through shared memory at 1C00-1EFF: a control area, a state byte at 1C04 and two pages. The board is a model of what its Z80 program (ROM 035095) does there; it does not run that program, so command F7 (run host code) answers an error. The image holds the data alone, in logical sector order: 358,400 bytes with two sides, 179,200 with one
 
 **Units:** `drive0` (disk, MOUNT), `drive1` (disk, MOUNT), `drive2` (disk, MOUNT)
 
@@ -750,7 +750,11 @@ PolyMorphic Systems 5.25" double density disk controller (System 88 8813 and 881
 
 #### Board properties
 
-*No settable properties.*
+| Key | Kind | Default | Legal | Meaning |
+|---|---|---|---|---|
+| `sides` | int | `2` | `1` .. `2` | Sides of the drives (IC50 pin 15). A one-sided disk has 700 sectors. Remove the disks before you change it |
+| `tracks` | enum | `35` | `35` \| `77` | Tracks on each side (IC50 pin 13), read at power-on. 77 is for the Micropolis 1015 MOD II, a one-sided drive. Remove the disks before you change it |
+| `timing` | enum | `slow` | `slow` \| `fast` | Drive table for two-sided drives with 35 tracks (IC50 pin 4), read at power-on. It changes only the bytes at 1C0D |
 
 
 ### `polysd`

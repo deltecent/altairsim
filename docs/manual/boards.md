@@ -2019,9 +2019,9 @@ built-in `poly8813dd` machine has it.
 
 ### `polydd`: PolyMorphic Systems 5¼-inch double-density disk controller
 
-**Three two-sided 5¼-inch drives for the PolyMorphic 8813 and the 8810.** The real board has its own Z80
+**Three 5¼-inch drives for the PolyMorphic 8813 and the 8810.** The real board has its own Z80
 and ROM. The host sees only 768 bytes of the board's memory, at `1C00` to `1EFF`. It writes a command
-there, and the board writes the answer there. The board has no ports, no interrupt and no settings.
+there, and the board writes the answer there. The board has no ports and no interrupt.
 
 altairsim does not run the board's Z80. It does what the board's ROM does with each command. Because of
 this, a host program that sends its own Z80 code to the board gets error `0A`.
@@ -2033,10 +2033,43 @@ at `1800`, and 56K of RAM starts at `2000`. The drives start empty. With no disk
 
 The units are `drive0` to `drive2`. PolyMorphic's software calls them 1 to 3.
 
-A disk image has 358,400 bytes: 35 cylinders, 2 sides, and 20 sectors of 256 bytes on each track. It
-holds only the data, in the order of the sector numbers. The board makes the checksum. An image of
+A two-sided disk image has 358,400 bytes: 35 cylinders, 2 sides, and 20 sectors of 256 bytes on each
+track. It holds only the data, in the order of the sector numbers. The board makes the checksum. An image of
 358,400 bytes is a formatted disk. A shorter file of whole sectors also mounts, and it grows as the guest
 writes to it. A sector past its end reads as error `02`.
+
+**Three settings match the board to its drives.** They are straps on the real board, and they apply to all
+three drives.
+
+| Setting | Values | What it does |
+|---|---|---|
+| `sides` | `2` (default) or `1` | Sets the sides of the drives. A one-sided disk has 700 sectors, and its image has 179,200 bytes. |
+| `tracks` | `35` (default) or `77` | Sets the tracks on each side. `77` is for the Micropolis 1015 MOD II, a one-sided drive. Its disk has 1540 sectors, and its image has 394,240 bytes. |
+| `timing` | `slow` (default) or `fast` | Selects the drive table at `1C0D` for two-sided drives with 35 tracks. The disk works at the same speed with each value. |
+
+A real board with no straps has two sides, 35 tracks and fast timing.
+
+Set `sides = 1` for a one-sided disk. With `sides = 2`, its image mounts as a two-sided disk that is not
+full, and it grows when the guest writes past its end.
+
+To use a one-sided disk on the `poly8813dd` machine, put the setting in a machine file:
+
+```toml
+[machine]
+name = "exec-ss"
+base = "poly8813dd"
+
+[[board]]
+id    = "dd0"
+sides = 1
+
+  [[board.drive]]
+  unit  = 0
+  mount = "one-sided.pm"
+```
+
+To change `sides` or `tracks` at the monitor, first remove the disks with `UNMOUNT`. Type `POWER` after
+the change, because the board reads the straps at power-on.
 
 The sectors of a single-density disk are the first 350 sectors of a double-density disk. Make a
 double-density Exec disk from `EXEC961.PM`, the system disk in the section on `polysd`:
