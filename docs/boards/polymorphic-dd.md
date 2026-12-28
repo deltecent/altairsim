@@ -27,6 +27,7 @@ PolyMorphic also made an 8" double-density controller, with its registers at `1F
 | Distilled emulation reference | `reference/PolyMorphic Systems Double Density Disk Controllers.md` | §7: the host interface. §13: what ROM 035095 does |
 | Controller ROM 035095, disassembled by Mike Douglas | §13 of the reference | The answer to each command, the error codes and the values at power-on |
 | Disk ROM 8.1 035115, source and listing | `roms/POLYDISK81-1/source/` | What a host does with the board: the DIO routine |
+| *User Manual* of the controller, by Mike Douglas, 2026 | §§2, 13 of the reference | The wires and straps that make a 5.25" board from the 8" board |
 | Schematic of the 8" board | `Double Density FDC Schematics.pdf` | The clock, the Z80 memory and the 2652 |
 | Signetics 2652 data sheet | `reference/Signetics 2652 MPCC.md` | The serial chip |
 
@@ -134,7 +135,7 @@ The boot sections run the version 8.1 ROMs on the `poly8813dd` machine. With no 
 
 By hand, over `--mcp`, the same disk booted on `poly8813dd` and `LIST` showed the files.
 
-Nothing here was compared with a real System 88. The Z80 clock of 2 MHz comes from the ROM's timing loops and was not measured.
+Nothing here was compared with a real System 88. The Z80 clock of 2 MHz comes from Mike Douglas's trace of two real boards. The ROM's timing loops agree with it.
 
 ## References
 

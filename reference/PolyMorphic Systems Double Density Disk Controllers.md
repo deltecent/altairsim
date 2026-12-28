@@ -14,6 +14,9 @@ Sources, all from deramp.com:
 - [System Programmers Guide.pdf](#) ("SPG"), 1981, and [System 88 Users Manual.pdf](#).
 - [035095 (5.25in).hex](#): a dump of the **5.25"** controller ROM, with Mike Douglas's disassembly and his
   notes on it ([Interface Notes.md](#), [Disk Organization.txt](#)), 2026. Section 13.
+- [Double Density FDC User's Manual.pdf](#): *Polymorphic Double Density Floppy Disk Controller User Manual*
+  by Mike Douglas, December 2026, 37 pages. It covers both boards. "FDC Manual" below, with its page numbers.
+- [035035 (8in DD-MS).hex, 035035 (8in Dwight).bin](#): two versions of the **8"** controller ROM. Section 14.
 - [Signetics 2652 MPCC](Signetics%202652%20MPCC.md): the data sheet of IC43.
 
 The PolyMorphic System 88 had two double density disk controllers. Both are S-100 boards with their own
@@ -22,7 +25,20 @@ in the board's RAM, and the Z80 does the work. The **88/MS** controller runs 8" 
 controller runs the 5.25" drives of the double density 8813 and 8810.
 
 **The 5.25" board is emulated as `polydd`**, as a model of what ROM 035095 does with each command. The Z80 is not run. The 8" board is not emulated. The 5.25" ROM (035095) is read in section 13: its clock, ports, track format and
-self-test. The 8" ROM (035035, two versions) is not read here. Section 12 lists what is still missing.
+self-test. The 8" ROM (035035, two versions) is read only in part (§14). Section 12 lists what is still missing.
+
+**The FDC Manual is not a PolyMorphic document.** Its author wrote it from the ROMs, the Schematic,
+PolyMorphic's source files and work on real boards. He traced two converted 5.25" boards. The FDC Manual
+(p. 4) says what was tested on hardware by December 2026:
+
+| Item | Tested |
+|---|---|
+| 5.25" board, one side, with the 8.1 PROMs | yes. It boots Exec/96. |
+| Copy of a one-sided disk to and from a PC | yes |
+| 5.25" board, two sides | no |
+| Slow timing strap, 77-track strap, changed ROM | no |
+| 8" board | no |
+| Test ROMs and loop back plugs | no |
 
 ---
 
@@ -37,14 +53,21 @@ self-test. The 8" ROM (035035, two versions) is not read here. Section 12 lists 
 | Done | 00h, or an error code | 00h, or an error code |
 | Sectors in one request | 1 to 8 | up to 255. The driver uses 20. |
 | Drive numbers | 4–7 | 1–3 |
-| Disk size in 256-byte sectors | 2464 one side, 4928 two sides | 1400 |
+| Disk size in 256-byte sectors | 2464 one side, 4928 two sides | 700 one side, 1400 two sides |
 | Bit rate | 500,000 a second | 250,000 a second |
-| Z80 clock | 4 MHz (Schematic) | **2 MHz** (from the ROM's timing, §13.2) |
-| Controller ROM | 035035 | 035095 (§13) |
+| Order of the sides | they alternate on each track (§9) | all of side 0, then all of side 1 (§13.5) |
+| New disk | must be formatted, command 2 | no format. Each write makes new headers. |
+| Z80 clock | 4 MHz (Schematic) | **2 MHz**: 4 MHz divided by 2 in IC39 (§2, §13.2) |
+| Controller ROM | 035035 (§14) | 035095 Rev F (§13) |
+| Host PROMs | 8.1 or 8.2 | 8.1 only |
 | I/O ports on the bus | none | none |
 | Interrupts to the host | none | none |
 
-Both boards can be in one machine. Their addresses do not overlap.
+Both boards can be in one machine. Their addresses do not overlap. The FDC Manual (p. 5) says that this was
+not tested.
+
+With the 8.1 PROMs, the machine starts from unit 1. It tries unit 4 if unit 1 gives error 0107 (no
+controller) or 0106 (no disk) (FDC Manual p. 8).
 
 ## 2. Which board is which
 
@@ -58,15 +81,30 @@ The two boards are versions of one design.
 - The Schematic is the 8" board. Its address decode gives 1000–17FF and 1FE0–1FEF (§5), and its bit
   clock is 500 kHz (§9).
 
-⚠ The 5.25" board is therefore **more than the 8" board with a different ROM**. It must also have:
+⚠ The 5.25" board is therefore **more than the 8" board with a different ROM**. It is the same printed
+circuit board with cut traces, added wires and changed parts. The three modification drawings are not in the
+archive. The FDC Manual (pp. 24–26) has the list, traced from two converted Rev D boards:
 
-1. a different address decode, for 1C00–1EFF
-2. half the bit rate
-3. different parts in the read clock circuit. The drawing has hand-marked values that the Schematic does
-   not have.
+| No. | Modification | How |
+|---|---|---|
+| 1 | Z80 clock 2 MHz. All data rates come from this clock. | IC54 pin 10 goes to the free half of IC39 (pin 11), which divides by 2. IC39 pin 8 drives IC47 pin 3. |
+| 2 | The host address is 1C00–1EFF only | IC7 loses A4–A7 and gets the output of IC28 pin 8, the NAND of A8 and A9. IC7 pin 8 goes through an inverter (IC29) to IC36 pin 6. |
+| 3 | Latch bit 5 no longer turns the drives off | IC49 pin 15 is cut from IC42 pin 13. IC42 pin 13 goes to IC43 pin 33, so only a reset turns off the decoder. |
+| 4 | Latch bit 5 starts the sector timing | IC49 pin 15 to IC27 pin 2. IC3 pin 3 is cut from it. |
+| 5 | The **motor bit** selects the loop path of the self-test | IC40 pin 14 moves from IC49 pin 15 (latch bit 5) to IC49 pin 5 (latch bit 1). |
+| 6 | Motor on, in place of drive select 4 | IC48 pin 12 moves from J1 pin 8 to J1 pin 22. IC42 pin 4 is cut from J1 pin 22. |
+| 7 | Side select on its own pin, **only on a two-sided board** | IC48 pin 10 to J1 pin 38. The same output still drives J1 pin 24, the direction. |
+| 8 | Read clock oscillator at 500 kHz, not 1 MHz | C9 and C10 (about 260–270 pF in all) become one 470 pF |
+| 9 | Longer read pulse | C2 changes from 22 pF to a part marked 100K, probably 100 pF |
+| 10 | One-sided strap | IC50 pin 15 to ground (§13.5) |
+| 11 | A short pulse from IC27B clocks the data window | wires between IC40, IC27, IC28, IC39 and IC41 |
+| 12 | No read pulse during a reset | IC29 pin 8 to IC38 pin 3 |
 
-The three modification drawings are not in the archive. Sections 3 to 5 describe the 8" board. They are
-probably true of the 5.25" board except for those three points.
+- Sections 3 to 5 describe the 8" board. They are also true of the 5.25" board, except for this table.
+- All boards found have the date 1978. A Rev D board has its revision marked. An older board has no
+  revision mark, and its test points have other numbers (§15).
+- An 035095 in a board without the modifications should always give error 8Ah (FDC Manual p. 13).
+- ⚠ With two sides selected but no wire for modification 7, a write to side 1 goes to side 0, with no error.
 
 ## 3. Hardware (8" board)
 
@@ -87,6 +125,8 @@ probably true of the 5.25" board except for those three points.
 - There is **no floppy controller chip**. The ROM does the steps, the sector search and the retries.
 - Jumper X selects a 2652. Jumper Y puts +12 V on pin 1 for a 5025.
 - Sheet 4 gives RAM jumpers M1, M6 and M13 for five groups of 8K and 16K chips.
+- All eight RAM chips must be of one type, and jumper post C must match (FDC Manual p. 5): C to L for a 2108
+  or 2109 marked A6L, C to H for one marked A6H, C to 16 for a 2116 or 2117.
 - IC12 also holds data that is not in the archive. An emulation does not need it, because write
   compensation does not change the bits.
 
@@ -101,7 +141,7 @@ probably true of the 5.25" board except for those three points.
 | 0C00–0FFF | status port, read only |
 | 1000–7FFF | RAM. A14 is not decoded. |
 
-With 16K chips, RAM is continuous from 1000h to 4FFFh, and 5000–7FFF repeats 1000–3FFF. The cache code
+With 8K chips, RAM is 1000–2FFF (FDC Manual p. 17, and the 8" ROMs at 0046h–0061h, which find the size). With 16K chips, RAM is continuous from 1000h to 4FFFh, and 5000–7FFF repeats 1000–3FFF. The cache code
 agrees. Its index has room for 48 blocks of 256 bytes, which fills 2000–4FFF.
 
 The decode has no read or write term. A read of 0800–0BFF also clocks the latch. A write to 0C00–0FFF
@@ -155,7 +195,7 @@ Read data source (sheet 1, IC40):
 | 4 | `WRITE PROTECT-` | 34 |
 | 5 | `DISK CHANGE-` | 2 |
 | 6 | `TWO SIDED-` | 6 |
-| 7 | `RXA` | none: "receiver active" from the 2652, 1 = active |
+| 7 | `RXA` | none: "receiver active" from the 2652, 1 = active. The FDC Manual (p. 18) calls it "receive data available". |
 
 Bits 0–6 are 0 when the signal is true. A **1 in bit 6 means a one-sided disk**. `Cache.TX` reads it in
 the same way.
@@ -233,11 +273,11 @@ RAM for as long as it wants.
 | 1FE5 | `SECTS` | number of sectors, 1–8 |
 | 1FE6 | `COMMAND` | see below |
 | 1FE7 | `STATUS` | FFh = start and busy. Another value is the result. |
-| 1FE8 | none | "was RAW" |
+| 1FE8 | none | "was RAW" (read after write). Its use depends on the ROM version (§14). |
 | 1FE9 | `TRIES` | attempts before an error, set to 10 |
 | 1FEA | `TRIES1` | attempts left. `TRIES` − `TRIES1` = attempts used |
 | 1FEB–1FED | | counts of soft errors 2, 3 and 4 (`DISK-TEST.TX`) |
-| 1FEE | `DTYPE` | after any command: 00h = two sides, 40h = one side |
+| 1FEE | `DTYPE`, or `SSIDE` | after any command: 00h = two sides, 40h = one side |
 | 1FEF | | free byte. The host uses it to find the board. |
 
 ### Commands
@@ -247,7 +287,7 @@ RAM for as long as it wants.
 | 0 | Write |
 | 1 | Read |
 | 2 | Initialize the disk: write a preamble on all sectors, then write and verify a pattern |
-| 3 | Read, and keep the sectors in the cache |
+| 3 | Read, and keep the sectors in the cache. The ROM by itself does the same as for command 1 (FDC Manual p. 22). |
 | 4 | Run the Z80 code at 1000h |
 
 The host driver has a command 5, "disk size". The board does not get it. The host reads one sector with
@@ -327,6 +367,7 @@ ROM version. The ROM also uses 1C0Dh–1C12h and 1C13h–1C1Ch (§13.3).
 | F9 | `READSTART` | host: begin a read |
 | F8 | `WRITESTART` | host: begin a write |
 | F7 | `EXEC1D00` | host: run code at 1D00h. The driver does not use it. |
+| F6 | | host: restart the ROM. It works only after a failed self-test (§13.4). |
 | CF | `WORKING` | Z80: command taken, and the host can prepare the next page |
 | 01–8A | | Z80: error code |
 | 00 | `DONE` | Z80: idle |
@@ -383,10 +424,10 @@ Only the end-of-disk test uses the result. An emulation must run the code as it 
 | | 8" | 5.25" |
 |---|---|---|
 | Tracks | 77 | 35 |
-| Sides | 1 or 2 | 2 |
+| Sides | 1 or 2 | 1 or 2 |
 | Host sectors on a track | 32 | 20 |
-| Physical sectors on a track | 32 ⚠ | 10, of 512 bytes each |
-| Capacity | 630,784 bytes a side | 358,400 bytes |
+| Physical sectors on a track | 32, of 256 bytes each | 10, of 512 bytes each |
+| Capacity | 630,784 bytes a side | 179,200 bytes a side |
 | Bit rate | 500,000 | 250,000 |
 
 - The Schematic gives the 8" bit rate: 4 MHz ÷ 8 = 500 kHz. The *User's Manual* (p. 165) gives the
@@ -395,28 +436,64 @@ Only the end-of-disk test uses the result. An emulation must run the code as it 
   bits, as MFM does.
 - The disks are **hard-sectored**. The board has a `SECTOR-` input, and the bit clock restarts at each
   pulse.
-- ⚠ 32 physical sectors of 256 bytes is a conclusion, not a quotation. At 500,000 bits a second and
-  360 turns a minute, 1/32 of a turn is 325 bytes. That holds 256 bytes and a preamble.
 - A 5.25" physical sector holds two host sectors. To write one, the board must have the other. The
   *User's Manual* says that this controller "buffers tracks".
 - ⚠ The *User's Manual* gives three capacities for the 5.25" disk: 357,400, 358,400 and 358,600 bytes.
-  1400 sectors × 256 = 358,400.
+  1400 sectors × 256 = 358,400, and the FDC Manual (p. 4) agrees.
 - For the 5.25" disk, the order of the sectors and sides, the sync, the header and the CRC are in §13.5.
-  For the 8" disk they are still unknown.
 
-## 10. Drive connector J1 (8" board)
+### The 8" track
 
-| Pin | Signal | Pin | Signal |
+From the FDC Manual (p. 16). The track, side and header rows were also checked in the "Dwight" ROM (§14).
+
+| | Two sides | One side |
+|---|---|---|
+| Track | LSN ÷ 64 | LSN ÷ 32 |
+| Side | bit 5 of the LSN | 0 |
+| Sector | LSN mod 32 | LSN mod 32 |
+
+For example, LSN 1000 is on track 15, side 1, sector 8 of a two-sided disk. It is on track 31, sector 8 of a
+one-sided disk.
+
+| Part of a physical sector | Bytes |
+|---|---|
+| header | track, NOT track, sector, NOT sector |
+| data | 256. There is no checksum byte from the host. |
+
+- The sector number in the header is 0–31 on side 0 and **32–63 on side 1**. A read from the wrong side gives
+  error 02h.
+- There is one physical sector after each of the 32 holes, in order, with no interleave.
+- The ROM finds a sector by the header of the sector **before** it. A new disk therefore has to be formatted
+  first. Command 2 writes all headers with zeros as data, then checks each track.
+- The header order is the reverse of the 5.25" header, which has the sector first (§13.5).
+
+## 10. Drive connector J1
+
+J1 has 40 pins. The 8" column is from the Schematic, and the 5.25" column is from the FDC Manual (p. 34). For
+5.25" drives, pin 1 of a 34-pin cable goes on J1 pin 7. **The cable pin is the J1 pin minus 6.** All signals
+are active low.
+
+| J1 | Cable | 8" board | 5.25" board |
 |---|---|---|---|
-| 2 | `DISK CHANGE-` | 20 | `DRIVE SELECT 3-` |
-| 4 | +8 V through 470 ohms | 22 | `DRIVE SELECT 4-` |
-| 6 | `TWO SIDED-` | 24 | `DIRECTION SEL-` / `SIDE SELECT-` |
-| 8 | `HEAD LOAD-` | 26 | `STEP-` |
-| 10 | `INDEX-` | 28 | `WRITE DATA-` |
-| 12 | `READY-` | 30 | `WRITE GATE-` |
-| 14 | `SECTOR-` | 32 | `TRACK 00-` |
-| 16 | `DRIVE SELECT 1-` | 34 | `WRITE PROTECT-` |
-| 18 | `DRIVE SELECT 2-` | 36 | `READ DATA-` |
+| 2 | | `DISK CHANGE-` | 77-track strap, IC50 pin 13 |
+| 4 | | +8 V through 470 ohms | |
+| 6 | | `TWO SIDED-` | one-sided strap, IC50 pin 15 |
+| 8 | 2 | `HEAD LOAD-` | not used |
+| 10 | 4 | `INDEX-` | slow timing strap, IC50 pin 4 |
+| 12 | 6 | `READY-` | not used by the ROM |
+| 14 | 8 | `SECTOR-` | index and sector holes |
+| 16 | 10 | `DRIVE SELECT 1-` | drive select 1 |
+| 18 | 12 | `DRIVE SELECT 2-` | drive select 2 |
+| 20 | 14 | `DRIVE SELECT 3-` | drive select 3 |
+| 22 | 16 | `DRIVE SELECT 4-` | motor on |
+| 24 | 18 | `DIRECTION SEL-` / `SIDE SELECT-` | direction |
+| 26 | 20 | `STEP-` | step |
+| 28 | 22 | `WRITE DATA-` | write data |
+| 30 | 24 | `WRITE GATE-` | write gate |
+| 32 | 26 | `TRACK 00-` | track 0 |
+| 34 | 28 | `WRITE PROTECT-` | write protect |
+| 36 | 30 | `READ DATA-` | read data |
+| 38 | 32 | not used | side select, with modification 7 (§2) |
 
 ## 11. Error messages
 
@@ -428,14 +505,23 @@ as 03*nn*, with the same *nn*.
 | 01–06 | as in §6 | the same names |
 | 07 | no controller (from the host) | no controller (from the host) |
 | 08 | | page checksum error |
-| 09 | | ⚠ "no such drive" in SPG, "bad track 0 switch" in the Confidence Manual |
-| 0A | | controller error |
-| 0B | | seek error |
-| 0C | | controller self-check error |
+| 09 | | track 0 not found ⚠ |
+| 0A | | controller error (SPG) |
+| 0B | | seek error: the header has the wrong track |
+| 0C | | internal error of the ROM |
+| 0D | | side 1 was wanted, and side 0 was found |
+| 0E | | side 0 was wanted, and side 1 was found |
 | 80 | ROM (IC33) | ROM (IC33) |
 | 81 | 2652 (IC43) | |
 | 82–89 | RAM, bit 0 to bit 7 | 82 only, with the bad bits in `Badbyte` |
 | 8A | data loop | read clock (phase-locked loop) |
+
+⚠ For error 09, SPG says "no such drive" and the Confidence Manual says "bad track 0 switch". ROM 035095
+settles it: 06B6h gives 09h when the track 0 signal does not change after the steps. The FDC Manual (p. 14)
+agrees with the ROM.
+
+**A write does not find a side select fault.** The ROM writes side 1 data on side 0 and verifies it with no
+error. The fault shows as error 0Eh when LSN 0–699 are read later (FDC Manual p. 14).
 
 ⚠ For RAM bits 0 to 7, the Confidence Manual gives IC22 to **IC29** on the 8" board. It gives IC22 to
 **IC15** on the 5.25" board. The Schematic has RAM in IC22 to IC15 and logic chips in IC23 to IC29. The 8" list
@@ -443,15 +529,12 @@ is wrong.
 
 ## 12. What is missing
 
-The ROM dumps and the 2652 data sheet are found (§13 and [Signetics 2652 MPCC](Signetics%202652%20MPCC.md)).
-Still missing:
-
-1. A disk image of either size. No 5.25" double density disk is known to exist.
-2. The three drawings that change the board for 5.25" drives. §13 reads what the ROM needs from them, but
-   bit 5 of the latch and the loop path of the self-test stay inferred (§13.6, §13.7).
-3. A measurement of the 5.25" board's Z80 clock. §13.2 gets 2 MHz from arithmetic only.
-4. The *Theory of Operation* manuals of the two controllers. SPG p. 123 names them.
-5. A reading of the 8" ROM 035035, and why its two dumps differ.
+1. A disk image of either size. No original 5.25" double density disk is known to exist.
+2. The *Theory of Operation* manuals of the two controllers. SPG p. 123 names them. FDC Manual chapter 7 is
+   a new text on the same subject.
+3. The three PolyMorphic drawings for the 5.25" modification. The list in §2 was traced from boards.
+4. A test on hardware of a two-sided 5.25" board, and of the 8" board.
+5. A full reading of the 8" ROM 035035 (§14).
 
 ## 13. The 5.25" controller program (ROM 035095)
 
@@ -470,7 +553,8 @@ listing here unless it is credited to his notes.
 ### 13.2 The Z80 clock is 2 MHz
 
 The Schematic (drawing 106271, sheet 3) is the 8" board: Y1 4 MHz → IC54 (74S124) → IC47 → φ, with no divider.
-The 5.25" board's ROM needs a slower clock. Three timing loops agree on 2 MHz:
+On the 5.25" board, half of IC39 divides the 4 MHz by 2 (§2, modification 1). Two converted boards were traced
+to find this. Three timing loops in the ROM agree with 2 MHz:
 
 | Loop | T-states | At 2 MHz | At 4 MHz |
 |---|---|---|---|
@@ -484,7 +568,13 @@ be longer than 20 ms. Only 1.48–2.47 MHz meets both, and 4 MHz ÷ 2 is the sim
 motor-on delays in the drive tables (03E8h = 1000, 00FAh = 250) are counts of the 0775h loop, and they are
 round numbers of milliseconds at 2 MHz.
 
-⚠ This is arithmetic, not a measurement. A wrong clock in this range can still boot.
+| Clock (FDC Manual p. 19) | 5.25" | 8" |
+|---|---|---|
+| Z80 | 2 MHz | 4 MHz |
+| read clock reference, Z80 clock ÷ 4 | 500 kHz | 1 MHz |
+| write bit rate, Z80 clock ÷ 8 | 250 kbps | 500 kbps |
+
+One byte takes 64 Z80 clocks on both boards: 32 µs on the 5.25" board and 16 µs on the 8" board.
 
 ### 13.3 Memory
 
@@ -502,8 +592,9 @@ round numbers of milliseconds at 2 MHz.
 | 1F00–3313 | track buffer: 10 × 514 bytes, physical sector *p* at 1F00h + *p* × 514 |
 
 The power-up RAM test (0031h–0063h) writes and reads 1FFFh bytes from 1C05h, to 3C03h, in two passes
-with opposite patterns. RAM must therefore reach at least 3C03h. The bad bits go to 1C06h, and the error is
-82h.
+with opposite patterns. That is 8191 bytes. With 8K chips, addresses 3000h–3C03h repeat 1000h–1C03h, so the
+test covers all of the RAM except the status byte, 1C04h. Therefore 8K chips are enough. The bad bits go to
+1C06h, and the error is 82h.
 
 ### 13.4 Power-up and the main loop
 
@@ -516,11 +607,14 @@ with opposite patterns. RAM must therefore reach at least 3C03h. The bad bits go
    on: it calls 034Bh, which sets the 10 entries of 1C13h–1C1Ch to 00h (empty). It writes nothing: a write
    command writes each track before it answers (0427h is called inside the transfer, 025Ah). Mike Douglas's
    notes call 034Bh a write-back; the listing does not agree. When status bit 6 = 1 it
-   then steps the head of each of units 1–3 **in**, to cylinder tracks-per-side (35, one past the data).
+   then steps the head of each of units 1–3 **in**, to cylinder tracks-per-side + 1 (**36**, the 37th cylinder).
    Last, latch bits 7, 6 and 1 ← 1: no unit (drive select 4) and motor off. 0780h steps the heads back out
-   when the motor next turns on. ⚠ A drive must therefore have at least 36 cylinders.
+   when the motor next turns on. ⚠ A drive must therefore have at least **37 cylinders** on a two-sided board.
+   (064Ch loads tracks-per-side, and 065Dh stops only when it is less than the cylinder. FDC Manual pp. 5 and
+   10 agree.)
 5. **After a power-up error (009Bh):** 1C04h holds the error code. The Z80 looks only for F6h (restart at
-   0000h) and F7h (call 1D00h, then 1C04h ← 00h).
+   0000h) and F7h (call 1D00h, then loop with the code 00h in 1C04h). In the main loop, F6h is not a restart.
+   It is taken as a read or write request, and usually gives error 01h.
 
 | Command (0137h) | Action |
 |---|---|
@@ -551,38 +645,66 @@ the track check. Writes go to the sectors in hole order (1:1).
 
 **Read (03A6h, 03D0h):** port 4 ← 0Bh, wait for the next hole, latch bit 4 ← 0. Wait up to 255 polls
 for status bit 7 (RxA). Read the 4 header bytes: *p* < 0Ah, NOT *p* and NOT *T* must match, else error 02h.
-*T* must equal the wanted track, else error 0Bh (0423h). Read and ignore the 3 gap bytes. Read 514 bytes
-with `INIR` into the track buffer, then port 1: **bit 7 = 0 is error 03h** (CRC). Any header that comes is
+*T* must equal the wanted track, else the result is 0Bh (0423h), and 06C1h can change it (below). Read and
+ignore the 3 gap bytes. Read 514 bytes with `INIR` into the track buffer, then port 1: **bit 7 = 0 is error 03h** (CRC). Any header that comes is
 taken; the order does not matter.
+
+**A wrong track (06C1h).** The ROM adds 1 to the seek error count, 1C0Ch, and compares *T* with the wanted track:
+
+| *T* in the header | Error | Meaning |
+|---|---|---|
+| wanted track − tracks-per-side | 0Dh | side 1 was wanted, and side 0 was found |
+| wanted track + tracks-per-side | 0Eh | side 0 was wanted, and side 1 was found |
+| any other | 0Bh | wrong track |
+
+The ROM returns to track 0, seeks again and retries. It reports the error when the seek tries are used up.
 
 **Drive tables (00E4h–0105h), 6 bytes, copied to 1C0Dh:**
 
-| Address | Chosen when (status port) | Bytes | Tracks a side |
-|---|---|---|---|
-| 07ECh | bit 5 = 0 | 1E 4B 0A 4D, DC05h | 77 |
-| 07DAh | bit 5 = 1, bit 6 = 0 | 19 4B 0A 23, 03E8h | 35 |
-| 07E0h | bit 5 = 1, bit 6 = 1, bit 1 = 0 | 19 32 0F 23, 03E8h | 35 |
-| 07E6h | bit 5 = 1, bit 6 = 1, bit 1 = 1 | 05 23 0F 23, 00FAh | 35 |
+| ROM address | Name | Chosen when (status port) | Bytes | Step | Spin-up | Seek settle | Unit settle | Tracks a side |
+|---|---|---|---|---|---|---|---|---|
+| 07ECh | 77 tracks | bit 5 = 0 | 1E 4B 0A 4D DC 05 | 30 ms | 1500 ms | 10 ms | 75 ms | 77 |
+| 07DAh | one side | bit 5 = 1, bit 6 = 0 | 19 4B 0A 23 E8 03 | 25 ms | 1000 ms | 10 ms | 75 ms | 35 |
+| 07E0h | two sides, slow | bit 5 = 1, bit 6 = 1, bit 1 = 0 | 19 32 0F 23 E8 03 | 25 ms | 1000 ms | 15 ms | not used | 35 |
+| 07E6h | two sides, fast | bit 5 = 1, bit 6 = 1, bit 1 = 1 | 05 23 0F 23 FA 00 | 5 ms | 250 ms | 15 ms | not used | 35 |
 
-1C10h is the tracks a side, and 1C11h–1C12h the motor-on delay in ms (0780h). The first three bytes are
-probably the step, head settle and seek settle times (Mike Douglas's reading; 0741h uses 1C0Dh as a delay).
+The bytes go to 1C0Dh (step), 1C0Eh (unit settle), 1C0Fh (seek settle), 1C10h (tracks a side) and
+1C11h–1C12h (spin-up, low byte first). A host can change them there until the next reset. The unit settle
+delay runs only when status bit 6 = 0 (0763h).
+
+**The straps on IC50** select the table (FDC Manual pp. 6 and 10). The ROM chooses the table only at power-up
+or restart. It reads bit 6 again each time it uses it.
+
+| IC50 pin | Status bit | Grounded | Open |
+|---|---|---|---|
+| 13 | 5 | 77 tracks | 35 tracks |
+| 15 | 6 | one side, 700 sectors | two sides, 1400 sectors |
+| 4 | 1 | slow | fast (two sides only) |
+
+- **With no strap, the board is two-sided and fast.** The fast table fits the Tandon TM100-2. The TEAC
+  FD-55BV needs a 6 ms step and 400 ms spin-up, so the fast table is too fast for it.
+- The 77-track table fits the Micropolis 1015 MOD II, a one-sided drive. Pins 13 and 15 must both be grounded.
+  The size is then 1540 sectors. With pin 15 open the board reports 3080.
+- The strap settings apply to all three drives.
+- ⚠ **Spin-up = 36 × step makes the ROM wait about 66 s** on a two-sided board. 07D4h subtracts the time of
+  the steps out from the spin-up time, and 0775h counts a zero as 65,536. The four tables do not do this.
+- To change a table in the ROM, change the byte at 07FFh (ECh) also. The sum of the ROM must stay FFh.
 
 **The status port as 035095 reads it** (compare §4, the 8" table):
 
 | Bit | 035095 use | 8" Schematic |
 |---|---|---|
 | 0 | 0 = at track 0 (0693h, 06A9h) | `TRACK 00-` |
-| 1 | drive table choice only | `INDEX-` |
+| 1 | drive table choice only: 0 = slow, 1 = fast | `INDEX-` |
 | 2 | not read | `READY-` |
 | 3 | the holes: sector and index pulses on one line (0586h) | `SECTOR-` |
 | 4 | 0 = write protected, error 05h (0427h) | `WRITE PROTECT-` |
-| 5 | 0 = 8" table, 1 = 5.25" tables | `DISK CHANGE-` |
+| 5 | 0 = 77-track table, 1 = 35-track tables | `DISK CHANGE-` |
 | 6 | **1 = two sides**: size × 2 (0578h); also 0639h, 0763h, 0791h | `TWO SIDED-`, 1 = one side |
 | 7 | RxA, before a header (03E7h) and in the loop test | `RXA` |
 
-⚠ Bit 6 has the opposite sense from the 8" table. A 5.25" drive has no `TWO SIDED-` line, so the modified
-board probably holds the bit high. The 5.25" double-sided board must read 1 in bits 5 and 6. Which value
-bit 1 has on a real board is not known.
+⚠ Bit 6 has the opposite sense from the 8" table. On the 5.25" board, bits 1, 5 and 6 are straps and not drive
+signals. Each input has a pull-up of 150 ohms, so an open pin reads 1.
 
 ### 13.6 The control latch as 035095 writes it
 
@@ -596,8 +718,10 @@ bit 1 has on a real board is not known.
 | 5 | pulsed 1 then 0 each time a hole is found | 05DDh |
 | 6–7 | unit − 1, bit 6 = the low bit | 0756h |
 
-Power-up value DFh. ⚠ Bit 5 is `DRVEN-` on the 8" board. The 5.25" ROM never holds it at 1. What the
-pulse does on the modified board is not known. It may reset the sector pulse circuit.
+Power-up value DFh. ⚠ Bit 5 is `DRVEN-` on the 8" board. On the 5.25" board, the pulse starts the sector timing
+(§2, modifications 3 and 4). The index hole comes on the same line as the sector holes, in the middle of the
+last sector. The ROM finds the index hole by its spacing and gives no pulse for it, so the timing does not
+restart there (FDC Manual pp. 19 and 25).
 
 ### 13.7 The loop test at power-up (0065h–0099h)
 
@@ -605,16 +729,72 @@ Latch ← CEh (write gate on, `MM` = 0, bit 5 = 0), pulse bit 5, wait 2 ms. TSOM
 the 2652 sends SYNC fill (IDLE = 0). Wait up to 256 polls for RxA. The next two bytes from port 0 must both
 be 0Bh. Otherwise the error is 8Ah.
 
-⚠ By the 8" table (§4) the receiver hears the drive in this state, not the board's own data. The 8" ROM 035035
-runs the same test with latch 3Fh, which has `DRVEN-` = 1, as that table needs. The 5.25" board must
-connect the transmitter to the receiver in another way. **Inferred rule that fits every path in 035095:**
-while the write gate is on (bit 0 = 0), the receiver hears the transmitter. A real write never reads at
-the same time, so the rule changes nothing else.
+The 8" ROM runs the same test with latch 3Fh, which has `DRVEN-` = 1, as the 8" table needs (§4). On the 5.25"
+board, the motor bit selects the source in place of `DRVEN-` (§2, modification 5):
+
+| `MM` (bit 4) | Motor (bit 1) | Source of the read data |
+|---|---|---|
+| 0 | 0 = on | the drive |
+| 0 | 1 = off | the board's own write data |
+| 1 | either | the 500 kHz reference, for the read clock circuit |
+
+Latch CEh has the motor off, so the receiver hears the transmitter. ⚠ An earlier version of this file inferred
+that the **write gate** selects the loop. The traced wire (IC40 pin 14 to IC49 pin 5) shows that it is the motor
+bit.
+
+## 14. The two 8" ROMs (035035)
+
+Two versions of the 8" controller ROM are known. Neither has a version byte. The FDC Manual (p. 23) names them
+after the source of each dump, and says that "Dwight" is probably the later one. The rows marked † were checked
+in the dumps here. The rest is from the FDC Manual.
+
+| | "Dwight" | "DD-MS" |
+|---|---|---|
+| CRC32 of the 2048 bytes † | 45FBD241 | 122402A5 |
+| 8-bit sum of the 2048 bytes † | 00h | 00h |
+| Last byte (07FFh) † | 75h | 26h |
+| 1FE8h after power-up † | 12h | FFh |
+| Use of 1FE8h † | head settle count | verify after a write: 0 = no verify |
+| Verify after a write | always | unless 1FE8h is 0 |
+| Head settle count | 18, set by 1FE8h | 11, fixed |
+| Self-test codes † | 8Ah | 81h and 8Ah |
+| Two steps in before the search for track 0 | only if the position is not known | each time |
+| Settle time at track 0 | yes | no |
+
+The disk layout, the step time and the commands are the same in both. The step time is 3 ms on a two-sided disk
+and 10.75 ms on a one-sided disk. The host PROMs do not use 1FE8h. ⚠ The sum of these ROMs is 00h, but the sum
+of 035095 is FFh.
+
+## 15. Test ROMs and adjustment
+
+From FDC Manual chapter 10 and Appendix B, which adapt PolyMorphic's own 8" test procedure. The FDC Manual has
+the full steps and the loop back plugs. The test ROMs were not read here.
+
+| | Controller ROM (IC33) | Host PROM, 0400h | Host PROM, 0800h |
+|---|---|---|---|
+| 5.25" board | 035103 | 035104 | 035105 |
+| 8" board | 035106 | 035107 | 035108 |
+
+They are PolyMorphic's v2.1 test ROMs. The host also needs the 4.0 monitor PROM at 0000h.
+
+| Rev D | Older board | Signal |
+|---|---|---|
+| TP6 | TP2 | control voltage of the read clock, 4.0 to 4.2 V |
+| TP7 | TP3 | frequency of the read clock: 500 kHz (5.25") or 1 MHz (8"). C8 sets it. |
+| TP21 | TP1 | holds off the read clock input, IC38 pin 3 |
+| R7 | R3 | the 20K pot that sets the width of the read pulse |
+
+- ⚠ On a 5.25" board, do not ground TP21. Modification 12 makes it a driven output. The 8" procedure grounds it.
+- ⚠ On a Rev D board, do not ground TP1. It is a driven output, not the TP1 of the older board.
+- ⚠ A Rev D board has two posts marked 16 and two marked 21. The post 16 near IC47 is the Z80 clock, not the
+  RAM jumper. The correct TP21 is next to TPG, near J1.
 
 ## Quirks worth carrying
 
 - ⚠ **Two boards, two protocols.** The 8" board uses 1FE0–1FEF. The 5.25" board uses 1C00–1EFF. The 8.2
   PROMs have no code for the 5.25" board.
+- ⚠ **Two boards, two disk layouts.** The 8" disk alternates its sides on each track and has the track first in
+  the header. The 5.25" disk uses all of side 0 first and has the sector first in the header (§9, §13.5).
 - ⚠ **FFh means "busy" on the 8" board and "no board" on the 5.25" board.**
 - **The status byte is ordinary RAM.** Both processors read and write it, and the host clears it.
 - **`SECTS` can change during a read** when the cache is loaded (§8).
