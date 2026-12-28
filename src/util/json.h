@@ -32,6 +32,14 @@ public:
     Json(const char* s) : t_(T::Str), str_(s) {}
     Json(std::string s) : t_(T::Str), str_(std::move(s)) {}
 
+    // A number that was read, with the text it was read from. dump() writes that text back:
+    // a double holds a whole number exactly only up to 2^53, and a JSON-RPC client matches a
+    // reply to its request by the `id` it sent (issue #1072).
+    static Json number(double n, std::string text) {
+        Json j(n);
+        j.str_ = std::move(text);
+        return j;
+    }
     static Json arr() {
         Json j;
         j.t_ = T::Arr;
@@ -78,7 +86,7 @@ public:
 private:
     T t_ = T::Null;
     double num_ = 0;
-    std::string str_;
+    std::string str_;  // T::Str: the string. T::Num: the text it was parsed from, or empty.
     std::vector<Json> arr_;
     std::map<std::string, Json> obj_;
 };

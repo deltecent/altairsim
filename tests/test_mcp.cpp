@@ -2165,6 +2165,99 @@ void test_mcp() {
               "into a later, unrelated request");
     }
 
+    SECTION("JSON: a number that was parsed is written back as it was read (#1072)");
+    {
+        Json        j;
+        std::string err;
+        for (const char* t : {"1766893778123456", "1766893778.123456", "12345678901234567890",
+                              "9007199254740993", "-9223372036854775807", "999999999999999",
+                              "0", "-5", "0.1", "1.0", "1e3", "1E+3", "2.5e-7", "1e999"}) {
+            CHECK(Json::parse(t, j, err) && j.dump() == t,
+                  (std::string(t) + " comes back as " + j.dump()).c_str());
+            const std::string nested = std::string(R"({"a":[)") + t + R"(,"x"],"id":)" + t + "}";
+            CHECK(Json::parse(nested, j, err) && j.dump() == nested,
+                  (nested + " comes back as " + j.dump()).c_str());
+        }
+
+        CHECK(Json::parse("1766893778123456", j, err) && j.integer() == 1766893778123456LL,
+              "the value is still there for integer()");
+        CHECK(Json::parse("2.5e-7", j, err) && j.num() == 2.5e-7, "and for num()");
+        CHECK(j.str("none") == "none", "a number is not a string: str() gives the default");
+
+        // Read, although JSON has no such form. The value goes back out as JSON writes it.
+        for (const auto& [t, want] : std::map<std::string, std::string>{
+                 {"0x10", "16"}, {"+5", "5"}, {"01", "1"}, {"5.", "5"}, {".5", "0.5"}})
+            CHECK(Json::parse(t, j, err) && j.dump() == want,
+                  (t + " is written back as " + want + ", got " + j.dump()).c_str());
+        for (const char* t : {"nan", "inf", "-inf", "infinity", "+1e999"})
+            CHECK(!Json::parse(t, j, err),
+                  (std::string(t) + " is refused: JSON cannot write it back").c_str());
+
+        // A number the simulator made, such as a T-state count.
+        CHECK(Json(1766893778123456LL).dump() == "1766893778123456",
+              "a count above 1e15 keeps every digit");
+        CHECK(Json(1LL << 60).dump() == "1152921504606846976",
+              "and so does one with more than 17 digits");
+        CHECK(std::strtod(Json(1.0 / 3).dump().c_str(), nullptr) == 1.0 / 3,
+              "a fraction reads back as the same value");
+    }
+
+    SECTION("MCP: a reply has the id of its request, digit for digit (#1072)");
+    {
+        Machine m;
+        for (const std::string id : {"1766893778123456", "1766893778.123456",
+                                     "12345678901234567890", "\"abc\"", "7"}) {
+            auto lineFor = [&](const std::string& rest) {
+                std::istringstream in(R"({"jsonrpc":"2.0","id":)" + id + "," + rest + "}\n");
+                std::ostringstream out;
+                runMcp(m, in, out, "");
+                return out.str();
+            };
+            const std::string want = "\"id\":" + id + ",";
+            CHECK(lineFor(R"("method":"ping")").find(want) != std::string::npos,
+                  (id + " comes back in a result").c_str());
+            CHECK(lineFor(R"("method":"nosuch")").find(want) != std::string::npos,
+                  (id + " comes back in an error").c_str());
+            CHECK(lineFor(R"("method":"tools/call","params":{"name":"status","arguments":{}})")
+                          .find(want) != std::string::npos,
+                  (id + " comes back from status, which the reader thread answers").c_str());
+        }
+    }
+
+    SECTION("MCP: a cancel for a different long id does not stop the run (#1072)");
+    {
+        Machine m;
+        if (!loadAltmon(m)) return;
+        LiveMcp mcp(m);
+        mcp.call("run", R"({"from":63488,"until":"ALTMON","timeout_ms":4000})");
+        mcp.call("monitor", R"({"command":"SET cpu0 idle=off"})");
+
+        // Each pair is the id of the run, and one that is not. The first pair has the same
+        // first 6 digits. The second is one double: only the text tells the two apart.
+        for (const auto& [id, other] : std::vector<std::pair<std::string, std::string>>{
+                 {"1766893778123456", "1766893999999999"},
+                 {"12345678901234567890", "12345678901234567891"}}) {
+            CHECK(waitForWorker(mcp.feedBuf, mcp.sinkBuf, false), "the worker is idle");
+            mcp.feedBuf.feed(R"({"jsonrpc":"2.0","id":)" + id +
+                             R"(,"method":"tools/call","params":{"name":"run",)"
+                             R"("arguments":{"timeout_ms":60000}}})" "\n");
+            CHECK(waitForWorker(mcp.feedBuf, mcp.sinkBuf, true), "the run is in flight");
+            auto cancel = [&](const std::string& target) {
+                mcp.feedBuf.feed(R"({"jsonrpc":"2.0","method":"notifications/cancelled",)"
+                                 R"("params":{"requestId":)" + target + "}}\n");
+            };
+            const std::string want     = "\"id\":" + id + ",";
+            auto              answered = [&] {
+                return mcp.sinkBuf.text().find(want) != std::string::npos;
+            };
+            cancel(other);
+            CHECK(!waitFor(answered, 500),
+                  ("a cancel for " + other + " leaves " + id + " running").c_str());
+            cancel(id);
+            CHECK(waitFor(answered, 30000), ("a cancel for " + id + " stops it").c_str());
+        }
+    }
+
     SECTION("MCP: status answers out of band, from a published slice-boundary snapshot, "
             "even while a run is mid-flight (#490)");
     {

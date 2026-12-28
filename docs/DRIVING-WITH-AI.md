@@ -403,10 +403,10 @@ A `run` ends by itself at `timeout_ms`. Two things stop it sooner, and both retu
 `stopped: "interrupted"` with what the guest printed so far:
 
 - **Cancel the request.** Send the standard `notifications/cancelled` with the request id of the
-  `run`. The server reads its input while a `run` goes on, so it sees the cancel at once. A cancel
-  that names another request, or that arrives after the `run` returned, is ignored, and it never
-  applies to the next call. Other requests sent during a `run` wait, and are answered in order after
-  it returns.
+  `run`. Write the id as the request did: `5.0` does not match `5`. The server reads its input
+  while a `run` goes on, so it sees the cancel at once. A cancel that names another request, or
+  that arrives after the `run` returned, is ignored, and it never applies to the next call. Other
+  requests sent during a `run` wait, and are answered in order after it returns.
 - **Send the process a `^C`** (`kill -INT`). The first `^C` is caught and only interrupts the `run`.
   A second `^C` before the server has reported the first one ends the server. A server started in
   the background, or with `nohup`, ignores `^C`.
