@@ -558,6 +558,11 @@ void sound() {
         const Pcm p = g.aud.only();
         CHECK(peak(p) > 8000, "the step is heard");
         CHECK(p.size() > 4000 && peak(p, p.size() - 2000) <= 1, "and the capacitor takes it to zero");
+        // C33 and C34 are in parallel: 500 uF into 8 ohms is 4 ms. 1/e of the step is left then.
+        const size_t top = (size_t)(std::max_element(p.begin(), p.end()) - p.begin());
+        const size_t at  = top + 44100 * 4 / 1000;
+        const double left = at < p.size() ? (double)p[at] / p[top] : 0;
+        CHECK(left > 0.35 && left < 0.39, "with the time constant of both capacitors");
         g.go(2000000, 20000);
         const size_t n = g.heard();
         g.go(2000000, 20000);

@@ -103,9 +103,9 @@ public:
     // The color clock divided by two, by U15.
     static constexpr uint32_t kPsgHz = 1789772;
 
-    // The speaker's capacitor (250 uF) and the speaker (8 ohms) make a high-pass filter. This
-    // is its corner. The manual gives both parts, and not how they connect.
-    static constexpr double kSpeakerCornerHz = 1.0 / (2 * 3.14159265358979 * 8 * 250e-6);
+    // C33 and C34 (250 uF each, in parallel) and the speaker (8 ohms) make a high-pass filter
+    // after the amplifier. This is its corner, 39.8 Hz. From the schematic, PN 1002.
+    static constexpr double kSpeakerCornerHz = 1.0 / (2 * 3.14159265358979 * 8 * 500e-6);
 
     // The number of frames that have ended by tick `tick` of the 2 MHz bus clock, and the
     // first tick at which `frame` frames have. Exact, with no drift.
