@@ -655,6 +655,7 @@ uint8_t Bus::memRead(uint16_t addr, uint8_t status) {
     BusCycle c{Cycle::MemRead, addr, 0, s.phantom};
     c.status = status;  // the master's asserted word; settle() ORs the fallback base on
     unclaimed_ = (s.who == nullptr);
+    contended_ = false;  // a slow page is the only one with two drivers
     responder_ = s.who;
     uint8_t v = s.who ? s.who->read(c) : 0xFF;  // floating bus (DESIGN.md 4.6.1)
     c.data = v;                                 // what got driven -- see settle()
@@ -673,6 +674,7 @@ void Bus::memWrite(uint16_t addr, uint8_t data, uint8_t status) {
     BusCycle c{Cycle::MemWrite, addr, data, s.phantom};
     c.status = status;  // the master's asserted word; settle() ORs the fallback base on
     unclaimed_ = (s.who == nullptr) && !latchedOnBoard(c);
+    contended_ = false;  // a slow page is the only one with two drivers
     responder_ = s.who;
     // Nobody latched it. The byte is simply gone -- the write half of the floating
     // bus, and what a guest write to ROM does. No rule about ROM was needed.
@@ -691,6 +693,7 @@ uint8_t Bus::ioRead(uint8_t port, uint8_t status) {
     BusCycle c{Cycle::IoRead, port, 0, false};
     c.status = status;  // the master's asserted word; settle() ORs the fallback base on
     unclaimed_ = (s.who == nullptr);
+    contended_ = false;  // a slow page is the only one with two drivers
     responder_ = s.who;
     uint8_t v = s.who ? s.who->read(c) : 0xFF;
     c.data = v;  // what got driven -- see settle()
@@ -710,6 +713,7 @@ void Bus::ioWrite(uint8_t port, uint8_t data, uint8_t status) {
     BusCycle c{Cycle::IoWrite, port, data, false};
     c.status = status;  // the master's asserted word; settle() ORs the fallback base on
     unclaimed_ = (s.who == nullptr);
+    contended_ = false;  // a slow page is the only one with two drivers
     responder_ = s.who;
     if (s.who) s.who->write(c);
     if (unclaimedPolicy_ != Unclaimed::Silent && s.who == nullptr) reportUnclaimed(c);
