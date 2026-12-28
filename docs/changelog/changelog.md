@@ -36,6 +36,11 @@ video chip with 16 KB of its own RAM, and an AY-3-8910 sound chip.
   guest read the one byte `00`. Now it reads `C0 80`. The simulator refused `F4 90 80 80` as
   `U+110000`, and now the guest reads those four bytes. The `input` of `run` and `start` had the
   same fault.
+- Under `--mcp`, a reply has the `id` that the client sent, with every digit (issue #1072). Before, an
+  `id` of 16 digits or more, or with a fraction, came back with 6 digits: `1766893778123456` came back
+  as `1.76689e+15`. The client could not match the reply to its request. `notifications/cancelled`
+  used the same short number, so a cancel for one request could stop the `run` of another. Now the
+  cancel stops only the request with the same `id`.
 - A `]` in a `startup` command does not end the list. Before, with `"TYPE \"DIR [FULL]\\r\"",` on a
   line of its own, the list stopped at `[FULL]`, and the next line gave `expected key = value`.
   `CONFIG SAVE` writes one command on each line, so `CONFIG LOAD` refused the file that it wrote.

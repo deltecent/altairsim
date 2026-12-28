@@ -61,11 +61,18 @@ std::string Json::dump() const {
     case T::Null: o = "null"; break;
     case T::Bool: o = num_ != 0 ? "true" : "false"; break;
     case T::Num: {
+        // A number that was parsed goes out as it came in (json.h).
+        if (!str_.empty()) {
+            o = str_;
+            break;
+        }
+        // Whole and inside 64 bits (2^63): every digit. Anything else: 17 digits, which is
+        // enough to read back the same double.
         char b[40];
-        if (num_ == std::floor(num_) && std::fabs(num_) < 1e15)
+        if (num_ == std::floor(num_) && std::fabs(num_) < 9223372036854775808.0)
             std::snprintf(b, sizeof b, "%lld", (long long)num_);
         else
-            std::snprintf(b, sizeof b, "%g", num_);
+            std::snprintf(b, sizeof b, "%.17g", num_);
         o = b;
         break;
     }
@@ -187,6 +194,30 @@ struct P {
     }
 };
 
+// Is `t` a number as JSON writes one (RFC 8259)? strtod() reads more than that: a hex
+// number, a leading '+' or 0, "nan" and "inf".
+bool isJsonNumber(const std::string& t) {
+    size_t i      = 0;
+    auto   digits = [&] {
+        const size_t from = i;
+        while (i < t.size() && t[i] >= '0' && t[i] <= '9') ++i;
+        return i > from;
+    };
+    if (i < t.size() && t[i] == '-') ++i;
+    if (i < t.size() && t[i] == '0') ++i;
+    else if (!digits()) return false;
+    if (i < t.size() && t[i] == '.') {
+        ++i;
+        if (!digits()) return false;
+    }
+    if (i < t.size() && (t[i] == 'e' || t[i] == 'E')) {
+        ++i;
+        if (i < t.size() && (t[i] == '+' || t[i] == '-')) ++i;
+        if (!digits()) return false;
+    }
+    return i == t.size();
+}
+
 bool P::value(Json& out) {
     ws();
     if (i >= s.size()) {
@@ -279,7 +310,18 @@ bool P::value(Json& out) {
             err = "bad value";
             return false;
         }
+        const size_t from = i;
         i = (size_t)(end - s.c_str());
+        std::string text = s.substr(from, i - from);
+        if (isJsonNumber(text)) {
+            out = Json::number(d, std::move(text));
+            return true;
+        }
+        // Lenient about the rest (0x10, +5), except a value that JSON cannot write back.
+        if (!std::isfinite(d)) {
+            err = "bad value";
+            return false;
+        }
         out = Json(d);
         return true;
     }
