@@ -57,7 +57,7 @@ video chip with 16 KB of its own RAM, and an AY-3-8910 sound chip.
   fault.
 - `unit` in a `[[board.drive]]` table takes each number form that the User Manual gives. Before,
   `unit = 0x1` put the disk in drive 0, and `unit = $1` ended the program. Now both are drive 1.
-- A `unit` that a card with one drive does not have is an error. On an `hdsk`, which has one drive
+- A `unit` that a board with one drive does not have is an error. On an `hdsk`, which has one drive
   until you set `drives`, the simulator ignored a table with `unit = 5` and no `mount`. **A machine
   file that loaded before can be refused now.**
 - Under `--mcp`, a `mount` or a `disk_fault_add` with a very long drive number, as in
