@@ -128,6 +128,11 @@ The docs are part of the change under review, not a follow-up. Update whichever 
   a release unannounced. **A release removes the
   `## Unreleased` header.** If it is not there, add it: below the `---` rule, above the newest
   `## X.Y.Z`.
+  **Read all of `## Unreleased` before you write.** If an entry there covers the same subject
+  (the same command, board, file format or `--mcp`), extend or rewrite that entry. Do not add a
+  second one. Add a new entry only for a new subject. One entry is two to four lines, with one
+  example. Keep each issue number and each **can be refused now** warning when you merge
+  entries. Do not merge into a released section.
 
 Never commit a locally built PDF; CI builds them.
 
