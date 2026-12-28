@@ -74,6 +74,37 @@ void test_bus() {
     }
 
     {
+        // CONTENTION BELONGS TO ONE CYCLE. The flag must go out on the next clean cycle, or
+        // HISTORY and TRACE mark every later cycle as contended. Each kind of cycle is
+        // checked right after a contended one, because each has its own cached path.
+        Machine m;
+        std::string err;
+        auto* a = addMem(m, "mem0");
+        auto* b = addMem(m, "mem1");
+        a->addRegion(ram(0x0000, 0x2000), err);
+        b->addRegion(ram(0x0000, 0x1000), err);  // both drive 0000-0FFF; only mem0 has 1000-1FFF
+        m.power();
+
+        auto contend = [&m] {
+            m.bus.memRead(0x0500);
+            return m.bus.lastContended();
+        };
+
+        CHECK(contend(), "two RAMs drive 0500");
+        m.bus.memRead(0x1500);
+        CHECK(!m.bus.lastContended(), "a read that one board answers is not contended");
+        CHECK(contend(), "contended again");
+        m.bus.memWrite(0x1500, 0x42);
+        CHECK(!m.bus.lastContended(), "nor is a write that one board takes");
+        CHECK(contend(), "contended again");
+        m.bus.ioRead(0x40);
+        CHECK(!m.bus.lastContended(), "nor is an IN");
+        CHECK(contend(), "contended again");
+        m.bus.ioWrite(0x40, 0x42);
+        CHECK(!m.bus.lastContended(), "nor is an OUT");
+    }
+
+    {
         // #896. A board that takes a read from its own chip, with its data-in buffers off,
         // is the only driver of that read. A RAM under it drives DI and nobody hears it.
         // The RAM is FIRST in slot order, so slot order cannot be what picks the answer.

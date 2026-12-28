@@ -60,6 +60,10 @@
 // card needs no new bus concept to have LEDs: snoop() already hands a board every
 // cycle that crosses the bus, which is precisely what an LED on a bus line sees.
 //
+// The latch keeps only the LAST of them, and nobody reads it in the middle of a run
+// slice, so during a run the bus shows this card the last cycle of each slice and no
+// other (snoopsLastCycleOnly(), core/board.h). The lamps come out the same.
+//
 // THE STATUS WORD IS A BUS SIGNAL, AND THIS CARD FORWARDS IT -- it does not invent
 // it. snoop() copies BusCycle::status (core/bus.h) into the latch, verbatim: the same
 // 8080 status word the CPU latched at SYNC and the backplane carried. There is no
@@ -127,6 +131,7 @@ public:
     // effects, and it is worth being able to say we honor it.)
 
     bool wantsSnoop() const override { return true; }
+    bool snoopsLastCycleOnly() const override { return true; }
     void snoop(const BusCycle& c) override;
 
     std::vector<Property> properties() override;

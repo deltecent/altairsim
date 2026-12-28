@@ -1,8 +1,12 @@
 #include "test.h"
 
+#include "boards/mits-frontpanel.h"
 #include "boards/s100-memory.h"
 #include "core/debug.h"
 #include "core/machine.h"
+
+#include <sstream>
+#include <string>
 
 using namespace altair;
 
@@ -293,5 +297,58 @@ void test_dma() {
         RunResult r = g.m.debug.run(0);
         CHECK(r.why == StopReason::Breakpoint, "the DMA write tripped the breakpoint");
         CHECK(!g.m.bus.hlda(), "and pHLDA did not stay high with the run stopped");
+    }
+
+    SECTION("the front panel -- a DMA cycle that ends a run slice is on the lamps");
+    {
+        Rig g;
+        FrontPanelBoard fp;
+        fp.id = "fp0";
+        g.m.bus.attach(&fp);
+        g.load({0x00, 0x76});
+        g.m.cpu()->setPc(0);
+        g.dma.start(Rig::kSrc, Rig::kDst, Rig::kLen, /*cycleSteal=*/false);
+        g.m.debug.run(1);  // the NOP, then the whole burst
+        CHECK(fp.addressLamps() == Rig::kDst + Rig::kLen - 1 &&
+                  fp.dataLamps() == 0x40 + Rig::kLen - 1 && fp.busStatus() == 0,
+              "the lamps show the controller's last write, not the CPU's fetch");
+        g.m.bus.detach(&fp);
+    }
+
+    SECTION("HISTORY and TRACE name the board that drove a DMA cycle");
+    {
+        // The tracepoint is on the controller's own write, so TRACE starts in the middle of
+        // the run, on a DMA cycle, and that cycle is the first line.
+        Rig g;
+        g.load({0x00, 0x76});
+        g.m.cpu()->setPc(0);
+        std::ostringstream trace;
+        g.m.debug.traceTo(&trace, 0);
+        g.m.debug.traceOff();
+        g.m.debug.add(BreakKind::MemWrite, Rig::kDst, Rig::kDst, nullptr, BreakAction::TraceOn);
+        g.dma.start(Rig::kSrc, Rig::kDst, Rig::kLen, /*cycleSteal=*/false);
+        CHECK(g.m.debug.run(0).why == StopReason::Halted, "the tracepoint does not stop the run");
+
+        const auto& names = g.m.debug.boardHandles();
+        int dma = 0, cpu = 0;
+        bool named = true;
+        for (const auto& r : g.m.debug.history(100)) {
+            if (!r.dma) {
+                ++cpu;
+                if (r.master != -1) named = false;
+                continue;
+            }
+            ++dma;
+            if (r.master < 0 || names[(size_t)r.master] != "dma0") named = false;
+            if (names[(size_t)r.responder] != "mem0") named = false;
+        }
+        CHECK(dma == 2 * Rig::kLen, "a read and a write for every byte moved");
+        CHECK(cpu == 2, "and the CPU's two fetches");
+        CHECK(named, "dma0 drove the DMA cycles, the CPU drove its own, mem0 answered");
+
+        std::string first = trace.str().substr(0, trace.str().find('\n'));
+        CHECK(first.find("3000 = 40") != std::string::npos &&
+                  first.find("dma0     -> mem0  [DMA]") != std::string::npos,
+              "the trace starts on the write that turned it on");
     }
 }

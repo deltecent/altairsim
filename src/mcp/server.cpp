@@ -21,6 +21,7 @@
 #include "platform/localtime.h"
 #include "util/json.h"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -1223,6 +1224,8 @@ bool windowsNeedService() {
     return d && d->needsService();
 }
 
+std::atomic<uint64_t> g_freeRunNaps{0};  // see freeRunNaps()
+
 // #602: ONE SLICE OF THE FREE RUN, run by runMcp's worker when no request is waiting. The
 // stop rules are `run`'s (sliceStops); the pacing and the idle nap are the monitor RUN's
 // (runMachine), because a free run IS a RUN -- it has no `until` and no timeout, and it does
@@ -1305,6 +1308,7 @@ void freeRunSlice(Machine& m, McpSession& sess) {
     } else if (f.idleSince == clk::time_point{}) {
         f.idleSince = now;
     } else if (now - f.idleSince >= kIdleWarmup) {
+        ++g_freeRunNaps;
         f.nextSlice = now + kIdleNap;
         return;
     }
@@ -2685,6 +2689,8 @@ bool openToolLog(McpSession& sess, const std::string& spec, std::string& err) {
 }
 
 } // namespace
+
+uint64_t freeRunNaps() { return g_freeRunNaps.load(); }
 
 int runMcp(Machine& m, std::istream& in, std::ostream& out, const std::string& mirror,
            const std::string& log, const std::string& toolLog) {

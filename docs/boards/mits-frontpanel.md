@@ -92,10 +92,14 @@ All three PDFs are from **deramp.com** (authorized — `docs/sources.md`), under
 - **Decodes** `Cycle::IoRead` on port `0xFF`, and nothing else. Not memory, not `IoWrite`, not
   `IntAck`.
 - **`wantsSnoop()` is true.** The lamps are wired to the backplane — that is not a metaphor, it is
-  what an LED soldered to a bus line does — so the card watches every cycle and latches the
-  address, the data and the status. This needed **no new bus concept**: `snoop()` already existed
+  what an LED soldered to a bus line does — so the card latches the address, the data and the
+  status of the last cycle that went by. This needed **no new bus concept**: `snoop()` already existed
   (`core/board.h`), and it is the clocked half of the board interface, which is exactly where a
   latch belongs.
+- **`snoopsLastCycleOnly()` is true.** During a run, the bus calls `snoop()` once for each slice of
+  the run, with the last cycle of that slice. The lamps are read only after a slice ends, so they
+  show the same as if the board got every cycle. Outside a run, for example at a `DEPOSIT`, the board
+  gets every cycle.
 - **Interrupts:** none. The panel does not drive pin 73. (`STOP` is not an interrupt — it pulls
   `PRDY`, which is a different wire and a different idea.)
 - **Bus master:** no. See "Limitations".
@@ -115,7 +119,7 @@ is the only thing `power()` has to say.
 
 ### The lamps and the status word
 
-`snoop()` watches every settled bus cycle and latches the address- and data-bus lamps and the 8080
+`snoop()` latches the address- and data-bus lamps from the cycle that it gets, and the 8080
 **status word** — `BusCycle::status` (`core/bus.h`, `enum Status8080`) copied in **verbatim**, no
 `switch` on the cycle type and no lookup table. The status word is the 8080's, latched at SYNC and
 carried on the backplane; the CPU/bus layer is its emitter and this card is a forwarder. The

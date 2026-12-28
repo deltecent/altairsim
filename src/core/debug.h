@@ -7,7 +7,8 @@
 // maddening ways. They do not belong there:
 //
 //   BREAK IO / BREAK MEM / TRACE / HISTORY  are questions about BUS CYCLES, and
-//     the bus already shows every cycle to everyone watching (Bus::observe).
+//     the bus already shows every cycle to everyone watching (Bus::observe), and
+//     records them for HISTORY (Bus::beginRun).
 //     They are CPU-agnostic, they work against a DMA transfer as readily as
 //     against the processor, and the machinery already existed.
 //
@@ -244,36 +245,18 @@ public:
     bool tracing() const { return traceActive_ && traceSink_; }
     bool traceConfigured() const { return traceSink_ != nullptr; }
 
-    // A recorded cycle, for HISTORY and for formatting a trace line. Small by
-    // design -- a ring of these records is cheap enough to keep always, so the
-    // flight recorder has already caught what led up to a stop before you ask.
-    struct CycleRec {
-        Cycle type = Cycle::MemRead;
-        uint16_t addr = 0;
-        uint8_t data = 0;
-        bool dma = false;
-        bool contended = false;
-        uint64_t t = 0;   // clock T-state at the cycle
-        // WHO drove it and WHO answered, as INTERNED HANDLES -- indices into the
-        // debugger's board-name table, NOT pointers and NOT strings. A pointer would
-        // dangle once a board left the backplane; a string would allocate on every one
-        // of the 8192 records in an always-on ring. A small int does neither: the name
-        // is looked up once, at record time, and stored by number. -1 is "nobody" --
-        // the floating bus for `responder`, and the processor itself for `master`
-        // (a normal cycle originates at the CPU; only a DMA grant names a board here).
-        int16_t master = -1;     // who ORIGINATED the cycle: -1 = the CPU, else a DMA board
-        int16_t responder = -1;  // who ANSWERED it: -1 = nobody drove (floating bus)
-    };
+    // HISTORY's records live on the bus, which writes one for every cycle of a run (see
+    // Bus::beginRun). These are the debugger's view of them.
+    using CycleRec = altair::CycleRec;
 
     // The last `n` cycles, OLDEST FIRST. n past what is held returns all of it.
     std::vector<CycleRec> history(size_t n) const;
     void clearHistory();
 
-    // The board-name table the CycleRec handles index into. Its slot i is the id of
-    // the board interned as handle i; -1 handles resolve to a literal ("cpu" for the
-    // master, "--" for the responder) and never touch this. The monitor reads it to
-    // render HISTORY BUS; the observer passes it to formatCycle for a live TRACE line.
-    const std::vector<std::string>& boardHandles() const { return boardHandles_; }
+    // The board-name table the CycleRec handles index into; -1 handles resolve to a
+    // literal ("cpu" for the master, "--" for the responder) and never touch it. The
+    // monitor reads it to render HISTORY BUS; the observer passes it to formatCycle.
+    const std::vector<std::string>& boardHandles() const;
 
     // Render one recorded cycle the way TRACE and HISTORY both print it. `handles` is
     // boardHandles() -- passed in because this is static (a trace line and a HISTORY
@@ -350,7 +333,9 @@ public:
     static std::string haltedRefusal(const std::string& at);
 
 private:
-    bool armObserver();
+    // Start recording, and watch the cycles if TRACE or a cycle breakpoint needs them.
+    // `watchCycle`: a MEM/IO breakpoint is enabled.
+    void armObserver(bool watchCycle);
     void disarmObserver();
     void applyClockRequests();  // a guest's SET_CLOCK, applied between slices (#918)
 
@@ -365,8 +350,8 @@ private:
     // Grant pHLDA to any board pulling pHOLD (DESIGN.md 4.5), in slot order -- slot
     // order IS the daisy-chain priority, no arbitration register. Drives each granted
     // board's BusMaster while it keeps requesting, charging the stolen T-states to the
-    // clock. Called at every instruction boundary; inert (one boolean per board) when
-    // nobody wants the bus, which is every machine that has no DMA card in it.
+    // clock. Called at an instruction boundary, and only when Bus::holdPending() says that
+    // somebody wants the bus, which is never in a machine that has no DMA card in it.
     void serviceDma();
 
     Machine& m_;
@@ -403,9 +388,9 @@ private:
     // has no CPU registers to judge against, so a conditional breakpoint does not apply.
     std::vector<int> pendingCond_;
 
-    // One observer folds three jobs into a single call per cycle: record HISTORY,
-    // emit a TRACE line, and match cycle breakpoints. This decides whether a cycle
-    // passes the current TRACE mask (empty mask -> everything).
+    // One observer folds two jobs into a single call per cycle: emit a TRACE line, and
+    // match cycle breakpoints for DMA. This decides whether a cycle passes the current
+    // TRACE mask (empty mask -> everything).
     bool traceShows(const CycleRec&) const;
 
     // TRACE's configuration (where, and what it keeps) and, separately, whether it is
@@ -420,38 +405,7 @@ private:
     // backplane carries no such tag, bus.h), but the loop that GRANTED the bus knows.
     bool inDma_ = false;
 
-    // Which board holds the bus right now, while inDma_ is true. serviceDma() sets it
-    // before it drives a granted master, so the observer can name WHO originated a DMA
-    // cycle (the CPU needs no entry -- a non-DMA cycle's master is always the CPU).
-    Board* dmaMaster_ = nullptr;
-
-    // The interning table behind CycleRec's `master`/`responder` handles. A board's id
-    // string is stored ONCE, the first time it drives or answers during a run, and the
-    // ring keeps only the small index -- so the always-on recorder never allocates per
-    // cycle and never holds a pointer that could dangle after a board is removed.
-    //
-    // boardHandles_ is the handle -> id table; it only ever GROWS (a ring record from an
-    // earlier run must still resolve), so handles are stable across runs. internPtrs_ is
-    // the pointer -> handle map used to answer "have I seen this board this run?"; it is
-    // rebuilt each run (armObserver clears it) because a raw Board* is only good for the
-    // run that produced it. internMru_/internMruH_ are a one-entry cache in front of it:
-    // consecutive cycles overwhelmingly hit the same board (a loop hammering one RAM
-    // card), so the common case is a single pointer compare and no scan at all.
-    std::vector<std::string> boardHandles_;
-    std::vector<std::pair<Board*, int>> internPtrs_;
-    Board* internMru_ = nullptr;
-    int internMruH_ = -1;
-    int internBoard(Board* b);
-
-    // HISTORY's ring. Fixed capacity, overwrite-oldest -- a flight recorder, always
-    // running while the machine runs, so it has the run-up to a stop without anyone
-    // having had to ask in advance. Below capacity the records sit in order at the
-    // front; once full, ringHead_ is the oldest and the ring wraps.
-    static constexpr size_t kHistoryCap = 8192;
-    std::vector<CycleRec> ring_;
-    size_t ringHead_ = 0;
-
-    // The CPU instruction recorder -- the sibling of the bus ring above, and it runs on
+    // The CPU instruction recorder -- the sibling of the bus's cycle ring, and it runs on
     // the same terms: always on while the machine runs, overwrite-oldest, one record per
     // instruction retired. Fed from the run loop at the boundary, before the instruction
     // executes, so a record is the machine STEP would have shown for it.

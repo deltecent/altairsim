@@ -102,6 +102,9 @@ public:
     uint8_t read(const BusCycle& c) override;
     void write(const BusCycle& c) override;
 
+    // This board is only a store, so the bus may use it directly. No region, no store yet.
+    uint8_t* flatStore() override { return store_.empty() ? nullptr : store_.data(); }
+
     // RAM and ROM can always be looked at without being disturbed -- that is what
     // makes them memory. (An unpopulated page is not covered by a region, so the
     // bus never asks this board about it in the first place.)
@@ -205,6 +208,7 @@ protected:
 
 private:
     static constexpr uint32_t kPage = 0x100;
+    static constexpr size_t kStore = 0x10000;
     static size_t page(uint16_t a) { return a >> 8; }
 
     // The page table stores an INDEX, not a Region* -- pointers into regions_
@@ -223,7 +227,10 @@ private:
 
     std::vector<Region> regions_;
     int owner_[256];              // page table: which region covers each page, or -1
-    std::vector<uint8_t> store_;  // a flat 64K: a bus address IS its own offset.
+    // A flat 64K: a bus address IS its own offset. Empty until the first region, then always
+    // kStore bytes. NEVER RESIZE OR REPLACE IT after that: the bus holds a pointer to it
+    // (flatStore()), so POWER and RESTORE both write into the buffer that is there.
+    std::vector<uint8_t> store_;
 
     PhantomHonor honors_ = PhantomHonor::All;
     PhantomAssert phantom_ = PhantomAssert::All;

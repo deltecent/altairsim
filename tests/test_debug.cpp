@@ -454,7 +454,7 @@ void test_debug() {
     CHECK(c.m.debug.breakpoints()[0].describe().find("if A==3") != std::string::npos,
           "the condition shows in describe()");
 
-    SECTION("HISTORY -- a flight recorder of bus cycles, fed by the same observer");
+    SECTION("HISTORY -- a flight recorder of bus cycles");
 
     Rig hh;
     hh.load({0x3E, 0x41,           // MVI A,41
@@ -496,6 +496,100 @@ void test_debug() {
     auto few = hh.m.debug.history(2);
     CHECK(few.size() == 2, "history(n) returns n when it has them");
     CHECK(hh.m.debug.history(100000).size() < 100000, "and never more than it holds");
+
+    SECTION("HISTORY -- who drove and who answered, for every kind of cycle");
+    {
+        // IN 40 ; MVI A,55 ; STA 3000 ; EI ; NOP ; HLT, with nothing on port 40, two boards on
+        // page 30, and a board that interrupts after the STA.
+        Rig kinds;
+        std::string herr;
+        Region over;
+        over.kind = RegionKind::Ram;
+        over.at = 0x3000;
+        over.size = 0x100;
+        auto* second = dynamic_cast<MemoryBoard*>(kinds.m.add("memory", "mem1", herr));
+        CHECK(second && second->addRegion(over, herr), "a second board drives 3000-30FF");
+        IntBoard irq;
+        irq.id = "irq0";
+        irq.vectors = true;
+        irq.vector = 0x00;  // a NOP, so the program goes on in line
+        kinds.m.bus.attach(&irq);
+        kinds.load({0xDB, 0x40, 0x3E, 0x55, 0x32, 0x00, 0x30, 0xFB, 0x00, 0x76});
+        kinds.cpu->setPc(0);
+        kinds.m.debug.run(3);  // IN, MVI, STA
+
+        const auto& names = kinds.m.debug.boardHandles();
+        auto find = [&kinds](Cycle t, uint16_t addr, Debugger::CycleRec& out) {
+            for (const auto& cy : kinds.m.debug.history(100))
+                if (cy.type == t && cy.addr == addr) {
+                    out = cy;
+                    return true;
+                }
+            return false;
+        };
+        Debugger::CycleRec rec;
+        CHECK(find(Cycle::IoRead, 0x40, rec), "the IN is recorded");
+        CHECK(rec.responder == -1 && rec.data == 0xFF && !rec.contended,
+              "nobody answered it, and the byte is the floating bus");
+        CHECK(find(Cycle::MemWrite, 0x3000, rec), "the store is recorded");
+        CHECK(rec.contended && names[(size_t)rec.responder] == "mem0",
+              "two boards took it: contended, and the first in slot order is named");
+        CHECK(find(Cycle::MemRead, 0x0004, rec) && !rec.contended,
+              "the fetch before it is not contended");
+
+        irq.raise(true);
+        kinds.m.debug.run(3);  // EI, NOP, then the acknowledge
+        CHECK(find(Cycle::IntAck, 0, rec), "the interrupt acknowledge is recorded");
+        CHECK(rec.data == 0x00 && names[(size_t)rec.responder] == "irq0",
+              "with the vector byte, and the board that drove it");
+        CHECK(rec.master == -1 && !rec.dma, "and the CPU as its master");
+        irq.raise(false);
+        kinds.m.bus.detach(&irq);
+
+        // The monitor's own cycles are not part of a run.
+        size_t held = kinds.m.debug.history(100).size();
+        kinds.m.bus.memRead(0x0000);
+        kinds.m.bus.memWrite(0x2000, 0x99);
+        CHECK(kinds.m.debug.history(100).size() == held, "a cycle outside a run is not recorded");
+
+        // A board that leaves and comes back under the same id is the same name, and the
+        // records of a board that is gone still resolve.
+        CHECK(names[(size_t)rec.responder] == "irq0", "a record outlives its board");
+        IntBoard again;
+        again.id = "irq0";
+        kinds.m.bus.attach(&again);
+        CHECK(again.busHandle() == rec.responder, "the same id gets the same handle back");
+        kinds.m.bus.detach(&again);
+
+        kinds.m.debug.clearHistory();
+        CHECK(kinds.m.debug.history(100).empty(), "and it can be cleared");
+    }
+
+    SECTION("HISTORY -- the ring wraps and stays in order");
+    {
+        // INR A ; STA 2000 ; JMP 0 is 8 cycles a pass, one of them a write of A. So a full
+        // ring of 8192 is exactly 1024 passes, and the writes in it count up.
+        Rig wrap;
+        wrap.load({0x3C, 0x32, 0x00, 0x20, 0xC3, 0x00, 0x00});
+        wrap.cpu->setPc(0);
+        wrap.m.debug.run(3 * 1500);
+
+        auto all = wrap.m.debug.history(1000000);
+        CHECK(all.size() == 8192, "the ring holds 8192 cycles");
+        size_t writes = 0;
+        bool counted = true, ordered = true;
+        for (size_t i = 0; i < all.size(); ++i) {
+            if (i && all[i].t < all[i - 1].t) ordered = false;
+            if (all[i].type != Cycle::MemWrite) continue;
+            if (all[i].data != (uint8_t)(1500 - 1024 + 1 + writes)) counted = false;
+            ++writes;
+        }
+        CHECK(writes == 1024 && counted, "it holds the last 1024 passes, oldest first");
+        CHECK(ordered, "and time never goes back");
+        auto last = wrap.m.debug.history(3);
+        CHECK(last.size() == 3 && last[0].addr == 4 && last[2].addr == 6,
+              "a short request is the newest end of it: the JMP and its operands");
+    }
 
     SECTION("CPU HISTORY -- the instruction flight recorder, the sibling of the bus ring");
 

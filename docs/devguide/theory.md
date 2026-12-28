@@ -92,7 +92,7 @@ The bus runs each cycle in three passes:
 |---|---|
 | 1 | Ask every board whether it pulls `PHANTOM*` → set `BusCycle::phantom` |
 | 2 | Ask who `decodes()` this cycle. Exactly one should answer. Nobody → `0xFF`. |
-| 3 | `settle()`: show the completed cycle to every board that asked to see it. |
+| 3 | `settle()`: show the completed cycle to every board that asked to see it, and record it for `HISTORY` during a run. |
 
 Carrying a signal, running a decode, and letting the cards watch. **No decisions.**
 
@@ -111,6 +111,8 @@ struct Slot {
     Board* who = nullptr;   // the single board that drives. null: nobody -> floats 0xFF
     bool phantom = false;   // PHANTOM* as resolved for this page and this cycle class
     bool slow = false;      // more than one driver. Contention: take the exact path.
+    int16_t handle = -1;    // the board's number, for the HISTORY record
+    uint8_t* mem = nullptr; // the board's flatStore(), if it has one
 };
 
 Slot memRead_[256], memWrite_[256];
@@ -223,10 +225,37 @@ same single answer. The bus asks only for a `MemRead` or `IoRead` that the board
 is unchanged: it goes out to every board that decodes it. The Vector Graphic ZCB returns
 `decodes(c)`, because its U3 shuts off the buffers for every on-board chip.
 
+### `flatStore()` — a board whose memory is only bytes
+
+```cpp
+virtual uint8_t* flatStore() { return nullptr; }
+```
+
+A board that returns its 64K store here lets the bus move the byte itself. During a run, the bus
+calls neither `read()` nor `write()` for a page that this board answers alone. This is most of the
+speed of the simulator.
+
+A store is a promise about **every** memory cycle that the board decodes:
+
+- A read gives `store[addr]`, and a write puts the byte in `store[addr]`.
+- Neither one has another effect: no latch, no wait state, no message.
+- The store stays at the same address for the life of the board, also at POWER and at RESTORE.
+
+`decodes()` still says which pages the board answers. The `memory` board returns its store.
+`bankmem` returns null, because its address selects a different byte in each bank.
+
+Some conditions turn the fast path off for the whole machine: a `BREAK MEM` or a `BREAK IO`, a
+`TRACE`, or a board that watches every cycle. The bus then calls `read()` and `write()` as usual, so
+write both functions. `DESIGN.md` §4.7 has the full list.
+
+**To check the promise, call `bus.setVerify(true)` in the test of the board.** The bus then compares
+the store with the board on each cycle, and stops the program if they are different.
+
 ### `snoop()` — the clocked half, and the only place you may latch
 
 ```cpp
 virtual bool wantsSnoop() const { return false; }
+virtual bool snoopsLastCycleOnly() const { return false; }
 virtual void snoop(const BusCycle&) {}
 ```
 
@@ -237,11 +266,16 @@ virtual void snoop(const BusCycle&) {}
 is the **only** place a board may latch what it saw. It is opt-in via `wantsSnoop()`, because
 calling a do-nothing virtual on every board on every cycle was pure ceremony.
 
+**A board that watches every cycle turns off the fast path for the whole machine.** If your
+`snoop()` only overwrites a latch, and nothing reads the latch before the run slice ends, return
+true from `snoopsLastCycleOnly()`. During a run, you then get one call for each slice, with the last
+cycle of the slice. Return false if a cycle in the middle can change what the board does, or if the
+guest can read the latch. The comment in `src/core/board.h` has all the conditions.
+
 The front panel says yes, and it is the clearest example of why the hook exists: **its lamps are
-wired to the backplane.** Not a metaphor — an LED on a bus line sees exactly the cycles
-`snoop()` hands you, and `FrontPanelBoard::snoop()` is the only place `addrLeds_`, `dataLeds_`
-and `status_` are written. The lamps show whatever went by, and at 2 MHz that is a blur. It was
-a blur in 1975; the MITS manual says so.
+wired to the backplane.** `FrontPanelBoard::snoop()` is the only place `addrLeds_`, `dataLeds_`
+and `status_` are written. The lamps show the last cycle that went by, and nobody can read them in
+the middle of a slice. The front panel therefore returns true from `snoopsLastCycleOnly()`.
 
 The bus is not *notifying* anyone here. The cycle was on the backplane the whole time and they
 could all see it. This is only where we let them latch it.

@@ -270,25 +270,21 @@ bool run(const Suite& s, const std::string& dir) {
     rig.setReg("SP", 0xEFFE);
     rig.cpu->setPc(kTpa);
 
-    BusMaster* master = rig.m.master();
-    auto       t0     = std::chrono::steady_clock::now();
+    auto t0 = std::chrono::steady_clock::now();
 
     uint64_t insns = 0, tStates = 0;
     bool     halted = false;
     while (insns < s.maxInsns) {
-        StepResult r = master->step(rig.m.bus);
-        ++insns;
+        // THE MACHINE'S OWN RUN LOOP, in slices, as RUN does it -- not the core stepped by
+        // hand. The bus moves the bytes of plain RAM itself while a run is in progress
+        // (Bus::memRead), and at no other time. A guest gets that path, so the suites must.
+        // ALTAIR_VERIFY=1 takes the full path on every cycle and checks the two agree.
+        RunResult r = rig.m.debug.run(2000, false);
+        insns += r.steps;
         tStates += r.tStates;
 
-        // Nothing in THIS harness reads the clock -- the console card is a plain
-        // character sink with no timing on it. It is advanced anyway, because
-        // "emulated time moves when the CPU retires an instruction" is either true
-        // everywhere or it is not a rule, and the day somebody puts a real 2SIO in
-        // here to test an interrupt-driven suite, it must already be true.
-        rig.m.clock.advance(r.tStates);
-
-        if (r.status == RunStatus::Halted) {
-            halted = true;
+        if (r.why != StopReason::Steps) {
+            halted = r.why == StopReason::Halted;
             break;
         }
     }

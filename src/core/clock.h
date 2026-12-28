@@ -96,7 +96,13 @@ public:
     // The BUS, on the other hand, only observes a board at the instruction boundary
     // -- which is not a compromise either: the 8080 samples INT at an instruction
     // boundary too, so there is no finer grain to be seen at.
-    void advance(uint64_t dt);
+    //
+    // Nothing is due after most instructions, so that case is here, inline.
+    void advance(uint64_t dt) {
+        const uint64_t target = t_ + dt;
+        if (!heap_.empty() && heap_.front().when <= target) drain(target);
+        t_ = target;  // and the instruction ends where the CPU said it ended
+    }
 
     // "CALL ME AT T." For the state changes a board cannot otherwise be present
     // for -- see the header comment. `at` takes an absolute T-state; `after` a
@@ -221,7 +227,7 @@ private:
         bool operator>(const Item& o) const { return when != o.when ? when > o.when : h > o.h; }
     };
 
-    void drain();
+    void drain(uint64_t target);  // fire everything due by `target`, in order
 
     std::vector<Item> heap_;
     // The authority on what is still live. Cancelling erases from here and leaves

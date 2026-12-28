@@ -155,6 +155,8 @@ void    MemoryBoard::write(const BusCycle& c) { store_[plane(c.addr)] = c.data; 
 
 That is the whole board. Note what `write()` does **not** contain: any check at all. **A write that reaches the board is stored, unconditionally** — because a real static RAM chip that is selected with `WE` asserted *stores the byte*; it has no opinion. And a write can only reach the board if `decodes()` let it, which a ROM region never does.
 
+**During a run, the bus usually does these two lines itself.** `flatStore()` gives the bus the store, and the bus then moves the byte without a call to the board (`DESIGN.md` §4.7). `decodes()` still says which pages the board answers, so a ROM region still does not take a write. The store must therefore stay at the same address: a RESTORE copies the bytes into it.
+
 ### Writes to ROM — the board does not decode them
 
 **A `rom` region does not "reject" a write, or "ignore" it, or log it. It never answers the cycle.** This is the single most important line in this document, because everything else falls out of it and nothing needs a special case.

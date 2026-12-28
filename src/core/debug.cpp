@@ -164,39 +164,6 @@ bool Debugger::remove(int id, std::string& err) {
 
 void Debugger::clear() { bps_.clear(); nextId_ = 1; }
 
-// A board -> small handle, for the HISTORY "who" columns. The hot path: a one-entry
-// cache (the same board answered the last cycle), then a short scan of the boards seen
-// so far this run, then -- only on a board's first appearance -- the id string is
-// interned into the stable name table. So a warmed recorder does no allocation and, in
-// the common case, one pointer compare. See the members' comment in debug.h.
-int Debugger::internBoard(Board* b) {
-    if (!b) return -1;
-    if (b == internMru_) return internMruH_;
-    for (const auto& pr : internPtrs_)
-        if (pr.first == b) {
-            internMru_ = b;
-            internMruH_ = pr.second;
-            return pr.second;
-        }
-    // First time this board has driven or answered this run. Give its id a stable
-    // handle -- reusing one from an earlier run if the same id is back -- and remember
-    // the pointer so the rest of this run answers from the scan above.
-    int h = -1;
-    for (size_t i = 0; i < boardHandles_.size(); ++i)
-        if (boardHandles_[i] == b->id) {
-            h = (int)i;
-            break;
-        }
-    if (h < 0) {
-        h = (int)boardHandles_.size();
-        boardHandles_.push_back(b->id);
-    }
-    internPtrs_.emplace_back(b, h);
-    internMru_ = b;
-    internMruH_ = h;
-    return h;
-}
-
 // ---------------------------------------------------------------------------
 // The cycle breakpoints, as a bus observer.
 //
@@ -206,42 +173,19 @@ int Debugger::internBoard(Board* b) {
 // running to stop. Breaking is something that happens to a RUNNING machine; the
 // observer exists only for as long as one is.
 // ---------------------------------------------------------------------------
-bool Debugger::armObserver() {
-    // ALWAYS ARMED while running, now -- not only when a cycle breakpoint is set.
-    // HISTORY is a flight recorder that has to be running BEFORE the stop it explains,
-    // and TRACE can be turned on for a run that has no breakpoints at all. The three
-    // jobs share one observer so a cycle costs one std::function call, not three.
-    // (The monitor's own DUMP/DEPOSIT are still safe: the observer exists only for as
-    // long as a run does, so a front-panel poke while stopped records nothing.)
+void Debugger::armObserver(bool watchCycle) {
     cycleHit_ = 0;
-    // The pointer->handle map is only good for one run (a Board* does not outlive the
-    // machine that held it). Drop it and the cache; the id NAME table (boardHandles_)
-    // survives, so a record still in the ring from a previous run keeps its name.
-    internPtrs_.clear();
-    internMru_ = nullptr;
-    internMruH_ = -1;
+
+    // HISTORY is a flight recorder that has to be running BEFORE the stop it explains, so
+    // it is on for every run. The bus writes it (Bus::beginRun).
+    m_.bus.beginRun(m_.clock);
+
+    // An observer costs a std::function call on every cycle, so it is installed only when
+    // somebody needs one. TRACE needs it as soon as a DESTINATION is set, not only while
+    // tracing() is true: a tracepoint can turn TRACE on in the middle of this run.
+    if (!watchCycle && !traceConfigured()) return;
+
     observer_ = m_.bus.observe([this](const BusCycle& c) {
-        CycleRec rec;
-        rec.type = c.type;
-        rec.addr = c.addr;
-        rec.data = c.data;
-        rec.dma = inDma_;
-        rec.contended = m_.bus.lastContended();
-        rec.t = m_.clock.now();
-        // WHO drove it, WHO answered -- interned to handles here, at record time. A
-        // non-DMA cycle originates at the CPU, which needs no board entry (-1 renders
-        // "cpu"); a DMA grant names the board serviceDma() handed the bus to.
-        rec.master = (int16_t)(inDma_ ? internBoard(dmaMaster_) : -1);
-        rec.responder = (int16_t)internBoard(m_.bus.lastResponder());
-
-        // HISTORY: overwrite-oldest ring.
-        if (ring_.size() < kHistoryCap) {
-            ring_.push_back(rec);
-        } else {
-            ring_[ringHead_] = rec;
-            ringHead_ = (ringHead_ + 1) % kHistoryCap;
-        }
-
         // Cycle breakpoints for a DMA-DRIVEN cycle. A board's own transfer has no CPU
         // instruction to unwind, so it cannot pre-break -- it matches here, after the
         // access, and the run loop stops at the boundary (like it always did). A CPU
@@ -253,9 +197,10 @@ bool Debugger::armObserver() {
         if (inDma_) matchCycleBreak(c);
 
         // TRACE: one line per cycle the mask admits.
-        if (tracing() && traceShows(rec)) *traceSink_ << formatCycle(rec, boardHandles_) << "\n";
+        if (!tracing()) return;
+        const CycleRec& rec = m_.bus.lastRecord();
+        if (traceShows(rec)) *traceSink_ << formatCycle(rec, boardHandles()) << "\n";
     });
-    return true;
 }
 
 // TRACE's filter. An empty mask shows everything; otherwise a cycle is shown if any
@@ -320,22 +265,9 @@ std::string Debugger::formatCycle(const CycleRec& r, const std::vector<std::stri
     return s;
 }
 
-std::vector<Debugger::CycleRec> Debugger::history(size_t n) const {
-    size_t have = ring_.size();
-    if (n > have) n = have;
-    bool full = (have == kHistoryCap);
-    size_t start = full ? ringHead_ : 0;   // oldest
-    size_t skip = have - n;                // keep the LAST n
-    std::vector<CycleRec> out;
-    out.reserve(n);
-    for (size_t i = skip; i < have; ++i) out.push_back(ring_[(start + i) % have]);
-    return out;
-}
-
-void Debugger::clearHistory() {
-    ring_.clear();
-    ringHead_ = 0;
-}
+std::vector<CycleRec> Debugger::history(size_t n) const { return m_.bus.history(n); }
+void Debugger::clearHistory() { m_.bus.clearHistory(); }
+const std::vector<std::string>& Debugger::boardHandles() const { return m_.bus.boardHandles(); }
 
 std::vector<Debugger::InsnRec> Debugger::insnHistory(size_t n) const {
     size_t have = insnRing_.size();
@@ -355,6 +287,7 @@ void Debugger::clearInsnHistory() {
 }
 
 void Debugger::disarmObserver() {
+    m_.bus.endRun();
     if (observer_) {
         m_.bus.unobserve(observer_);
         observer_ = 0;
@@ -435,11 +368,6 @@ void Debugger::matchCycleBreak(const BusCycle& c) {
 // through the deadline queue that was already there.
 // ---------------------------------------------------------------------------
 void Debugger::serviceDma() {
-    // The fast path, and the common one: nobody is pulling pHOLD, so this is a single
-    // integer test and we are gone. The backplane walk below happens ONLY when a wire
-    // says someone wants the bus (Bus::holdPending()) -- we do not survey the cards.
-    if (!m_.bus.holdPending()) return;
-
     for (Board* b : m_.bus.boards()) {
         if (!b->requestsBus()) continue;
         BusMaster* dm = b->busMaster();
@@ -461,12 +389,10 @@ void Debugger::serviceDma() {
                 Debugger& d;
                 Grant(Debugger& dbg, Board* who) : d(dbg) {
                     d.inDma_ = true;
-                    d.dmaMaster_ = who;
-                    d.m_.bus.setHlda(true);
+                    d.m_.bus.setHlda(true, who);
                 }
                 ~Grant() {
                     d.inDma_ = false;
-                    d.dmaMaster_ = nullptr;
                     d.m_.bus.setHlda(false);
                 }
             };
@@ -518,12 +444,38 @@ RunResult Debugger::run(uint64_t maxSteps, bool clearPending) {
     // first instruction of this run must not pay for it.
     m_.bus.takeWaitStates();
 
-    bool armed = armObserver();
+    // Is a MEM/IO breakpoint enabled? It needs the observer (a DMA cycle) and the
+    // pre-access veto (a CPU cycle) below.
+    bool watchCycle = false;
+    for (const Breakpoint& b : bps_)
+        if (b.enabled && (b.kind == BreakKind::MemRead || b.kind == BreakKind::MemWrite ||
+                          b.kind == BreakKind::IoRead || b.kind == BreakKind::IoWrite)) {
+            watchCycle = true;
+            break;
+        }
+    armObserver(watchCycle);
     m_.running = true;
+
+    // The run ends on every way out, also when something throws. The bus is in a different
+    // state while one is in progress (Bus::beginRun), and must not stay in it.
+    struct RunScope {
+        Debugger& d;
+        bool on = true;
+        explicit RunScope(Debugger& dbg) : d(dbg) {}
+        RunScope(const RunScope&) = delete;
+        RunScope& operator=(const RunScope&) = delete;
+        ~RunScope() { end(); }
+        void end() {
+            if (!on) return;
+            on = false;
+            d.m_.running = false;
+            d.disarmObserver();
+        }
+    } scope(*this);
 
     // DEVICE-EVENT BREAKPOINTS (BREAK TAPE STOP, and its future siblings). Are any armed?
     // If none are, we never poll the boards for them and a machine without one pays
-    // nothing -- the same spirit as `armed` guarding the cycle observer. If one IS armed,
+    // nothing -- the same spirit as `watchCycle` guarding the cycle observer. If one IS armed,
     // drain every board's edge latch ONCE here to sync it to the here-and-now, so a device
     // already sitting at its mark from an earlier load does not fire the instant this run
     // begins -- only a fresh arrival during THIS run does (core/board.h takeAutoStop).
@@ -540,13 +492,6 @@ RunResult Debugger::run(uint64_t maxSteps, bool clearPending) {
     // cycle, and on a Stop it throws CycleBreakBefore so the instruction unwinds with
     // nothing executed and the PC still on it. A DMA cycle is not "this instruction" --
     // it has no CPU state to roll back -- so it is left to the post-access observer.
-    bool watchCycle = false;
-    for (const Breakpoint& b : bps_)
-        if (b.enabled && (b.kind == BreakKind::MemRead || b.kind == BreakKind::MemWrite ||
-                          b.kind == BreakKind::IoRead || b.kind == BreakKind::IoWrite)) {
-            watchCycle = true;
-            break;
-        }
     if (watchCycle)
         m_.bus.setPreAccessVeto([this](const BusCycle& c) -> bool {
             if (inDma_) return false;   // a board's transfer, not the CPU's instruction
@@ -600,7 +545,7 @@ RunResult Debugger::run(uint64_t maxSteps, bool clearPending) {
 
         // CPU HISTORY: snapshot the machine as it stands right now -- the same state STEP
         // would print for the instruction about to run -- into the instruction ring. The
-        // sibling of the bus flight recorder in armObserver(); always on while running.
+        // sibling of the bus's cycle recorder (Bus::beginRun); always on while running.
         // A ring slot's regs vector keeps its capacity across wraps, so a warmed ring
         // records without allocating. captureRegs() fills it with registers()' values
         // as plain loads -- one virtual call, not a std::function per register.
@@ -680,14 +625,18 @@ RunResult Debugger::run(uint64_t maxSteps, bool clearPending) {
         // so the CPU genuinely loses time (DESIGN.md 4.5). Inert with no DMA card in
         // the machine. Ordered AFTER clock.advance so a cycle-steal re-arm deadline
         // that came due during this instruction is already live before we offer.
-        serviceDma();
+        //
+        // The common case is that nobody is pulling pHOLD, and then this is one integer
+        // test. The backplane walk inside happens ONLY when the wire says that someone
+        // wants the bus -- we do not survey the cards.
+        if (m_.bus.holdPending()) serviceDma();
 
         // A cycle breakpoint matched a DMA-DRIVEN cycle during serviceDma() -- set by
         // the post-access observer, since a board's own transfer has no CPU instruction
         // to unwind. We stop here at the boundary. (A CPU cycle never reaches this: it
         // stops earlier, via the pre-access veto's throw, with the PC on the instruction
         // and nothing executed.)
-        if (armed && cycleHit_) {
+        if (cycleHit_) {
             r.why = StopReason::Breakpoint;
             r.bp = cycleHit_;
             break;
@@ -865,8 +814,7 @@ RunResult Debugger::run(uint64_t maxSteps, bool clearPending) {
         }
     }
 
-    m_.running = false;
-    disarmObserver();
+    scope.end();
     applyClockRequests();
     r.pc = cpu->pc();
     return r;
