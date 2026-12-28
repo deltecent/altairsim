@@ -862,8 +862,8 @@ public:
     // zero-padded to four places, `size = "48K"` carries a suffix; Value::text(16)
     // produces neither, and a writer that tried to guess would be a second, worse
     // copy of knowledge the board already has. So a field hands back the EXACT string
-    // that addSubUnit() will parse back, and the round trip is then something a test
-    // can just... do: feed subUnits() straight into addSubUnit() and compare.
+    // that loadSubUnit() will parse back, and the round trip is then something a test
+    // can just... do: feed subUnits() straight into loadSubUnit() and compare.
     //
     // `quoted` is the one thing the board cannot leave to the writer, because TOML
     // cannot tell a string from a literal by looking: `type = "rom"` must have its
@@ -872,7 +872,7 @@ public:
     // into the board -- it is the board saying which of its values are text.
     struct SubUnitField {
         std::string key;
-        std::string text;      // exactly what addSubUnit() will parse back
+        std::string text;      // exactly what loadSubUnit() will parse back
         bool        quoted = false;
     };
     struct SubUnit {
@@ -1103,6 +1103,10 @@ protected:
     // BUILD the sub-unit. Reached only through loadSubUnit(), which has already
     // rejected a table this card does not have, a key it did not declare, and a value
     // that does not fit the kind, the choices or the range it declared it with.
+    //
+    // `kv` HOLDS THE VALUES THAT WERE CHECKED, as Value::text() writes them in the
+    // property's own radix, whatever spelling the file used: a Bool is `true` or `false`,
+    // an Int is decimal or `0x...`, an Enum is the declared choice. A Str is as written.
     //
     // So what is left in here is CONSTRUCTION, and what a board still owns is what only
     // it can know: that a region needs a `type`, that a drive needs a `unit`, that a

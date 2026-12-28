@@ -560,10 +560,8 @@ bool TarbellBoardBase::addSubUnit(const std::string& table, const KeyValues& kv,
     std::string faults;
     bool        ro = false;
 
-    // loadSubUnit() has already refused an undeclared key and a `unit` outside range, and
-    // has VALIDATED every value against the schema. It hands us the reader's original text,
-    // so `readonly` must be parsed the SAME way the validator accepted it (parseValue,
-    // case-insensitively: True/On/YES all mean true).
+    // loadSubUnit() has already refused an undeclared key, and it hands us the values it
+    // checked: True, On and YES are all `true` here.
     for (const auto& [k, v] : kv) {
         if (k == "unit") unit = std::stoi(v);
         else if (k == "mount") path = v;

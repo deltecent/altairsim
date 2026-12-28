@@ -3,14 +3,19 @@
 #include "boards/registry.h"
 #include "boards/s100-memory.h"
 #include "config/toml.h"
+#include "core/clock.h"
 #include "core/machines.h"
 #include "core/version.h"
 #include "host/console.h"
 #include "host/display.h"
+#include "host/media.h"
 #include "host/terminal/stream.h"
 
+#include <algorithm>
+#include <exception>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -1183,6 +1188,129 @@ void test_subunit_schema() {
               "...at the line of the TABLE, because no one key is wrong");
         CHECK(ek.find("this key is in") == std::string::npos,
               "...and with no key to place, it does not say where one is");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// A VALUE THAT PASSED THE CHECK MEANS THE SAME THING TO THE BOARD.
+//
+// The door parses each value, and a board parses it once more to build from it. A board
+// that reads fewer spellings than the door did not refuse the rest: `readonly = "True"`
+// mounted the disk writable, and `unit = 0x1` put it in drive 0.
+// ---------------------------------------------------------------------------
+namespace {
+
+// Keeps what the door hands to a board.
+class TableRecorder : public Board {
+public:
+    KeyValues                got;
+    std::string              type() const override { return "recorder"; }
+    std::vector<Property>    properties() override { return {}; }
+    std::vector<std::string> subUnitTables() const override { return {"thing"}; }
+    std::vector<Property>    subUnitProperties(const std::string&) const override {
+        Property count, at, flag, path;
+        count.name = "count";
+        count.kind = Kind::Int;
+        at.name    = "at";
+        at.kind    = Kind::Int;
+        at.radix   = 16;
+        flag.name  = "flag";
+        flag.kind  = Kind::Bool;
+        path.name  = "path";
+        path.kind  = Kind::Str;
+        return {count, at, flag, path};
+    }
+
+protected:
+    bool addSubUnit(const std::string&, const KeyValues& kv, std::string&) override {
+        got = kv;
+        return true;
+    }
+};
+
+// What one [[board.drive]] table does to a fresh card: how it opened the image, whether it
+// took the table, and the disk in each drive. An exception is a result here, because one
+// that got out would end the whole suite.
+std::string driveTable(const std::string& type, const char* drives, const KeyValues& kv) {
+    Clock       c;
+    auto        b = makeBoard(type);
+    std::string err, out;
+    b->attachClock(&c);
+    setProperty(*b, "drives", drives, err);  // not every card has the setting
+    setMediaResolver([&out](const std::string& path, bool ro, std::string&) {
+        out += ro ? "protected, " : "writable, ";
+        return std::make_unique<MemoryMedia>(path, std::vector<uint8_t>(337568, 0), ro);
+    });
+    try {
+        out += b->loadSubUnit("drive", kv, err) ? "taken:" : "refused:";
+    } catch (const std::exception&) {
+        out += "THREW:";
+    }
+    setMediaResolver(openHostFile);
+    for (const auto& u : b->units()) out += " " + u.name + "=" + u.state;
+    return out;
+}
+
+} // namespace
+
+void test_subunit_values() {
+    SECTION("sub-unit tables: a value that passed the check means the same to the board");
+
+    // THE DOOR, FOR EVERY BOARD THERE IS AND WILL BE.
+    auto handed = [](const std::string& key, const std::string& text) {
+        TableRecorder b;
+        std::string   err;
+        return b.loadSubUnit("thing", {{key, text}}, err) ? b.got[0].second : "refused: " + err;
+    };
+    for (const char* t : {"11", "0xB", "$B", "00Bh", "0o13", "13q", "0b1011", "%1011", "#11", "1_1"})
+        CHECK(handed("count", t) == "11", (std::string("a count written ") + t).c_str());
+    for (const char* t : {"B", "0xB", "$B", "0Bh", "0o13", "%1011", "#11"})
+        CHECK(handed("at", t) == "0xB", (std::string("an address written ") + t).c_str());
+    for (const char* t : {"true", "True", "yes", "YES", "on", "On", "1"})
+        CHECK(handed("flag", t) == "true", (std::string("a flag set with ") + t).c_str());
+    for (const char* t : {"false", "False", "no", "NO", "off", "Off", "0"})
+        CHECK(handed("flag", t) == "false", (std::string("a flag cleared with ") + t).c_str());
+    CHECK(handed("path", "0x1 True.dsk") == "0x1 True.dsk", "text goes to the board as it was written");
+
+    // EVERY CARD WITH DRIVES, through the whole path.
+    for (const auto& t : boardTypes()) {
+        const auto tables = makeBoard(t.name)->subUnitTables();
+        if (std::find(tables.begin(), tables.end(), "drive") == tables.end()) continue;
+
+        const std::string one = driveTable(t.name, "2", {{"unit", "1"}, {"mount", "a.dsk"}});
+        for (const char* n : {"0x1", "$1", "01h", "0o1", "0b1", "%1", "#1", "0_1"}) {
+            const std::string got = driveTable(t.name, "2", {{"unit", n}, {"mount", "a.dsk"}});
+            CHECK(got == one, (t.name + ": `unit = " + n + "` is drive 1, not " + got).c_str());
+        }
+        for (const char* on : {"true", "True", "YES", "On", "1"}) {
+            const std::string got =
+                driveTable(t.name, "2", {{"unit", "0"}, {"mount", "a.dsk"}, {"writeprotect", on}});
+            CHECK(got.find("protected, ") == 0,
+                  (t.name + ": `writeprotect = " + on + "` protects the disk, not " + got).c_str());
+        }
+    }
+
+    // AND FROM A MACHINE FILE.
+    setMediaResolver([](const std::string& path, bool ro, std::string&) {
+        return std::make_unique<MemoryMedia>(path, std::vector<uint8_t>(337568, 0), ro);
+    });
+    Machine     m;
+    std::string err, how;
+    try {
+        how = loadTomlText("[machine]\nname = \"x\"\nbase = \"default\"\n[[board]]\nid = \"dsk0\"\n"
+                           "[[board.drive]]\nunit = $1\nmount = \"a.dsk\"\nreadonly = \"True\"\n",
+                           "t.toml", m, err)
+                  ? "loaded"
+                  : err;
+    } catch (const std::exception&) {
+        how = "THREW";
+    }
+    setMediaResolver(openHostFile);
+    CHECK(how == "loaded", ("`unit = $1` in a machine file: " + how).c_str());
+    if (Board* b = m.find("dsk0")) {
+        UnitDef d1;
+        CHECK(b->findUnit("drive1", d1) && d1.state == "a.dsk" && d1.readOnly,
+              "...puts the disk in drive 1, write-protected");
     }
 }
 

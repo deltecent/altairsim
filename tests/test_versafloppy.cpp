@@ -320,9 +320,8 @@ void test_versafloppy() {
     }
 
     // ---- A MIXED-CASE writeprotect from a machine file is honored ----
-    // The schema validator accepts True/On/YES case-insensitively; addSubUnit must too, or a
-    // disk the operator meant to protect mounts read/write. (loadSubUnit -> addSubUnit is the
-    // real [[board.drive]] path.)
+    // The schema validator accepts True/On/YES case-insensitively, and each must protect the
+    // disk. (loadSubUnit -> addSubUnit is the real [[board.drive]] path.)
     {
         withRampDisk(77ull * 26 * 256);
         Clock c;

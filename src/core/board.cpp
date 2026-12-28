@@ -285,9 +285,9 @@ bool setProperty(Board& b, const std::string& key, const std::string& text, std:
 // for the same reason, in the same words, out of the same list.
 //
 // WHAT IT DOES NOT DO IS SET ANYTHING. There is nothing to set: the drive does not exist
-// yet. It validates, and hands the board the raw text to build from -- so the board still
-// parses its own values (`at` is hex, `size` takes a K, a path is a path), and the radix
-// rule lives where it always did, in the property's own declaration.
+// yet. It validates, and hands the board each value to build from, as Value::text() writes
+// it in the property's own radix: a flag is `true` or `false`, a count is decimal, an
+// address is `0x...`, and a path is as the file wrote it.
 //
 // WHICH KEY IT REFUSED goes back in *badKey, as an index into `kv`, when the refusal is
 // about one key. A key can sit a long way below its table's header -- TOML puts a bare
@@ -373,9 +373,11 @@ bool Board::loadSubUnit(const std::string& table, const KeyValues& kv, std::stri
                 return false;
             }
 
-        // An Enum goes on in the schema's spelling, which validate() has just put in `v`:
-        // the board compares it exactly and CONFIG SAVE writes it back (#761).
-        canon.emplace_back(p->name, p->kind == Kind::Enum ? v.s() : text);
+        // THE VALUE THAT WAS CHECKED, NOT THE TEXT IT CAME FROM. An Enum goes on in the
+        // schema's spelling, which validate() has just put in `v`: the board compares it
+        // exactly and CONFIG SAVE writes it back (#761). `True` goes on as `true` and `$1`
+        // as `1`, so a board that reads fewer spellings than parseValue() does not matter.
+        canon.emplace_back(p->name, v.text(p->radix));
         written.push_back(k);
     }
 

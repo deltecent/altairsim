@@ -612,11 +612,8 @@ bool VersaFloppyBoard::addSubUnit(const std::string& table, const KeyValues& kv,
     std::string faults;
     bool        ro = false;
 
-    // loadSubUnit() has already refused an undeclared key, a `media` not in vfFormats(), and
-    // a `unit` outside 0..drives-1, and it has VALIDATED every value against the schema. It
-    // hands us the reader's original text, though -- so `readonly` must be parsed the SAME way
-    // the validator accepted it (parseValue, case-insensitively: True/On/YES all mean true).
-    // A hand-rolled `v == "on"` compare would silently mount a disk the operator protected.
+    // loadSubUnit() has already refused an undeclared key and a `media` not in vfFormats(),
+    // and it hands us the values it checked: True, On and YES are all `true` here.
     for (const auto& [k, v] : kv) {
         if (k == "unit") unit = std::stoi(v);
         else if (k == "mount") path = v;
