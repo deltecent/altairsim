@@ -1288,6 +1288,30 @@ void test_subunit_values() {
             CHECK(got.find("protected, ") == 0,
                   (t.name + ": `writeprotect = " + on + "` protects the disk, not " + got).c_str());
         }
+
+        // ONE DRIVE IS A RANGE OF 0..0, which the schema reads as "no limit" (core/value.h).
+        Clock       c;
+        std::string err;
+        auto        b = makeBoard(t.name);
+        b->attachClock(&c);
+        if (setProperty(*b, "drives", "1", err))
+            for (const char* n : {"1", "5", "99999999999", "-1"})
+                for (const KeyValues& rest : {KeyValues{}, KeyValues{{"mount", "a.dsk"}}}) {
+                    KeyValues kv = {{"unit", n}};
+                    kv.insert(kv.end(), rest.begin(), rest.end());
+                    const std::string got = driveTable(t.name, "1", kv);
+                    CHECK(got.find("refused:") == 0,
+                          (t.name + ": `unit = " + n + "` on a card with one drive: " + got).c_str());
+                }
+
+        // MOUNT AT THE MONITOR LOOKS THE NAME UP FIRST. The MCP tools do not.
+        std::string how;
+        try {
+            how = b->mount("drive99999999999", "a.dsk", false, err) ? "taken" : "refused";
+        } catch (const std::exception&) {
+            how = "THREW";
+        }
+        CHECK(how == "refused", (t.name + ": a drive number too long for an int: " + how).c_str());
     }
 
     // AND FROM A MACHINE FILE.

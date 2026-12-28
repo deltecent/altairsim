@@ -396,16 +396,6 @@ std::vector<UnitDef> VersaFloppyBoard::units() const {
     return u;
 }
 
-static int driveIndex(const std::string& unit, int count) {
-    if (unit.rfind("drive", 0) != 0) return -1;
-    const std::string n = unit.substr(5);
-    if (n.empty()) return -1;
-    for (char ch : n)
-        if (ch < '0' || ch > '9') return -1;
-    int i = std::stoi(n);
-    return (i >= 0 && i < count) ? i : -1;
-}
-
 static const VfFormat* findFormat(const std::string& name) {
     for (const auto& f : vfFormats())
         if (name == f.name) return &f;
@@ -458,7 +448,7 @@ static const VfFormat* probe(uint64_t got, const std::string& forced, const std:
 
 bool VersaFloppyBoard::mount(const std::string& unit, const std::string& path, bool ro,
                              std::string& err) {
-    int i = driveIndex(unit, drives_);
+    int i = driveUnitIndex(unit, drives_);
     if (i < 0) {
         err = "no unit `" + unit + "` on " + id + " (it has drive0.." +
               std::to_string(drives_ - 1) + ")";
@@ -524,7 +514,7 @@ bool VersaFloppyBoard::mount(const std::string& unit, const std::string& path, b
 }
 
 bool VersaFloppyBoard::unmount(const std::string& unit, std::string& err) {
-    int i = driveIndex(unit, drives_);
+    int i = driveUnitIndex(unit, drives_);
     if (i < 0) { err = "no unit `" + unit + "` on " + id; return false; }
 
     Drive& d = drive_[(size_t)i];
@@ -582,14 +572,14 @@ Property VersaFloppyBoard::mediaKey() const {
 }
 
 std::vector<Property> VersaFloppyBoard::mountKeys(const std::string& unit) const {
-    if (driveIndex(unit, drives_) < 0) return {};
+    if (driveUnitIndex(unit, drives_) < 0) return {};
     return {mediaKey()};
 }
 
 // The media goes with the disk: a mount that is refused leaves the old disk and its media.
 bool VersaFloppyBoard::mountWith(const std::string& unit, const std::string& path, bool ro,
                       const KeyValues& keys, std::string& err) {
-    const int i = driveIndex(unit, drives_);
+    const int i = driveUnitIndex(unit, drives_);
     if (i < 0) return mount(unit, path, ro, err);  // mount() names the units
     std::string& forced = drive_[(size_t)i].forced;
     const std::string was = forced;
@@ -607,7 +597,7 @@ bool VersaFloppyBoard::addSubUnit(const std::string& table, const KeyValues& kv,
         return false;
     }
 
-    int         unit = -1;
+    long long   unit = -1;
     std::string path, media;
     std::string faults;
     bool        ro = false;
@@ -615,7 +605,7 @@ bool VersaFloppyBoard::addSubUnit(const std::string& table, const KeyValues& kv,
     // loadSubUnit() has already refused an undeclared key and a `media` not in vfFormats(),
     // and it hands us the values it checked: True, On and YES are all `true` here.
     for (const auto& [k, v] : kv) {
-        if (k == "unit") unit = std::stoi(v);
+        if (k == "unit") unit = std::stoll(v);
         else if (k == "mount") path = v;
         else if (k == "faults") faults = v;
         else if (k == "readonly") {
@@ -704,10 +694,10 @@ void VersaFloppyBoard::deserialize(StateReader& r) {
     refresh();            // re-drive pin 73 from the restored chip state
 }
 
-bool VersaFloppyBoard::takesFaults(const std::string& unit) const { return driveIndex(unit, drives_) >= 0; }
+bool VersaFloppyBoard::takesFaults(const std::string& unit) const { return driveUnitIndex(unit, drives_) >= 0; }
 
 DiskFaults* VersaFloppyBoard::faults(const std::string& unit) {
-    const int i = driveIndex(unit, drives_);
+    const int i = driveUnitIndex(unit, drives_);
     return (i >= 0 && drive_[(size_t)i].img) ? &drive_[(size_t)i].drv.faults() : nullptr;
 }
 

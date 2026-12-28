@@ -221,6 +221,10 @@ bool applyDriveFaults(DiskImageDrive& d, const std::string& text, std::string& e
 // cards, #968). `loaded` says whether the drive has a disk.
 bool applyDriveFaults(DiskFaults& faults, bool loaded, const std::string& text, std::string& err);
 
+// "drive3" -> 3, or -1 when the card has no such drive. The number can have any length: the MCP
+// tools pass on a unit name that nobody has looked up.
+int driveUnitIndex(const std::string& unit, int count);
+
 // The debug flag every such card offers for its drives' faults: `fault`, bit 0 of the channel.
 constexpr unsigned kFaultDebugBit = 0;
 

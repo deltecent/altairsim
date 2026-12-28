@@ -56,17 +56,6 @@ uint8_t checkChar(const uint8_t* p, int n) {
 // file is in that order.
 int imageTrack(int track, int side) { return side ? (kNsTracks - 1 - track) : track; }
 
-// "drive3" -> 3, or -1.
-int driveIndex(const std::string& unit, int count) {
-    if (unit.rfind("drive", 0) != 0) return -1;
-    const std::string n = unit.substr(5);
-    if (n.empty()) return -1;
-    for (char ch : n)
-        if (ch < '0' || ch > '9') return -1;
-    int i = std::stoi(n);
-    return (i >= 0 && i < count) ? i : -1;
-}
-
 bool truthy(const std::string& v) { return v == "true" || v == "1" || v == "yes" || v == "on"; }
 
 } // namespace
@@ -648,7 +637,7 @@ std::vector<UnitDef> NorthStarFdc::units() const {
 
 bool NorthStarFdc::mount(const std::string& unit, const std::string& path, bool ro,
                          std::string& err) {
-    int i = driveIndex(unit, drives_);
+    int i = driveUnitIndex(unit, drives_);
     if (i < 0) {
         err = "no unit `" + unit + "` on " + id + " (it has drive0.." +
               std::to_string(drives_ - 1) + ")";
@@ -686,7 +675,7 @@ bool NorthStarFdc::mount(const std::string& unit, const std::string& path, bool 
 }
 
 bool NorthStarFdc::unmount(const std::string& unit, std::string& err) {
-    int i = driveIndex(unit, drives_);
+    int i = driveUnitIndex(unit, drives_);
     if (i < 0) { err = "no unit `" + unit + "` on " + id; return false; }
 
     Drive& d = drive_[(size_t)i];
@@ -854,14 +843,14 @@ Property NorthStarFdc::mediaKey() const {
 }
 
 std::vector<Property> NorthStarFdc::mountKeys(const std::string& unit) const {
-    if (driveIndex(unit, drives_) < 0) return {};
+    if (driveUnitIndex(unit, drives_) < 0) return {};
     return {mediaKey()};
 }
 
 // The media goes with the disk: a mount that is refused leaves the old disk and its media.
 bool NorthStarFdc::mountWith(const std::string& unit, const std::string& path, bool ro,
                       const KeyValues& keys, std::string& err) {
-    const int i = driveIndex(unit, drives_);
+    const int i = driveUnitIndex(unit, drives_);
     if (i < 0) return mount(unit, path, ro, err);  // mount() names the units
     std::string& forced = drive_[(size_t)i].forced;
     const std::string was = forced;
@@ -878,15 +867,15 @@ bool NorthStarFdc::addSubUnit(const std::string& table, const KeyValues& kv, std
         return false;
     }
 
-    int         unit = -1;
+    long long   unit = -1;
     std::string path, media, faultText;
     bool        ro     = false;
     bool        create = false;
 
-    // loadSubUnit() has already refused a key we did not declare, a `media` that is not
-    // in formats() and a `unit` outside 0..drives-1.
+    // loadSubUnit() has already refused a key we did not declare and a `media` that is not
+    // in formats().
     for (const auto& [k, v] : kv) {
-        if (k == "unit") unit = std::stoi(v);
+        if (k == "unit") unit = std::stoll(v);
         else if (k == "mount") path = v;
         else if (k == "readonly") ro = truthy(v);
         else if (k == "media") media = v;
@@ -896,6 +885,12 @@ bool NorthStarFdc::addSubUnit(const std::string& table, const KeyValues& kv, std
 
     if (unit < 0) {
         err = "[[board.drive]] needs a `unit`";
+        return false;
+    }
+    // With one drive the declared range is 0..0, which the schema reads as no limit.
+    if (unit >= drives_) {
+        err = "[[board.drive]] unit " + std::to_string(unit) + " but the card has " +
+              std::to_string(drives_) + " drives";
         return false;
     }
 
@@ -920,11 +915,11 @@ bool NorthStarFdc::addSubUnit(const std::string& table, const KeyValues& kv, std
 }
 
 bool NorthStarFdc::takesFaults(const std::string& unit) const {
-    return driveIndex(unit, drives_) >= 0;
+    return driveUnitIndex(unit, drives_) >= 0;
 }
 
 DiskFaults* NorthStarFdc::faults(const std::string& unit) {
-    const int i = driveIndex(unit, drives_);
+    const int i = driveUnitIndex(unit, drives_);
     return (i >= 0 && drive_[(size_t)i].img) ? &drive_[(size_t)i].faults : nullptr;
 }
 
