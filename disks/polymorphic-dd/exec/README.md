@@ -30,6 +30,9 @@ message. For example, 0102 shows as `Hard error! Preamble bad!`. Code 0107 means
 no double density controller. If a group does not read back the same, SD2DD prints the first
 sector number of the group.
 
+**The double density disk must have two sides.** SD2DD always writes 1400 sectors. With `sides=1`, the
+controller gives error 0101 after sector 699.
+
 **Format the double density disk first.** SD2DD writes sectors, but it does not format a disk. A
 sector with no header gives error 0102. In altairsim, an image file of 358,400 bytes is a
 formatted disk.

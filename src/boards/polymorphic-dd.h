@@ -20,7 +20,14 @@
 //   - No track buffer. A read comes from the image, and a write goes to it at the end of each
 //     track of the transfer, as 0427h does. The ROM's 5 s idle routine (0630h) writes nothing.
 //
-// THE IMAGE HOLDS THE DATA ALONE: 1400 x 256 bytes, in logical sector order. The board makes the
+// THE STRAPS on IC50 (reference section 13.5) are for all three drives:
+//
+//   sides   pin 15. The ROM reads it each time it needs the size, so a change works at once.
+//   tracks  pin 13, and
+//   timing  pin 4. The ROM reads them at power-up, to choose the drive table for 1C0Dh.
+//
+// THE IMAGE HOLDS THE DATA ALONE: 256 bytes for each sector, in logical sector order. A disk has
+// sides x tracks x 20 sectors: 1400 with the default straps. The board makes the
 // checksum byte of a page on a read. A sector past the end of a short image was never written,
 // so it has no header and reads as error 02h. The file grows as the guest writes.
 //
@@ -64,7 +71,7 @@ public:
     void serialize(StateWriter& w) const override;
     void deserialize(StateReader& r) override;
 
-    std::vector<Property> properties() override { return {}; }  // no jumpers that the model reads
+    std::vector<Property> properties() override;
     std::vector<MapEntry> memMap() const override;
 
     // `SET dd0 DEBUG=command` traces each command and its answer. `DEBUG=fault` writes a line
@@ -86,18 +93,16 @@ public:
     std::vector<std::string> drainLog() override;
 
     // ---- the host's view (reference section 7) ----
-    static constexpr uint16_t kBase    = 0x1C00;
-    static constexpr uint16_t kSize    = 0x0300;  // 1C00-1EFF
-    static constexpr int      kSectors = 1400;    // 35 cylinders x 2 sides x 20
+    static constexpr uint16_t kBase = 0x1C00;
+    static constexpr uint16_t kSize = 0x0300;  // 1C00-1EFF
 
 protected:
     bool addSubUnit(const std::string& table, const KeyValues& kv, std::string& err) override;
 
 private:
-    static constexpr int    kDrives    = 3;
-    static constexpr int    kCylinders = 35;
-    static constexpr int    kPerTrack  = 20;  // logical sectors on one side of a cylinder
-    static constexpr size_t kData      = 256;
+    static constexpr int    kDrives   = 3;
+    static constexpr int    kPerTrack = 20;  // logical sectors on one side of a cylinder
+    static constexpr size_t kData     = 256;
 
     struct Drive {
         std::unique_ptr<DiskImage> img;
@@ -133,6 +138,15 @@ private:
     void     say(std::string s) { log_.push_back(std::move(s)); }
     std::string driveName(int n) const { return id + ":drive" + std::to_string(n); }
     bool     probe(Drive& d, std::string& err) const;
+    bool     drivesEmpty(std::string& err) const;  // false = err names the drive with a disk
+
+    // The size that the program uses, from the track count that it took at power-up.
+    int sectors() const { return sides_ * tracks_ * kPerTrack; }
+
+    int  sides_       = 2;
+    int  trackStrap_  = 35;     // `tracks`: the strap as it is now
+    bool fastStrap_   = false;  // `timing`
+    int  tracks_      = 35;     // tracks on a side, as the last power-up read the strap
 
     std::array<uint8_t, kSize>  ram_{};
     Transfer                    xfer_;

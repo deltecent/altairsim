@@ -22,6 +22,17 @@ video chip with 16 KB of its own RAM, and an AY-3-8910 sound chip.
   example `SET cpu0 clock_hz=2000000`.
 - The board decodes four ports from `80`. Its 60 Hz interrupt goes to `vi0` to `vi7`, or to nothing.
 
+**The PolyMorphic double-density controller, `polydd`, has the three straps of the real board** (issue
+#1069). The defaults give the same board as before.
+
+- `sides=1` is for one-sided drives. Before, the board always told the guest that a disk had 1400
+  sectors. A guest could write past sector 699 of a one-sided disk, and its image grew. Now the board
+  answers 700 sectors, and a request past the end gets error `01`.
+- `tracks=77` is for the Micropolis 1015 MOD II. A one-sided disk then has 1540 sectors.
+- `timing=fast` selects the drive table for fast two-sided drives, `05 23 0F 23 FA 00`.
+- A snapshot from an earlier version does not restore the `polydd` board. The board starts as at
+  power-on, and the monitor says so.
+
 **Fixes.**
 
 - Under `--mcp`, a reply is valid UTF-8 whatever bytes the guest prints. A guest that sent `C0 80` to
