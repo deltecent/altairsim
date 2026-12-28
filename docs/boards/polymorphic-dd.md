@@ -48,7 +48,7 @@ The board decodes memory only, at `1C00` to `1EFF`. It decodes no I/O port.
 | `1C07` | | Read tries. `0A` at power-on. The board tries a bad sector two times this number |
 | `1C08` | | Seek tries. `02` at power-on |
 | `1C09`–`1C0C` | | Counts of soft errors: header, CRC, verify, seek |
-| `1C0D`–`1C12` | | The drive table of the ROM: `19 32 0F 23 E8 03` |
+| `1C0D`–`1C12` | | The drive table of the ROM, which the straps select. `19 32 0F 23 E8 03` with the default straps |
 | `1CFE`–`1DFE` | Page 0 | 256 data bytes and a checksum |
 | `1DFF`–`1EFF` | Page 1 | 256 data bytes and a checksum |
 
@@ -58,7 +58,7 @@ The checksum is the complement of the 8-bit sum of the 256 data bytes.
 
 | Value | Command | Answer |
 |---|---|---|
-| `FA` | Disk size | `DiskAdd` = 1400, and `00` |
+| `FA` | Disk size | `DiskAdd` = 1400 with the default straps, and `00` |
 | `F9` | Start a read | `00`, or an error |
 | `F8` | Start a write | `00`, or an error |
 | `FC` | Read the next page | `CF`, or `00` after the last page, or an error |
@@ -83,16 +83,37 @@ The checksum is the complement of the 8-bit sum of the 256 data bytes.
 
 - **Decodes** a memory read or write at `1C00` to `1EFF`. Nothing at `1FE0` to `1FEF`, where the 8.1 ROM looks for the 8" board.
 - **The board works when the host writes `1C04`.** It finishes before the next bus cycle. The host never sees `CF` while a page moves, and the board needs no clock event.
-- **Sector numbers.** A logical sector `n` is on track `n / 20`. Tracks 0 to 34 are side 0, and tracks 35 to 69 are side 1, cylinders 0 to 34. The physical sector is `(n mod 20) / 2`.
+- **Sector numbers.** A logical sector `n` is on track `n / 20`. Tracks 0 to 34 are side 0, and tracks 35 to 69 are side 1, cylinders 0 to 34. With `tracks=77`, tracks 0 to 76 are side 0. The physical sector is `(n mod 20) / 2`.
 - **Reads.** At the first page of each track, the board checks the sectors that the transfer reads on that track, as the ROM does. After the check, it gives the pages, with the checksum that it makes.
 - **Writes.** At the last page of each track, the board writes the pages to the image, as ROM 035095 does at `0427`. No data waits in a buffer, so the image is complete after each command.
-- **Media.** Hard-sectored. A `DiskImage` with 256-byte sectors, `startSector` 0, 20 sectors on a track and 70 tracks, in sector order. The file has 358,400 bytes. An empty file is a blank disk, and it grows as the guest writes. A shorter file of whole 256-byte sectors also mounts. Its missing sectors have no header, so a read gives error `02`. Any other size is refused.
+- **Media.** Hard-sectored. A `DiskImage` with 256-byte sectors, `startSector` 0, 20 sectors on a track and 70 tracks, in sector order. The file has 358,400 bytes. The straps change the number of tracks, and the size with it. An empty file is a blank disk, and it grows as the guest writes. A shorter file of whole 256-byte sectors also mounts. Its missing sectors have no header, so a read gives error `02`. Any other size is refused.
 - **Interrupt:** none. **DMA:** none.
 - **Faults.** The address is `<cylinder>/<side>/<sector>`, with the physical sector 0 to 9. A `data` fault gives error `03`. An `id` or a `missing` fault gives error `02`. A `write` fault is refused. A hit counts at each try, and a fault with a count smaller than the tries lets the read continue.
 - **Debug flags:** `command` and `fault`.
-- **Properties:** none.
+- **Properties:** `sides`, `tracks` and `drive_timing`, the three straps on IC50.
 
 The units are `drive0` to `drive2`. The guest calls them 1 to 3.
+
+### Straps
+
+The ROM reads three straps on IC50 at power-on. It selects one of its four drive tables and copies it to `1C0D`. The straps apply to all three drives.
+
+| Property | IC50 pin | Grounded | Open | Default |
+|---|---|---|---|---|
+| `sides` | 15 | `1` | `2` | `2` |
+| `tracks` | 13 | `77` | `35` | `35` |
+| `drive_timing` | 4 | `slow` | `fast` | `slow` |
+
+| Setting | Table | Sectors | Bytes in the image |
+|---|---|---|---|
+| `sides=2 drive_timing=slow` | `19 32 0F 23 E8 03` | 1400 | 358,400 |
+| `sides=2 drive_timing=fast` | `05 23 0F 23 FA 00` | 1400 | 358,400 |
+| `sides=1` | `19 4B 0A 23 E8 03` | 700 | 179,200 |
+| `sides=1 tracks=77` | `1E 4B 0A 4D DC 05` | 1540 | 394,240 |
+
+- With `sides=1` or `tracks=77`, `drive_timing` changes nothing. The ROM has no fast table for these drives.
+- `tracks=77` is for the Micropolis 1015 MOD II, which has one side. With `sides=2`, the ROM uses the same table and gives 3080 sectors, and the board does the same.
+- A change starts the board again, as at power-on, because the ROM reads the straps only then. The board refuses a change of `sides` or `tracks` while a disk is in a drive.
 
 ### Reset
 
@@ -127,6 +148,7 @@ The units are `drive0` to `drive2`. The guest calls them 1 to 3.
 
 - The window: the board answers at `1C00` to `1EFF`, and not at `1BFF`, `1F00` or `1FEF`. The values at power-on.
 - Each command and its answer, each error code, and a read and a write through both pages.
+- Each strap: the drive table, the disk size, the last sector, and the image sizes that mount.
 - Logical sector 700 is cylinder 0 on side 1, write protect, each kind of fault, and a snapshot in the middle of a transfer.
 
 The SD2DD sections run the version 7.5 ROMs with a `polysd` board and this board. They boot `EXEC961.PM`, run SD2DD, and check that the double-density image has the same sectors 0 to 349, with zeros after them.
@@ -134,6 +156,8 @@ The SD2DD sections run the version 7.5 ROMs with a `polysd` board and this board
 The boot sections run the version 8.1 ROMs on the `poly8813dd` machine. With no disk, the screen shows `(Error 0306)`. With the copy of `EXEC961.PM`, Exec starts, `RENAME` changes only the directory, and `LIST` shows `347 sectors in use, 5 deleted, 1053 sectors free`.
 
 By hand, over `--mcp`, the same disk booted on `poly8813dd` and `LIST` showed the files.
+
+No guest software ran with a strap changed.
 
 Nothing here was compared with a real System 88. The Z80 clock of 2 MHz comes from Mike Douglas's trace of two real boards. The ROM's timing loops agree with it.
 

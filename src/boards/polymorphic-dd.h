@@ -20,9 +20,13 @@
 //   - No track buffer. A read comes from the image, and a write goes to it at the end of each
 //     track of the transfer, as 0427h does. The ROM's 5 s idle routine (0630h) writes nothing.
 //
-// THE IMAGE HOLDS THE DATA ALONE: 1400 x 256 bytes, in logical sector order. The board makes the
-// checksum byte of a page on a read. A sector past the end of a short image was never written,
-// so it has no header and reads as error 02h. The file grows as the guest writes.
+// THE STRAPS ON IC50 (reference section 13.5) are `sides`, `tracks` and `drive_timing`. The ROM reads
+// them at power-up, so a change of one starts the board again.
+//
+// THE IMAGE HOLDS THE DATA ALONE: 256 bytes a sector, in logical sector order, 1400 sectors on a disk
+// of 35 tracks and two sides. The board makes the checksum byte of a page on a read. A sector past
+// the end of a short image was never written, so it has no header and reads as error 02h. The file
+// grows as the guest writes.
 //
 // BAD SECTORS (host/diskfaults.h). The address is <cylinder>/<side>/<sector>, and the sector is
 // the PHYSICAL sector, 0-9: one physical sector holds two logical ones.
@@ -64,7 +68,7 @@ public:
     void serialize(StateWriter& w) const override;
     void deserialize(StateReader& r) override;
 
-    std::vector<Property> properties() override { return {}; }  // no jumpers that the model reads
+    std::vector<Property> properties() override;  // the three straps
     std::vector<MapEntry> memMap() const override;
 
     // `SET dd0 DEBUG=command` traces each command and its answer. `DEBUG=fault` writes a line
@@ -86,18 +90,16 @@ public:
     std::vector<std::string> drainLog() override;
 
     // ---- the host's view (reference section 7) ----
-    static constexpr uint16_t kBase    = 0x1C00;
-    static constexpr uint16_t kSize    = 0x0300;  // 1C00-1EFF
-    static constexpr int      kSectors = 1400;    // 35 cylinders x 2 sides x 20
+    static constexpr uint16_t kBase = 0x1C00;
+    static constexpr uint16_t kSize = 0x0300;  // 1C00-1EFF
 
 protected:
     bool addSubUnit(const std::string& table, const KeyValues& kv, std::string& err) override;
 
 private:
-    static constexpr int    kDrives    = 3;
-    static constexpr int    kCylinders = 35;
-    static constexpr int    kPerTrack  = 20;  // logical sectors on one side of a cylinder
-    static constexpr size_t kData      = 256;
+    static constexpr int    kDrives   = 3;
+    static constexpr int    kPerTrack = 20;  // logical sectors on one side of a cylinder
+    static constexpr size_t kData     = 256;
 
     struct Drive {
         std::unique_ptr<DiskImage> img;
@@ -133,6 +135,12 @@ private:
     void     say(std::string s) { log_.push_back(std::move(s)); }
     std::string driveName(int n) const { return id + ":drive" + std::to_string(n); }
     bool     probe(Drive& d, std::string& err) const;
+    int      sectors() const { return sides_ * tracks_ * kPerTrack; }
+    bool     setGeometry(int sides, int tracks, std::string& err);
+
+    int  sides_      = 2;      // IC50 pin 15: grounded = 1
+    int  tracks_     = 35;     // on a side. IC50 pin 13: grounded = 77
+    bool fastDrives_ = false;  // IC50 pin 4: grounded = slow
 
     std::array<uint8_t, kSize>  ram_{};
     Transfer                    xfer_;

@@ -2021,7 +2021,7 @@ built-in `poly8813dd` machine has it.
 
 **Three two-sided 5¼-inch drives for the PolyMorphic 8813 and the 8810.** The real board has its own Z80
 and ROM. The host sees only 768 bytes of the board's memory, at `1C00` to `1EFF`. It writes a command
-there, and the board writes the answer there. The board has no ports, no interrupt and no settings.
+there, and the board writes the answer there. The board has no ports and no interrupt.
 
 altairsim does not run the board's Z80. It does what the board's ROM does with each command. Because of
 this, a host program that sends its own Z80 code to the board gets error `0A`.
@@ -2037,6 +2037,17 @@ A disk image has 358,400 bytes: 35 cylinders, 2 sides, and 20 sectors of 256 byt
 holds only the data, in the order of the sector numbers. The board makes the checksum. An image of
 358,400 bytes is a formatted disk. A shorter file of whole sectors also mounts, and it grows as the guest
 writes to it. A sector past its end reads as error `02`.
+
+**The board has three settings, for other drives.** On the real board they are straps. They apply to all
+three drives:
+
+| Setting | Values | What it does |
+|---|---|---|
+| `sides` | `2` (default), `1` | `1` is a board with one-sided drives. A disk has 700 sectors, and its image has 179,200 bytes |
+| `tracks` | `35` (default), `77` | `77` is for the Micropolis 1015 MOD II. Set `sides = 1` too. A disk has 1540 sectors, and its image has 394,240 bytes |
+| `drive_timing` | `slow` (default), `fast` | Selects the timing table that the guest can read at `1C0D`. The speed of the disk does not change |
+
+Set `sides` and `tracks` before you mount a disk. The board refuses the change while a disk is in a drive.
 
 The sectors of a single-density disk are the first 350 sectors of a double-density disk. Make a
 double-density Exec disk from `EXEC961.PM`, the system disk in the section on `polysd`:

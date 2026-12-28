@@ -497,6 +497,82 @@ struct Copier {
     }
 };
 
+// The three straps on IC50 (reference 13.5).
+void strapTests() {
+    struct Strap {
+        const char* sides;
+        const char* tracks;
+        const char* timing;
+        int         sectors;
+        uint8_t     table[6];
+    };
+    const Strap straps[] = {
+        {"2", "35", "slow", 1400, {0x19, 0x32, 0x0F, 0x23, 0xE8, 0x03}},
+        {"2", "35", "fast", 1400, {0x05, 0x23, 0x0F, 0x23, 0xFA, 0x00}},
+        {"1", "35", "slow", 700, {0x19, 0x4B, 0x0A, 0x23, 0xE8, 0x03}},
+        {"1", "35", "fast", 700, {0x19, 0x4B, 0x0A, 0x23, 0xE8, 0x03}},
+        {"1", "77", "slow", 1540, {0x1E, 0x4B, 0x0A, 0x4D, 0xDC, 0x05}},
+        {"2", "77", "fast", 3080, {0x1E, 0x4B, 0x0A, 0x4D, 0xDC, 0x05}},
+    };
+    for (const Strap& s : straps) {
+        const std::string name = std::string("sides=") + s.sides + " tracks=" + s.tracks +
+                                 " drive_timing=" + s.timing;
+        SECTION(("polydd: " + name).c_str());
+        Rig g;
+        CHECK(setProperty(*g.dd, "sides", s.sides, g.err), g.err.c_str());
+        CHECK(setProperty(*g.dd, "tracks", s.tracks, g.err), g.err.c_str());
+        CHECK(setProperty(*g.dd, "drive_timing", s.timing, g.err), g.err.c_str());
+        bool same = true;
+        for (int i = 0; i < 6; ++i) same = same && g.peek((uint16_t)(0x1C0D + i)) == s.table[i];
+        CHECK(same, "its drive table is at 1C0Dh");
+        g.poke(kStatus, 0xFA);
+        CHECK(g.peek(kAddr) + 256 * g.peek(kAddr + 1) == s.sectors, "FAh gives the size");
+
+        const Bytes img = diskOf((size_t)s.sectors);
+        CHECK(!g.load(0, diskOf((size_t)s.sectors + 1)), "a larger image is refused");
+        CHECK(g.load(0, img), "an image of that size mounts");
+        std::vector<Bytes> out;
+        const Bytes        last = sectorOf(img, s.sectors - 1);
+        CHECK(g.read(1, s.sectors - 1, 1, out) == 0x00 &&
+                  std::equal(last.begin(), last.end(), out[0].begin()),
+              "the last sector reads");
+        CHECK(g.read(1, s.sectors - 1, 2, out) == 0x01, "past the end: 01h");
+        CHECK(g.write(1, s.sectors - 2, {pattern(1), pattern(2)}) == 0x00 &&
+                  sectorOf(g.disk->bytes(), s.sectors - 1) == pattern(2) &&
+                  g.disk->bytes().size() == img.size(),
+              "and takes a write");
+    }
+
+    SECTION("polydd: side 1 starts after the tracks of side 0");
+    {
+        Rig g;
+        CHECK(setProperty(*g.dd, "tracks", "77", g.err), g.err.c_str());
+        g.load(0, diskOf(3080));
+        DiskFaults* f = g.dd->faults("drive0");
+        std::string e;
+        CHECK(f->add("35/0/0 data", e) && f->add("0/1/0 id", e), "two bad sectors");
+        std::vector<Bytes> out;
+        CHECK(g.read(1, 700, 1, out) == 0x03, "LSN 700 is cylinder 35, side 0");
+        CHECK(g.read(1, 1540, 1, out) == 0x02, "LSN 1540 is cylinder 0, side 1");
+    }
+
+    SECTION("polydd: a strap and a disk in a drive");
+    {
+        Rig g;
+        g.load(1, diskOf());
+        CHECK(!setProperty(*g.dd, "sides", "1", g.err), "`sides` is refused");
+        CHECK(g.err.find("drive1 still has a disk in it") != std::string::npos, g.err.c_str());
+        CHECK(!setProperty(*g.dd, "tracks", "77", g.err), "`tracks` is refused");
+        CHECK(setProperty(*g.dd, "sides", "2", g.err), "the value it has already is not");
+        std::vector<Bytes> out;
+        CHECK(g.read(2, 1399, 1, out) == 0x00, "the disk keeps its 1400 sectors");
+        CHECK(setProperty(*g.dd, "drive_timing", "fast", g.err), "`drive_timing` changes");
+        CHECK(g.read(2, 1399, 1, out) == 0x00, "and the disk stays in the drive");
+        CHECK(g.dd->unmount("drive1", g.err) && setProperty(*g.dd, "sides", "1", g.err),
+              "with the drives empty, `sides` changes");
+    }
+}
+
 void copyTests() {
     SECTION("polydd: SD2DD copies the Exec disk to a double density disk");
     {
@@ -584,6 +660,7 @@ void test_polydd() {
     readTests();
     writeTests();
     protocolTests();
+    strapTests();
     copyTests();
     bootTests();
 }

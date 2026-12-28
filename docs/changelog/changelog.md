@@ -22,6 +22,14 @@ video chip with 16 KB of its own RAM, and an AY-3-8910 sound chip.
   example `SET cpu0 clock_hz=2000000`.
 - The board decodes four ports from `80`. Its 60 Hz interrupt goes to `vi0` to `vi7`, or to nothing.
 
+**New: `polydd` has the three straps of the real board (issue #1069).** The defaults are what the board
+did before.
+
+- `sides=1` is a board with one-sided drives. Command `FA` answers 700 sectors, a request past sector 699
+  gets error `01`, and an image has 179,200 bytes.
+- `tracks=77` is for the Micropolis 1015 MOD II. With `sides=1`, the size is 1540 sectors.
+- `drive_timing=fast` puts the fast table of two-sided drives, `05 23 0F 23 FA 00`, at `1C0D`.
+
 **Fixes.**
 
 - Under `--mcp`, a reply is valid UTF-8 whatever bytes the guest prints. A guest that sent `C0 80` to

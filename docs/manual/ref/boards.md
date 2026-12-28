@@ -734,7 +734,7 @@ North Star MDS-A-D: double-density 5.25" hard-sector floppy (single, double and 
 
 ### `polydd`
 
-PolyMorphic Systems 5.25" double density disk controller (System 88 8813 and 8810): three drives of 35 cylinders, 2 sides and 20 sectors of 256 bytes. The host works through shared memory at 1C00-1EFF: a control area, a state byte at 1C04 and two pages. The board is a model of what its Z80 program (ROM 035095) does there; it does not run that program, so command F7 (run host code) answers an error. The image holds the data alone (358,400 bytes) in logical sector order
+PolyMorphic Systems 5.25" double density disk controller (System 88 8813 and 8810): three drives of 35 cylinders, 2 sides and 20 sectors of 256 bytes. Three straps set one side, 77 tracks and the drive timing. The host works through shared memory at 1C00-1EFF: a control area, a state byte at 1C04 and two pages. The board is a model of what its Z80 program (ROM 035095) does there; it does not run that program, so command F7 (run host code) answers an error. The image holds the data alone (358,400 bytes, or 179,200 with one side) in logical sector order
 
 **Units:** `drive0` (disk, MOUNT), `drive1` (disk, MOUNT), `drive2` (disk, MOUNT)
 
@@ -750,7 +750,11 @@ PolyMorphic Systems 5.25" double density disk controller (System 88 8813 and 881
 
 #### Board properties
 
-*No settable properties.*
+| Key | Kind | Default | Legal | Meaning |
+|---|---|---|---|---|
+| `sides` | int | `2` | `1` .. `2` | Sides of the drives, IC50 pin 15. 1 = a disk of 700 sectors |
+| `tracks` | enum | `35` | `35` \| `77` | Tracks on a side, IC50 pin 13. 77 is for the Micropolis 1015 MOD II, which also needs `sides = 1` |
+| `drive_timing` | enum | `slow` | `slow` \| `fast` | The timing of two-sided drives of 35 tracks, IC50 pin 4. The guest sees it only in the table at 1C0D. A command takes no time with either |
 
 
 ### `polysd`
