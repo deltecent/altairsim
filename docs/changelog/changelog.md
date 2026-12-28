@@ -35,68 +35,30 @@ video chip with 16 KB of its own RAM, and an AY-3-8910 sound chip.
 
 **Fixes.**
 
-- Under `--mcp`, a reply is valid UTF-8 whatever bytes the guest prints. A guest that sent `C0 80` to
-  the console put those two bytes in the reply as they were. They are not UTF-8, and a client can
-  refuse the whole line. Now the reply has `\u00c0\u0080`. The same is true of `ED A0 80`,
-  `F4 90 80 80` and all other bytes that only look like UTF-8.
-- Under `--mcp`, a character above `U+FFFF` that the client writes as two `\u` escapes is one
-  character. The simulator read `\ud83d\ude00` as two characters, and `send` refused it with
-  `character 1 is U+D83D`. The character is `U+1F600`, and the message now says so.
-- Under `--mcp`, bytes that only look like UTF-8 reach the guest without a change. When a client put
-  the raw bytes `C0 80` in the `text` of `send`, the simulator joined them into one character. The
-  guest read the one byte `00`. Now it reads `C0 80`. The simulator refused `F4 90 80 80` as
-  `U+110000`, and now the guest reads those four bytes. The `input` of `run` and `start` had the
-  same fault.
-- Under `--mcp`, a reply has the `id` that the client sent, with every digit (issue #1072). Before, an
-  `id` of 16 digits or more, or with a fraction, came back with 6 digits: `1766893778123456` came back
-  as `1.76689e+15`. The client could not match the reply to its request. `notifications/cancelled`
-  used the same short number, so a cancel for one request could stop the `run` of another. Now the
-  cancel stops only the request with the same `id`.
-- A `]` in a `startup` command does not end the list. Before, with `"TYPE \"DIR [FULL]\\r\"",` on a
-  line of its own, the list stopped at `[FULL]`, and the next line gave `expected key = value`.
-  `CONFIG SAVE` writes one command on each line, so `CONFIG LOAD` refused the file that it wrote.
-- A `startup` command in single quotes runs. Before, `startup = ['RUN']` gave an empty list and no
-  message. The text in single quotes has no escapes: `'TYPE "DIR [FULL]\r"'` is the same command as
-  `"TYPE \"DIR [FULL]\\r\""`.
-- A mistake in a `startup` list is an error that gives the line. Before, the simulator ignored a
-  command with no quotes, as in `startup = [RUN]`, and text after the closing `]`. When a command had
-  no closing quote, it ignored that command or put the next lines into it. **A machine file
-  that loaded before can be refused now.**
-- `startup = "RUN FF00"`, with no brackets, is an error that gives the line (issue #1071). Before, the
-  simulator made an empty list with no message, and the machine stopped at the prompt. A list for any
-  other key is an error too. Before, `name = ["x"]` gave the machine the name `[]`, and
-  `log = ["x"]` in `[console]` made a file called `[]`.
-- Text in a machine file needs quotes. Before, the simulator removed each `_` from text with no
-  quotes, so `mount = my_disk.dsk` looked for `mydisk.dsk`. Now the error shows the correct line:
-  `mount = "my_disk.dsk"`. A number and a hex value need no quotes, as before. **A machine file that
-  loaded before can be refused now.**
-- These mistakes in a machine file are also errors that give the line: a key with no value, a value
-  with no closing quote, text after the closing quote, and a missing comma in a `startup` list. Before,
-  `name = "abc # note` put the quote and the comment in the name, and `startup = ["REGS" "SHOW BUS"]`
-  ran two commands.
-- A machine file that starts with a UTF-8 byte-order mark loads. Some Windows editors write one. Before,
-  the first line gave `expected key = value`.
-- A `SYMBOLS LOAD` that is refused does not change the symbols. A relocatable `M80` listing is
-  refused at its first relocatable label. Before, `SYMBOLS LOAD PROG.PRN REPLACE` with such a listing
-  gave the error, but the symbols that you had were gone. Without `REPLACE`, a `BDOS EQU 5` above that
-  label went into the table. Now the table stays as it was, with `REPLACE` or without it.
-- `readonly = "True"` in a `[[board.drive]]` table protects the disk. On `dcdd`, `mds`, `mdsa`,
-  `mdsad`, `hdsk`, `fdcplus`, `polysd`, `polydd`, `vgmdc` and `vgdmdc`, only `true`, `yes`, `on` and
-  `1` in small letters did. The simulator accepted `True`, `Yes` and `ON` with no message and
-  mounted the disk writable, so the guest could change it. `writeprotect` and `create` had the same
-  fault.
-- `unit` in a `[[board.drive]]` table takes each number form that the User Manual gives. Before,
-  `unit = 0x1` put the disk in drive 0, and `unit = $1` ended the program. Now both are drive 1.
-- A `unit` that a board with one drive does not have is an error. On an `hdsk`, which has one drive
-  until you set `drives`, the simulator ignored a table with `unit = 5` and no `mount`. **A machine
-  file that loaded before can be refused now.**
-- One `run` over `--mcp` reaches `A>` in each cold boot of Vector CP/M 2.22 H (issue #1076). The
-  BIOS finds the processor speed from bit 5, the vertical blank, of the Flashwriter II status port.
-  When the BIOS started this count during the blank, the board counted one blanking start too many.
-  It read the count as a wait for a key, and `run` could stop as `idle` before `A>`. Now the first
-  status read after a gap is not a blanking start.
-- Under `--mcp`, a `mount` or a `disk_fault_add` with a very long drive number, as in
-  `drive99999999999`, is an error. Before, it ended the simulator.
+- **A mistake in a machine file is an error that gives the line** (issue #1071). Before, the
+  simulator ignored some mistakes or read them as something else: `startup = "RUN FF00"` and
+  `startup = [RUN]` gave an empty list, and `mount = my_disk.dsk` looked for `mydisk.dsk`. Text now
+  needs quotes, a `startup` list needs brackets and commas, and a `unit` must be a drive that the
+  board has. **A machine file that loaded before can be refused now.**
+- **Correct machine files that failed now load.** A `]` in a `startup` command ended the list, so
+  `CONFIG LOAD` could refuse a file that `CONFIG SAVE` wrote. A `startup` command in single quotes
+  was ignored. A UTF-8 byte-order mark gave an error on the first line. `unit = 0x1` selected drive
+  0, and `unit = $1` ended the program.
+- **`readonly = "True"` in a `[[board.drive]]` table protects the disk.** Before, ten disk boards
+  accepted `True`, `Yes` and `ON` with no message and mounted the disk writable. `writeprotect` and
+  `create` had the same fault.
+- **A `SYMBOLS LOAD` that is refused does not change the symbols.** Before, a relocatable `M80`
+  listing gave the error, but `REPLACE` had already removed your symbols.
+- **Under `--mcp`, a reply has the `id` that the client sent, with every digit** (issue #1072).
+  Before, `1766893778123456` came back as `1.76689e+15`, and a cancel for one request could stop the
+  `run` of another.
+- **Under `--mcp`, text and drive numbers are read correctly.** Bytes that only look like UTF-8,
+  such as `C0 80`, made a reply that is not valid, or reached the guest changed. A character above
+  `U+FFFF`, sent as two `\u` escapes, was refused. A very long drive number in `mount` or
+  `disk_fault_add` ended the simulator.
+- **One `run` over `--mcp` reaches `A>` in each cold boot of Vector CP/M 2.22 H** (issue #1076). The
+  Flashwriter II counted one vertical blanking start too many after a gap in status reads, so `run`
+  could stop as `idle` too early.
 
 **Documents.**
 
