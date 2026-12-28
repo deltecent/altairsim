@@ -14,6 +14,7 @@
 
 #include "test.h"
 
+#include "boards/mits-frontpanel.h"
 #include "boards/s100-memory.h"
 #include "core/bus.h"
 #include "core/machine.h"
@@ -51,6 +52,39 @@ struct Cap {
     const BusCycle* first(Cycle t) const {
         for (const auto& c : cyc) if (c.type == t) return &c;
         return nullptr;
+    }
+};
+
+// The front panel, counting what it is shown. `every` makes it the reference: a panel that
+// is shown each cycle of a run, which is what the lamps are defined by.
+struct CountingPanel : FrontPanelBoard {
+    explicit CountingPanel(bool every) : every_(every) {}
+    bool snoopsLastCycleOnly() const override {
+        return !every_ && FrontPanelBoard::snoopsLastCycleOnly();
+    }
+    void snoop(const BusCycle& c) override {
+        ++shown;
+        seen = c;
+        FrontPanelBoard::snoop(c);
+    }
+    bool matches(const CountingPanel& o) const {
+        return addressLamps() == o.addressLamps() && dataLamps() == o.dataLamps() &&
+               busStatus() == o.busStatus() && seen.type == o.seen.type &&
+               seen.phantom == o.seen.phantom;
+    }
+    int shown = 0;
+    BusCycle seen;
+
+private:
+    bool every_;
+};
+
+// Pulls PHANTOM* on every read of page 3, where kProgram keeps its data.
+struct Shadow : Board {
+    std::string type() const override { return "test-shadow"; }
+    std::vector<Property> properties() override { return {}; }
+    bool assertsPhantom(const BusCycle& c) const override {
+        return c.type == Cycle::MemRead && (c.addr >> 8) == 3;
     }
 };
 
@@ -183,5 +217,76 @@ void test_status() {
         m.bus.memRead(0x0400);
         CHECK(cap.cyc.back().status == W_READ, "an un-annotated read falls back to 0x82");
         CHECK((cap.cyc.back().status & StM1) == 0, "...and the fallback never invents M1");
+    }
+
+    SECTION("the front panel is shown the last cycle of a run slice, and the lamps are the same");
+    CHECK(FrontPanelBoard().snoopsLastCycleOnly(), "the front panel needs only the last cycle");
+
+    // Slices of every length across the program, so that each kind of cycle -- a fetch, a
+    // read, a write, a stack write, a stack read, an OUT, an IN -- is the last one of some
+    // slice.
+    {
+        bool same = true, once = true, phantom = false;
+        bool lastWas[5] = {};
+        for (int len = 1; len <= 7; ++len) {
+            Machine m;
+            addRam(m);
+            std::string err;
+            m.add("8080", "cpu0", err);
+            m.cpu()->reset(Reset::PowerOn);
+            for (const RegDef& r : m.cpu()->registers()) if (r.name == "SP") r.set(0x8000);
+            { uint16_t a = 0; for (uint8_t b : kProgram) m.bus.memWrite(a++, b); }
+
+            CountingPanel last(false), every(true);
+            Shadow shadow;
+            last.id = "last0"; every.id = "every0"; shadow.id = "shadow0";
+            m.bus.attach(&last);
+            m.bus.attach(&every);
+            m.bus.attach(&shadow);
+
+            for (int done = 0; done < 7; done += len) {
+                const int before = last.shown;
+                m.debug.run((uint64_t)len);
+                if (!last.matches(every)) same = false;
+                if (last.shown != before + 1) once = false;
+                if (last.seen.phantom) phantom = true;
+                lastWas[(int)last.seen.type] = true;
+            }
+            m.bus.detach(&last);
+            m.bus.detach(&every);
+            m.bus.detach(&shadow);
+        }
+        CHECK(same, "after each slice the lamps match a panel that was shown every cycle");
+        CHECK(once, "...and the panel was shown one cycle for each slice");
+        CHECK(lastWas[(int)Cycle::MemRead] && lastWas[(int)Cycle::MemWrite] &&
+                  lastWas[(int)Cycle::IoRead] && lastWas[(int)Cycle::IoWrite],
+              "set up: a read, a write, an IN and an OUT each ended a slice");
+        CHECK(phantom, "set up: a slice ended on a cycle with PHANTOM* low");
+    }
+
+    // Outside a run -- EXAMINE, DEPOSIT, IN and OUT at the monitor -- it is shown each cycle.
+    {
+        Machine m;
+        addRam(m);
+        CountingPanel fp(false);
+        fp.id = "fp0";
+        m.bus.attach(&fp);
+        m.bus.memWrite(0x1234, 0x5A);
+        CHECK(fp.shown == 1 && fp.addressLamps() == 0x1234 && fp.dataLamps() == 0x5A,
+              "a DEPOSIT with no run in progress is on the lamps at once");
+        m.bus.ioWrite(0x10, 0xA5);
+        CHECK(fp.shown == 2 && fp.dataLamps() == 0xA5 && fp.busStatus() == W_OUT,
+              "...and so is an OUT");
+
+        // A slice in which no cycle ran leaves the lamps alone.
+        m.bus.beginRun(m.clock);
+        m.bus.endRun();
+        CHECK(fp.shown == 2, "a slice with no cycle in it shows the panel nothing");
+
+        // Out of its slot, it is shown nothing -- also when the next cycle is an INTA,
+        // which looks up its own responder and does not use the decode cache.
+        m.bus.detach(&fp);
+        m.bus.intAck();
+        CHECK(fp.shown == 2, "a panel taken off the bus is not shown an INTA");
     }
 }

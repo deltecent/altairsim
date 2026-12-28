@@ -1,5 +1,6 @@
 #include "test.h"
 
+#include "boards/mits-frontpanel.h"
 #include "boards/s100-memory.h"
 #include "core/debug.h"
 #include "core/machine.h"
@@ -296,6 +297,22 @@ void test_dma() {
         RunResult r = g.m.debug.run(0);
         CHECK(r.why == StopReason::Breakpoint, "the DMA write tripped the breakpoint");
         CHECK(!g.m.bus.hlda(), "and pHLDA did not stay high with the run stopped");
+    }
+
+    SECTION("the front panel -- a DMA cycle that ends a run slice is on the lamps");
+    {
+        Rig g;
+        FrontPanelBoard fp;
+        fp.id = "fp0";
+        g.m.bus.attach(&fp);
+        g.load({0x00, 0x76});
+        g.m.cpu()->setPc(0);
+        g.dma.start(Rig::kSrc, Rig::kDst, Rig::kLen, /*cycleSteal=*/false);
+        g.m.debug.run(1);  // the NOP, then the whole burst
+        CHECK(fp.addressLamps() == Rig::kDst + Rig::kLen - 1 &&
+                  fp.dataLamps() == 0x40 + Rig::kLen - 1 && fp.busStatus() == 0,
+              "the lamps show the controller's last write, not the CPU's fetch");
+        g.m.bus.detach(&fp);
     }
 
     SECTION("HISTORY and TRACE name the board that drove a DMA cycle");

@@ -106,6 +106,9 @@ struct CycleRec {
     int16_t master = -1;     // who ORIGINATED the cycle: -1 = the CPU, else a DMA board
     int16_t responder = -1;  // who ANSWERED it: -1 = nobody drove (floating bus)
     uint8_t data = 0;
+    // With type, addr and data, the whole BusCycle: Bus::endRun() shows the last one again.
+    uint8_t status = 0;
+    bool phantom = false;
     bool dma = false;
     bool contended = false;
 };
@@ -357,7 +360,7 @@ public:
     // Every board already sees every cycle -- that is what a backplane IS. An
     // observer watches the SAME stream from outside the backplane, and that is
     // the whole implementation of BREAK IO, BREAK MEM and TRACE. HISTORY takes the
-    // same stream at the same point, but the bus writes it (see startHistory below).
+    // same stream at the same point, but the bus writes it (see beginRun below).
     //
     // So those are NOT CPU features and must never live in a core: they are
     // questions about bus cycles, they are answered here, and an 8085 or a Z80
@@ -366,15 +369,19 @@ public:
     int observe(Observer fn);   // returns a handle
     void unobserve(int handle);
 
-    // ---- HISTORY's recorder ----
+    // ---- A run, and HISTORY's recorder ----
     //
-    // A fixed ring of the last cycles, overwrite-oldest, written in settle() itself. It
-    // is on for every run, so it must cost less than an Observer does: no std::function,
-    // no lookup, one record stored. The run loop turns it on and off, so the monitor's
-    // own DUMP and DEPOSIT record nothing. The clock is where a record's time comes from.
-    void startHistory(const Clock& clock);
-    void stopHistory() { histClock_ = nullptr; }
-    void clearHistory() { histCount_ = 0; }
+    // The run loop brackets every slice with these two. Between them:
+    //
+    //   - every cycle goes into HISTORY: a fixed ring, overwrite-oldest, written in
+    //     settle() itself. It is on for every run, so it must cost less than an Observer
+    //     does: no std::function, no lookup, one record stored. The monitor's own DUMP and
+    //     DEPOSIT are outside a run and record nothing. The clock gives a record its time.
+    //   - a board that needs only the last cycle (Board::snoopsLastCycleOnly) is not shown
+    //     each one. endRun() shows it the last cycle of the slice, from that ring.
+    void beginRun(const Clock& clock);
+    void endRun();
+    void clearHistory() { histCount_ = runStart_ = 0; }
 
     // The last `n` cycles, OLDEST FIRST. n past what is held returns all of it.
     std::vector<CycleRec> history(size_t n) const;
@@ -611,6 +618,9 @@ private:
     // does -- so calling snoop() on every card on every cycle was N virtual calls
     // to reach a do-nothing default. They opt in with Board::wantsSnoop().
     std::vector<Board*> snoopers_;
+    // ...and those of them that need only the last cycle of a run (snoopsLastCycleOnly).
+    // A board is in one list or the other.
+    std::vector<Board*> lastCycleSnoopers_;
 
     // Third pass, once per cycle: show the completed cycle to every board.
     // The bus is not notifying anyone -- the cycle was on the backplane the whole
@@ -645,7 +655,8 @@ private:
     void record(const BusCycle& c);
     std::vector<CycleRec> hist_;
     uint64_t histCount_ = 0;
-    const Clock* histClock_ = nullptr;  // null: not recording
+    uint64_t runStart_ = 0;             // histCount_ when the run began
+    const Clock* histClock_ = nullptr;  // null: no run in progress, so not recording
     std::vector<std::string> boardHandles_;
 
     // The pre-access veto -- null unless the debugger has installed one for a run

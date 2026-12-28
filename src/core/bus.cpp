@@ -248,6 +248,9 @@ void Bus::settle(BusCycle& c) {
     // bus latches nothing, and calling its do-nothing snoop() to discover that,
     // once per card per cycle, was pure ceremony. wantsSnoop() is the card telling
     // us it has a flip-flop on that bus. Almost none do.
+    //
+    // During a run, a card that needs only the last cycle is not in this loop: endRun()
+    // shows it that one.
     for (Board* b : snoopers_)
         if (b->enabled()) b->snoop(c);
 
@@ -259,6 +262,8 @@ void Bus::settle(BusCycle& c) {
     //
     // HISTORY is recorded first, so an observer can read the record of this cycle.
     if (histClock_) record(c);
+    else for (Board* b : lastCycleSnoopers_)
+        if (b->enabled()) b->snoop(c);
     for (const auto& o : observers_) o.second(c);
 }
 
@@ -270,13 +275,26 @@ inline void Bus::record(const BusCycle& c) {
     r.master = masterHandle_;
     r.responder = responder_ ? responder_->busHandle() : (int16_t)-1;
     r.data = c.data;
+    r.status = c.status;
+    r.phantom = c.phantom;
     r.dma = hlda_;
     r.contended = contended_;
 }
 
-void Bus::startHistory(const Clock& clock) {
+void Bus::beginRun(const Clock& clock) {
     if (hist_.empty()) hist_.resize(kHistoryCap);
     histClock_ = &clock;
+    runStart_ = histCount_;
+}
+
+void Bus::endRun() {
+    histClock_ = nullptr;
+    if (histCount_ == runStart_) return;  // no cycle ran: the latches keep what they have
+    const CycleRec& r = lastRecord();
+    BusCycle c{r.type, r.addr, r.data, r.phantom};
+    c.status = r.status;
+    for (Board* b : lastCycleSnoopers_)
+        if (b->enabled()) b->snoop(c);
 }
 
 std::vector<CycleRec> Bus::history(size_t n) const {
@@ -630,8 +648,10 @@ void Bus::rebuild() {
     }
 
     snoopers_.clear();
+    lastCycleSnoopers_.clear();
     for (Board* b : boards_)
-        if (b->wantsSnoop()) snoopers_.push_back(b);
+        if (b->wantsSnoop())
+            (b->snoopsLastCycleOnly() ? lastCycleSnoopers_ : snoopers_).push_back(b);
 }
 
 // The proof. Re-derive the decode the slow way and compare it to what we cached.
@@ -741,6 +761,9 @@ void Bus::ioWrite(uint8_t port, uint8_t data, uint8_t status) {
 }
 
 uint8_t Bus::intAck(uint8_t status) {
+    // The decode below is not cached, but settle()'s list of snoopers is: without this, a
+    // board just taken out of its slot is still in it when an INTA is the first cycle.
+    if (dirty_) rebuild();
     BusCycle c{Cycle::IntAck, 0, 0, false};
     c.status = status;  // the master's asserted word; settle() ORs the fallback base on
     auto who = decoders(c);

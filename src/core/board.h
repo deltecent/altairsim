@@ -279,6 +279,23 @@ public:
     // both override it. Corrected 2026-12-21.)
     virtual bool wantsSnoop() const { return false; }
 
+    // Of the cycles I watch, do I keep only the LAST one?
+    //
+    // Asked only of a board whose wantsSnoop() is true. Say true if your snoop() does
+    // nothing but overwrite a latch, and nobody reads the latch until a run slice ends --
+    // pump(), the monitor and a snapshot all come after that. The bus then calls snoop()
+    // once for each slice, with its last cycle, in place of once for each cycle. That is
+    // the difference between a card that costs nothing and one that costs a call on every
+    // cycle. Outside a run you still get every cycle.
+    //
+    // Say false if a cycle in the middle can change what you do: a flip-flop that one
+    // address releases, a byte you store, a count. False too if the guest can read what
+    // you latched, if you override latchesWrite(), or if your snoop() reads Bus::hlda():
+    // the cycle is over by then, and only the BusCycle is as it was.
+    //
+    // The front panel is the one board that says true: its lamps show the last cycle.
+    virtual bool snoopsLastCycleOnly() const { return false; }
+
     virtual uint8_t read(const BusCycle&) { return 0xFF; }
     virtual void write(const BusCycle&) {}
 
@@ -302,8 +319,9 @@ public:
     // whether or not it answers.
     //
     // This is the CLOCKED half of the interface -- called exactly once per cycle,
-    // after it completes -- and it is the ONLY place a board may latch what it
-    // saw. assertsPhantom() and decodes() are combinational and must stay pure.
+    // after it completes (a snoopsLastCycleOnly() board excepted, during a run) -- and it
+    // is the ONLY place a board may latch what it saw.
+    // assertsPhantom() and decodes() are combinational and must stay pure.
     //
     // The Tarbell single-density disk controller releases PHANTOM* here,
     // permanently, the first time it sees a memory read with A5 high. That is not

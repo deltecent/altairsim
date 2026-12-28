@@ -8,7 +8,7 @@
 //
 //   BREAK IO / BREAK MEM / TRACE / HISTORY  are questions about BUS CYCLES, and
 //     the bus already shows every cycle to everyone watching (Bus::observe), and
-//     records them for HISTORY (Bus::startHistory).
+//     records them for HISTORY (Bus::beginRun).
 //     They are CPU-agnostic, they work against a DMA transfer as readily as
 //     against the processor, and the machinery already existed.
 //
@@ -246,7 +246,7 @@ public:
     bool traceConfigured() const { return traceSink_ != nullptr; }
 
     // HISTORY's records live on the bus, which writes one for every cycle of a run (see
-    // Bus::startHistory). These are the debugger's view of them.
+    // Bus::beginRun). These are the debugger's view of them.
     using CycleRec = altair::CycleRec;
 
     // The last `n` cycles, OLDEST FIRST. n past what is held returns all of it.

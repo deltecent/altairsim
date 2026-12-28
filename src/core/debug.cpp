@@ -177,8 +177,8 @@ void Debugger::armObserver(bool watchCycle) {
     cycleHit_ = 0;
 
     // HISTORY is a flight recorder that has to be running BEFORE the stop it explains, so
-    // it is on for every run. The bus writes it (Bus::startHistory).
-    m_.bus.startHistory(m_.clock);
+    // it is on for every run. The bus writes it (Bus::beginRun).
+    m_.bus.beginRun(m_.clock);
 
     // An observer costs a std::function call on every cycle, so it is installed only when
     // somebody needs one. TRACE needs it as soon as a DESTINATION is set, not only while
@@ -287,7 +287,7 @@ void Debugger::clearInsnHistory() {
 }
 
 void Debugger::disarmObserver() {
-    m_.bus.stopHistory();
+    m_.bus.endRun();
     if (observer_) {
         m_.bus.unobserve(observer_);
         observer_ = 0;
@@ -533,7 +533,7 @@ RunResult Debugger::run(uint64_t maxSteps, bool clearPending) {
 
         // CPU HISTORY: snapshot the machine as it stands right now -- the same state STEP
         // would print for the instruction about to run -- into the instruction ring. The
-        // sibling of the bus's cycle recorder (Bus::startHistory); always on while running.
+        // sibling of the bus's cycle recorder (Bus::beginRun); always on while running.
         // A ring slot's regs vector keeps its capacity across wraps, so a warmed ring
         // records without allocating. captureRegs() fills it with registers()' values
         // as plain loads -- one virtual call, not a std::function per register.
