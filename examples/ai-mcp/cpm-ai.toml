@@ -36,7 +36,7 @@ base = "default"
 startup = ["RUN FF00"]
 
 # THE BACKSPACE KEY. A modern terminal's Backspace sends DEL (0x7F); CP/M's line editor
-# wants BS (0x08). `bsdel = bs` folds DEL -> BS on the way in so Backspace erases at the
+# wants BS (0x08). `bsdel = "bs"` folds DEL -> BS on the way in so Backspace erases at the
 # A> prompt. It is a property of the TERMINAL, so it lives on the [console].
 [console]
 bsdel = "bs"

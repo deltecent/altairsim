@@ -109,6 +109,12 @@ static bool named(const Property& p, const std::string& key) {
     return false;
 }
 
+const Property* findProperty(const std::vector<Property>& props, const std::string& key) {
+    for (const auto& p : props)
+        if (named(p, key)) return &p;
+    return nullptr;
+}
+
 // A unit's name is the board's, and the board is the only one who knows them.
 // Nothing here guesses, and nothing accepts an index.
 bool Board::findUnit(const std::string& name, UnitDef& out) const {
@@ -158,9 +164,7 @@ std::string Board::unitTitle(const std::string& unit) const {
 // call the thing that refused.
 static bool setOne(std::vector<Property> props, const std::string& who, const std::string& key,
                    const std::string& text, std::string& err) {
-    const Property* p = nullptr;
-    for (const auto& x : props)
-        if (named(x, key)) p = &x;
+    const Property* p = findProperty(props, key);
 
     if (!p) {
         err = who + " has no property '" + key + "'. Valid properties:";
@@ -321,9 +325,7 @@ bool Board::loadSubUnit(const std::string& table, const KeyValues& kv, std::stri
         // Every refusal inside this loop is about THIS key.
         if (badKey) *badKey = n;
 
-        const Property* p = nullptr;
-        for (const auto& x : schema)
-            if (named(x, k)) p = &x;
+        const Property* p = findProperty(schema, k);
 
         // A KEY THE BOARD NEVER DECLARED. Say what it does take -- the reason this bug
         // was worth fixing is that `readonly` existed and nobody could find it, so a

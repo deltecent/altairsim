@@ -1662,6 +1662,126 @@ void test_toml_errors() {
                       {"line 4: unknown escape `\\n`"}),
           "an unknown escape is refused at its own line, not at the line the list ends");
 
+    SECTION("the form of a value is checked: a list, one value, quotes (#1071)");
+
+    // `startup` with no brackets used to load as an empty list and run nothing.
+    for (const char* v : {"\"RUN FF00\"", "'RUN'", "RUN", "0"})
+        CHECK(refusedWith(hdr + "startup = " + v + "\n",
+                          {"t.toml: line 3: `startup` takes a list of commands"}),
+              "a startup that is not a list is refused");
+    // ...and a list for any other key was read as the text `[]`.
+    CHECK(refusedWith("[machine]\nname = [\"x\"]\n",
+                      {"line 2: 'name' takes one value -- only `startup` takes a list"}),
+          "a list for `name` is refused");
+    for (const char* k : {"id", "type", "port", "remove"})
+        CHECK(refusedWith(hdr + "[[board]]\n" + k + " = [\"x\"]\n", {"line 4:", "takes one value"}),
+              "...and for a [[board]] key");
+    CHECK(refusedWith(hdr + "[[board]]\nid = \"sio0\"\n[board.unit.a]\ntitle = [\"x\"]\n",
+                      {"line 6: 'title' takes one value"}),
+          "...and for a unit key");
+    CHECK(refusedWith(hdr + "[[board]]\nid = \"dsk0\"\n[[board.drive]]\nmount = [\n\"x\"]\n",
+                      {"line 6: 'mount' takes one value"}),
+          "...and for a sub-unit key, at the line the list opens");
+    CHECK(refusedWith(hdr + "Startup = [\"RUN\"]\n", {"line 3:", "did you mean 'startup'?"}),
+          "Startup with a list still gets the message about its case");
+    {
+        std::filesystem::remove("[]");
+        CHECK(refusedWith(hdr + "[console]\nlog = [\"x\"]\n", {"line 4: 'log' takes one value"}),
+              "a list for the console log is refused");
+        CHECK(!std::filesystem::exists("[]"), "...and no file named [] is made");
+    }
+
+    for (const char* k : {"name", "startup", "base"})
+        CHECK(refusedWith(std::string("[machine]\n") + k + " =  # a comment\n",
+                          {"line 2: no value after the `=`"}),
+              "a key with no value is refused");
+    CHECK(refusedWith(hdr + "[[board]]\nid = \"dsk0\"\n[[board.drive]]\nmount =\n",
+                      {"line 6: no value after the `=`"}),
+          "...in a sub-unit table too");
+
+    CHECK(refusedWith("[machine]\nname = \"abc # note\n", {"line 2: unterminated string"}),
+          "a value with no closing quote is refused");
+    CHECK(refusedWith("[machine]\nname = 'abc\n", {"line 2: unterminated string"}),
+          "...in single quotes too");
+    CHECK(refusedWith("[machine]\nname = \"\n", {"line 2: unterminated string"}),
+          "...and one quote alone");
+    for (const char* v : {"\"a\" b \"c\"", "\"\"\"abc\"\"\"", "'a' 'b'", "\"a\"b"})
+        CHECK(refusedWith(std::string("[machine]\nname = ") + v + "\n",
+                          {"line 2: unexpected text after the closing quote"}),
+              "text after the closing quote is refused");
+    CHECK(refusedWith("[machine]\nname = \"a\\\"b\"\n",
+                      {"line 2: unexpected text after the closing quote", "write '...'"}),
+          "...and an escaped quote is told the form that works");
+
+    CHECK(refusedWith(hdr + "startup = [\"REGS\" \"SHOW BUS\"]\n", {"line 3: a `,` is missing"}),
+          "two entries with no comma are refused");
+    CHECK(refusedWith(hdr + "startup = [\n  \"REGS\"\n  \"SHOW BUS\",\n]\n",
+                      {"line 5: a `,` is missing"}),
+          "...on two lines too, at the second entry");
+    for (const char* v : {"[,]", "[, \"REGS\"]", "[\"REGS\",, \"REGS\"]", "[\"REGS\",,]"})
+        CHECK(refusedWith(hdr + "startup = " + v + "\n", {"line 3: a `,` with no entry"}),
+              "a comma with no entry is refused");
+
+    CHECK(refusedWith("[machine]\nname = my_box\n", {"line 2: text needs quotes: name = \"my_box\""}),
+          "a name with no quotes is refused, and shown with its underscore");
+    CHECK(refusedWith("[machine]\nbase = default\n", {"line 2: text needs quotes: base = \"default\""}),
+          "...and a base");
+    CHECK(refusedWith("[machine]\nname = a\"b\n", {"text needs quotes: name = 'a\"b'"}),
+          "...and text with a \" in it is shown in single quotes");
+    CHECK(refusedWith(hdr + "[[board]]\nid = sio0\n", {"line 4: text needs quotes: id = \"sio0\""}),
+          "...and an id");
+    CHECK(refusedWith(hdr + "[[board]]\nid = \"z\"\ntype = z80\n",
+                      {"line 5: text needs quotes: type = \"z80\""}),
+          "...and a type");
+    CHECK(refusedWith(hdr + "[[board]]\nid = \"sio0\"\n[board.unit.a]\nconnect = null\n",
+                      {"line 6: [board.unit.a] on sio0: text needs quotes: connect = \"null\""}),
+          "...and a unit's text");
+    CHECK(refusedWith(hdr + "[[board]]\nid = \"dsk0\"\n[[board.drive]]\nunit = 0\nmount = my_disk.dsk\n",
+                      {"line 7: dsk0: text needs quotes: mount = \"my_disk.dsk\""}),
+          "...and a sub-unit's");
+    CHECK(refusedWith(hdr + "[console]\nbase = octal\n",
+                      {"line 4: [console]: text needs quotes: base = \"octal\""}),
+          "...and a choice in [console]");
+    CHECK(refusedWith(hdr + "[terminal]\nbsdel = bs\n", {"line 4: [terminal]: text needs quotes"}),
+          "...and in [terminal]");
+
+    {
+        // What must stay legal.
+        auto loads = [](const std::string& text, Machine& m) {
+            std::string err;
+            bool        ok = loadTomlText(text, "t.toml", m, err);
+            if (!ok) std::printf("      %s\n", err.c_str());
+            return ok;
+        };
+        Machine a, b, c, d, f, g;
+        CHECK(loads(hdr + "startup = []\nname = \"\"\n", a) && a.startup.empty() && a.name.empty(),
+              "an empty list and an empty string are values");
+        CHECK(loads(hdr + "startup = [\n  \"REGS\"\n  , \"SHOW BUS\", # last\n]\n", b) &&
+                  b.startup.size() == 2,
+              "a comma on the next line, and one after the last entry");
+        CHECK(loads("\xEF\xBB\xBF[machine]\nname = \"my_disk\"  # note\n", c) && c.name == "my_disk",
+              "a byte-order mark is skipped, and quoted text keeps its underscore");
+        CHECK(loads("[machine]\nname = \"C:\\disks\\\" # it's a \"note\"\n", d) &&
+                  d.name == "C:\\disks\\",
+              "a path that ends in a backslash ends at its quote, with a comment after it");
+        CHECK(loads("[[board]]\ntype = 8080\nid = \"cpu0\"\nclock_hz = 2_000_000\n"
+                    "[[board]]\ntype = \"2sio\"\nid = \"sio0\"\nport = B0\n"
+                    "[board.unit.a]\nbaud = 9_600\ntitle = 1\n"
+                    "[[board]]\ntype = \"memory\"\nid = \"mem0\"\n"
+                    "[[board.region]]\ntype = \"ram\"\nat = FF00\nsize = 256\n"
+                    "[display]\nfocus = off\n",
+                    f),
+              "numbers, hex and booleans need no quotes, in a text setting too");
+        CHECK(loads("[[board]]\ntype = \"ss1\"\nid = \"ss1\"\nmath = 9511a\n", g),
+              "nor does a choice that starts with a digit");
+        Machine n;
+        CHECK(loads("[machine]\nname = 1_000\n", n) && n.name == "1000",
+              "an underscore in a number is a digit separator, in a text setting too");
+        Machine h;
+        CHECK(loads("[[board]]\ntype = \"polycpu\"\nid = \"cpu0\"\nbase = E000\n", h),
+              "nor does a choice that is hex");
+    }
+
     SECTION("every loader error carries the line of the key or the table at fault");
 
     CHECK(refusedWith("[machine]\nbase = \"default\"\n\nwidget = 1\n",
@@ -1754,5 +1874,12 @@ void test_toml_errors() {
     e = loadErr("d.toml");
     CHECK(count(e, "line 3:") == 2 && e.find("c.toml: line 3: base: cannot open") != std::string::npos,
           "a base that cannot be opened still shows each level on the way to it");
+
+    std::ofstream(dir / "bad.toml") << "[machine]\nname = my_box\n";
+    put("e.toml", "bad.toml");
+    e = loadErr("e.toml");
+    CHECK(e.find("e.toml: line 3: ") != std::string::npos &&
+              e.find("bad.toml: line 2: text needs quotes") != std::string::npos,
+          "a value in the wrong form in a base names both files, each with its line");
     fs::remove_all(dir, ec);
 }

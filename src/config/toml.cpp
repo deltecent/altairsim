@@ -29,16 +29,38 @@ std::string trim(const std::string& s) {
     return s.substr(a, b - a);
 }
 
-// Strip quotes and the underscores TOML allows in numbers.
-std::string unquote(const std::string& s) {
-    std::string t = trim(s);
-    if (t.size() >= 2 && ((t.front() == '"' && t.back() == '"') ||
-                          (t.front() == '\'' && t.back() == '\'')))
-        return t.substr(1, t.size() - 2);
-    std::string o;
-    for (char c : t)
-        if (c != '_') o += c;
-    return o;
+// One `key = value`, without its quotes. HOW IT WAS WRITTEN goes back in `quoted`, because the
+// text alone cannot tell `FF00` from `"FF00"` and the loader needs to (bareTextRefused()).
+//
+// A "..." value has no escapes: machine files write Windows paths with single backslashes. So
+// the first matching quote ends it, and text after that is a mistake -- it used to load as part
+// of the value. A comment can still be there: stripComment() reads the `\"` that ends
+// "C:\disks\" as an escape and leaves the comment on the line.
+bool readValue(const std::string& v, std::string& out, bool& quoted, std::string& err) {
+    if (v.empty()) {
+        err = "no value after the `=`";
+        return false;
+    }
+    const char q = v.front();
+    quoted       = q == '"' || q == '\'';
+    if (!quoted) {
+        out = v;
+        return true;
+    }
+    const size_t close = v.find(q, 1);
+    if (close == std::string::npos) {
+        err = "unterminated string";
+        return false;
+    }
+    const std::string tail = trim(v.substr(close + 1));
+    if (!tail.empty() && tail.front() != '#') {
+        err = "unexpected text after the closing quote";
+        if (q == '"' && v[close - 1] == '\\')
+            err += " (a \"...\" value has no escapes; write '...' around text that has a \" in it)";
+        return false;
+    }
+    out = v.substr(1, close - 1);
+    return true;
 }
 
 // THE LOADER'S OWN WORDS (id, type, remove, the table names, the [machine] keys) are compared
@@ -65,7 +87,39 @@ struct Table {
     // KeyValues is what every board's loadSubUnit() takes and a board has no use for it.
     int line = 0;
     std::vector<int> kvLine;
+    std::vector<bool> kvQuoted;  // ...and whether the value had quotes, parallel in the same way
 };
+
+// TEXT NEEDS QUOTES (issue #1071). Without them `mount = my_disk.dsk` lost its underscore and
+// looked for another file. True, with `err` set, when entry `i` is bare text in a setting of
+// `kind` that takes text.
+//
+// A bare NUMBER stays legal there: `type = 8080`, `baud = 9600`. An Enum also takes one that
+// starts with a digit (`9511a`) or is hex (`base = E000`); its choices say whether it is right.
+// Int and Bool are not text, and parseValue() judges those.
+bool bareTextRefused(Table& t, size_t i, Kind kind, std::string& err) {
+    if (t.kvQuoted[i] || (kind != Kind::Str && kind != Kind::Enum)) return false;
+    std::string& v = t.kv[i].second;
+    long long    n = 0;
+    std::string  ignored;
+    const bool   number = kind == Kind::Str
+                              ? parseNumber(v, n, ignored)
+                              : std::isdigit((unsigned char)v.front()) || parseNumber(v, n, ignored, 16);
+    if (number) {
+        std::erase(v, '_');  // 9_600 is the number 9600
+        return false;
+    }
+    const char* q = v.find('"') == std::string::npos ? "\"" : "'";
+    err = "text needs quotes: " + t.kv[i].first + " = " + q + v + q;
+    return true;
+}
+
+// ...the same for a key that is a property. An unknown key and a show-only one are left for the
+// setter, which has the better message.
+bool bareTextRefused(Table& t, size_t i, const std::vector<Property>& props, std::string& err) {
+    const Property* p = findProperty(props, t.kv[i].first);
+    return p && !(p->get && !p->set) && bareTextRefused(t, i, p->kind, err);
+}
 
 // Drop a trailing `# comment`, honoring quotes so a path with a '#' survives -- and
 // honoring the BACKSLASH inside them, so an escaped quote does not flip us back out of
@@ -120,11 +174,13 @@ bool parse(const std::string& text, std::vector<Table>& out, std::string& err,
     std::string line;
     int lineNo = 0;
     Table* cur = nullptr;
-    out.push_back({"", false, {}, {}, false, 0, {}});  // the root table
+    out.push_back({"", false, {}, {}, false, 0, {}, {}});  // the root table
     cur = &out.back();
 
     while (std::getline(in, line)) {
         ++lineNo;
+        // A Windows editor can put a UTF-8 byte-order mark first. It is not part of the text.
+        if (lineNo == 1 && line.compare(0, 3, "\xEF\xBB\xBF") == 0) line.erase(0, 3);
         std::string s = trim(stripComment(line, &notes));
         if (s.empty()) continue;
 
@@ -140,7 +196,7 @@ bool parse(const std::string& text, std::vector<Table>& out, std::string& err,
                 err = "line " + std::to_string(lineNo) + ": unexpected text after the table header";
                 return false;
             }
-            out.push_back({nm, arr, {}, {}, false, lineNo, {}});
+            out.push_back({nm, arr, {}, {}, false, lineNo, {}, {}});
             cur = &out.back();
             continue;
         }
@@ -170,6 +226,13 @@ bool parse(const std::string& text, std::vector<Table>& out, std::string& err,
         const int keyLine = lineNo;
 
         if (!v.empty() && v.front() == '[') {
+            // Every other key used to take the list as the text `[]`, and `log` opened a file
+            // of that name. Without case, so that `Startup` still gets its "did you mean".
+            if (lowerAscii(k) != "startup") {
+                err = "line " + std::to_string(lineNo) + ": '" + k +
+                      "' takes one value -- only `startup` takes a list";
+                return false;
+            }
             // An inline array. We only use it for `startup`, and multi-line
             // arrays are common there, so keep reading until a `]` OUTSIDE a string: `[`
             // and `]` are CP/M option syntax, so a command line can hold them. A string
@@ -197,6 +260,8 @@ bool parse(const std::string& text, std::vector<Table>& out, std::string& err,
             char        quote  = 0;  // the quote that opened the string we are in, or 0
             bool        esc    = false;
             bool        closed = false;
+            bool        first  = true;   // no entry yet...
+            bool        comma  = false;  // ...and whether a `,` came after the last one
             v.erase(0, 1);
             for (;;) {
                 for (char c : v) {
@@ -215,13 +280,26 @@ bool parse(const std::string& text, std::vector<Table>& out, std::string& err,
                         cur->list.push_back(item);
                         item.clear();
                         quote = 0;
+                        first = comma = false;
                     } else if (quote) {
                         item += c;
                     } else if (!closed && (c == '"' || c == '\'')) {
+                        if (!first && !comma) {
+                            err = "line " + std::to_string(lineNo) +
+                                  ": a `,` is missing before this entry in the array";
+                            return false;
+                        }
                         quote = c;
+                    } else if (!closed && c == ',') {
+                        if (first || comma) {
+                            err = "line " + std::to_string(lineNo) +
+                                  ": a `,` with no entry before it in the array";
+                            return false;
+                        }
+                        comma = true;
                     } else if (!closed && c == ']') {
                         closed = true;
-                    } else if (!std::isspace((unsigned char)c) && (closed || c != ',')) {
+                    } else if (!std::isspace((unsigned char)c)) {
                         err = "line " + std::to_string(lineNo) + ": unexpected text " +
                               (closed ? "after the array"
                                       : "in the array (an entry needs quotes, or the `]` is missing)");
@@ -243,11 +321,19 @@ bool parse(const std::string& text, std::vector<Table>& out, std::string& err,
             cur->hasList = true;
             cur->kv.push_back({k, "[]"});
             cur->kvLine.push_back(keyLine);
+            cur->kvQuoted.push_back(false);
             continue;
         }
 
-        cur->kv.push_back({k, unquote(v)});
+        std::string val, why;
+        bool        quoted = false;
+        if (!readValue(v, val, quoted, why)) {
+            err = "line " + std::to_string(lineNo) + ": " + why;
+            return false;
+        }
+        cur->kv.push_back({k, val});
         cur->kvLine.push_back(keyLine);
+        cur->kvQuoted.push_back(quoted);
     }
     return true;
 }
@@ -471,6 +557,10 @@ bool loadInto(const std::string& text, const std::string& source, Machine& m,
                                             "it is what the boards are a change TO";
                     return false;
                 }
+                if (bareTextRefused(t, i, Kind::Str, err)) {
+                    err = at(t.kvLine[i]) + err;
+                    return false;
+                }
                 if (!loadBase(v, dir, m, err, depth)) {
                     if (err != kBaseTooDeep)
                         err = at(t.kvLine[i]) + err;
@@ -485,8 +575,13 @@ bool loadInto(const std::string& text, const std::string& source, Machine& m,
                 const auto& [k, v] = t.kv[i];
                 const int   ln = t.kvLine[i];
                 if (k == "base") continue;
-                if (k == "name") m.name = v;
-                else if (k == "clock_hz") {
+                if (k == "name") {
+                    if (bareTextRefused(t, i, Kind::Str, err)) {
+                        err = at(ln) + err;
+                        return false;
+                    }
+                    m.name = v;
+                } else if (k == "clock_hz") {
                     // THE CLOCK IS THE CPU CARD'S, because that is where the crystal
                     // physically is (DESIGN.md 3, 8). While there was no CPU this key
                     // sat here doing nothing; now that there is one, keeping it would
@@ -520,6 +615,12 @@ bool loadInto(const std::string& text, const std::string& source, Machine& m,
                           "      sense = " + v;
                     return false;
                 } else if (k == "startup") {
+                    // `startup = "RUN"` used to load as an empty list, and run nothing.
+                    if (!t.hasList) {
+                        err = at(ln) + "`startup` takes a list of commands: "
+                                       "startup = [\"RUN FF00\"]";
+                        return false;
+                    }
                     m.startup = t.list;
                 } else {
                     // Not a PROPERTY (no SET reaches these), so the list is by hand.
@@ -563,6 +664,10 @@ bool loadInto(const std::string& text, const std::string& source, Machine& m,
                 std::string fix = rightCase(k, {"type", "id", "remove"});
                 if (!fix.empty()) {
                     err = at(t.kvLine[i]) + "unknown key `" + k + "`; did you mean `" + fix + "`?";
+                    return false;
+                }
+                if ((k == "type" || k == "id") && bareTextRefused(t, i, Kind::Str, err)) {
+                    err = at(t.kvLine[i]) + err;
                     return false;
                 }
                 if (k == "type") type = v;
@@ -649,7 +754,8 @@ bool loadInto(const std::string& text, const std::string& source, Machine& m,
             for (size_t i = 0; i < t.kv.size(); ++i) {
                 const auto& [k, v] = t.kv[i];
                 if (k == "type" || k == "id" || k == "remove") continue;
-                if (!setProperty(*current, k, v, err)) {
+                if (bareTextRefused(t, i, current->properties(), err) ||
+                    !setProperty(*current, k, v, err)) {
                     err = at(t.kvLine[i]) + "[[board]] " + id + ": " + err;
                     return false;
                 }
@@ -708,7 +814,8 @@ bool loadInto(const std::string& text, const std::string& source, Machine& m,
                 // "has no property 'baud'". The board's own name is the canonical one;
                 // this is the same thing the monitor does with u.name.
                 for (size_t i = 0; i < t.kv.size(); ++i)
-                    if (!setUnitProperty(*current, ud.name, t.kv[i].first, t.kv[i].second, err)) {
+                    if (bareTextRefused(t, i, current->unitProperties(ud.name), err) ||
+                        !setUnitProperty(*current, ud.name, t.kv[i].first, t.kv[i].second, err)) {
                         err = at(t.kvLine[i]) + "[board.unit." + unit + "] on " + current->id +
                               ": " + err;
                         return false;
@@ -721,6 +828,14 @@ bool loadInto(const std::string& text, const std::string& source, Machine& m,
             // value against the kind, the choices and the range that declaration carries --
             // before the card is asked to build anything. The loader learns nothing about
             // what a region or a drive is, which is what it never knew and never should.
+            //
+            // How a value was WRITTEN is the one thing only the loader knows, so the quotes are
+            // checked here, against the same declaration.
+            for (size_t i = 0; i < t.kv.size(); ++i)
+                if (bareTextRefused(t, i, current->subUnitProperties(table), err)) {
+                    err = at(t.kvLine[i]) + current->id + ": " + err;
+                    return false;
+                }
             KeyValues kv = t.kv;
             if (dot != std::string::npos) kv.push_back({"unit", sub.substr(dot + 1)});
             // The board's message already names the TABLE and the CARD TYPE ("dcdd:
@@ -753,7 +868,8 @@ bool loadInto(const std::string& text, const std::string& source, Machine& m,
         // is why a config file cannot set something the monitor would refuse.
         if (t.name == "console") {
             for (size_t i = 0; i < t.kv.size(); ++i) {
-                if (!setPropertyIn(Console::instance().properties(), "console", t.kv[i].first, t.kv[i].second, err)) {
+                if (bareTextRefused(t, i, Console::instance().properties(), err) ||
+                    !setPropertyIn(Console::instance().properties(), "console", t.kv[i].first, t.kv[i].second, err)) {
                     err = at(t.kvLine[i]) + "[console]: " + err;
                     return false;
                 }
@@ -772,7 +888,8 @@ bool loadInto(const std::string& text, const std::string& source, Machine& m,
         // preference that changes no emulated behavior at all.
         if (t.name == "display") {
             for (size_t i = 0; i < t.kv.size(); ++i) {
-                if (!setPropertyIn(Display::properties(), "display", t.kv[i].first, t.kv[i].second, err)) {
+                if (bareTextRefused(t, i, Display::properties(), err) ||
+                    !setPropertyIn(Display::properties(), "display", t.kv[i].first, t.kv[i].second, err)) {
                     err = at(t.kvLine[i]) + "[display]: " + err;
                     return false;
                 }
@@ -787,7 +904,8 @@ bool loadInto(const std::string& text, const std::string& source, Machine& m,
         // a build with no window simply has nothing to apply it to.
         if (t.name == "terminal") {
             for (size_t i = 0; i < t.kv.size(); ++i) {
-                if (!TerminalStream::set(t.kv[i].first, t.kv[i].second, err)) {
+                if (bareTextRefused(t, i, TerminalStream::properties(), err) ||
+                    !TerminalStream::set(t.kv[i].first, t.kv[i].second, err)) {
                     err = at(t.kvLine[i]) + "[terminal]: " + err;
                     return false;
                 }

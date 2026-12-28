@@ -217,7 +217,7 @@ A bare number is octal now too, so `100` is address `0x40`. The decimal class, s
 widths and baud rates, does not change. The prefixes and suffixes still work in both modes, so
 you can always type a number in the base that you want. `0x1234` is hex in octal mode, and
 `0o377` is octal in hex mode. `base=hex`, the default, sets hex again. To start in octal every
-time, set `[console] base = octal` in a machine file.
+time, set `[console] base = "octal"` in a machine file.
 
 ## Naming a board: `<id>[:<unit>]`
 

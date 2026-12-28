@@ -186,7 +186,7 @@ altairsim> SET cpu0 clock_hz=2000000
 altairsim> SET acr0:tape rate=real
 ```
 
-`clock_hz = 2000000` gives the processor the speed of a real 2 MHz Altair. `rate = real` makes a
+`clock_hz = 2000000` gives the processor the speed of a real 2 MHz Altair. `rate = "real"` makes a
 tape load at its real speed, so a cassette takes its real 110 seconds. Each setting is
 independent of the other. The tapes chapter describes both. The fast default and the real speed
 are both correct.

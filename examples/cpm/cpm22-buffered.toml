@@ -60,7 +60,7 @@ base = "default"
 startup = ["RUN FF00"]
 
 # THE BACKSPACE KEY. A modern terminal's Backspace sends DEL (0x7F), and CP/M's line editor
-# wants BS (0x08) -- so without this, Backspace at the A> prompt does not erase. `bsdel = bs`
+# wants BS (0x08) -- so without this, Backspace at the A> prompt does not erase. `bsdel = "bs"`
 # folds DEL -> BS on the way in (src/host/filter.cpp). It is a property of the TERMINAL, so it
 # lives on the [console], not on a line (which stays 8-bit clean, DESIGN.md 7.2).
 [console]

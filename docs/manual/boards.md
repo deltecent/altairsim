@@ -1067,7 +1067,7 @@ The 4K of memory and the 16 ports move together. These are the addresses for the
 Put the ROMs in `[[board.socket]]` tables. With `base = 0000`, `at` is `0000`, `0400` or `0800`.
 
 **The interrupt order is the reverse of the MITS 88-VI.** `VI7` is the highest, and it gives `RST 0`.
-`VI0` is the lowest, and it gives `RST 7`. The board does not connect pin 73, so an `interrupt = int`
+`VI0` is the lowest, and it gives `RST 7`. The board does not connect pin 73, so an `interrupt = "int"`
 on another board has no effect. `SHOW BUS IRQ` shows the vectors and gives a warning. Do not add a
 `virtc` to this machine.
 
@@ -1594,7 +1594,7 @@ are unchanged: full deflection still gives `7F` or `81`. Dazzle Doodle still dra
 within the middle half of the stick's range. The keyboard controls are unchanged.
 
 A machine that uses the sticks can set its video window to be a **display, not a keyboard**
-(`[display] keyboard = none`). Your keys then move the stick and do not go to a prompt.
+(`[display] keyboard = "none"`). Your keys then move the stick and do not go to a prompt.
 
 The board also plays the **speaker** of each JS-1. A JS-1 has no sound chip. The guest writes a
 waveform to an analog channel, and the speaker plays the voltage. You hear it on the sound
@@ -2646,7 +2646,7 @@ the image. To boot a disk:
 | Drives | 3 | 4 |
 | Density | single | single and double |
 | Sides | 1 | 1 or 2 |
-| The motors stop after (`motor = real`) | 3.2 seconds | 9.6 seconds |
+| The motors stop after (`motor = "real"`) | 3.2 seconds | 9.6 seconds |
 
 **`drive0` is the drive that North Star software calls drive 1.** The units of a board start at
 0, as on every controller. North Star DOS and the boot PROM start at 1.
@@ -3478,7 +3478,7 @@ port `01` gives the key and clears the flag. A read of port `00` leaves the flag
 The `keyboard` unit takes the keys. Connect it to `console` and the keys of the video window
 reach the guest. The `interrupt` property is `int` by default. A waiting key then pulls the
 interrupt line of the bus until the program reads port `01`. The board gives no vector, so a
-Z80 or 8080 runs `RST 7`. Set `interrupt = none` for a program that polls.
+Z80 or 8080 runs `RST 7`. Set `interrupt = "none"` for a program that polls.
 
 The `base` property moves the screen to any 2K block from `C000` to `F800`. Vector Graphic's
 Monitor 4.3 expects `F000`. The `port` property moves the two ports to an even address from `00`
