@@ -460,6 +460,20 @@ time. If the manual gives the hold in microseconds, convert it at `clock_->hz()`
 CPU waits more states. Do not keep the wait count yourself, and do not advance the `Clock`
 yourself. The D+7A is the example (`analogHold()`), and DESIGN.md §7.5 has the rule.
 
+### A plain memory board returns its store from `flatStore()`
+
+If a read of the board only gives a byte and a write only stores one, keep the bytes in a 64K store
+and return it from `flatStore()`. During a run, the bus then moves the bytes without a call to the
+board. Do not return a store if the board has banks, counts its accesses or holds READY. Do not
+let the store move, also not in `deserialize()`: copy the bytes into the store that is there.
+`MemoryBoard` is the example (`src/boards/s100-memory.cpp`).
+[Theory of operation](theory.md) has the full contract.
+
+### A board that snoops says if it needs every cycle
+
+A board that watches every cycle makes the whole machine slower. If the board needs only the last
+cycle of a run slice, return true from `snoopsLastCycleOnly()`. `FrontPanelBoard` is the example.
+
 ### Regenerate the reference, ship a machine, and mind the two unguarded docs
 
 Three loose ends after the board itself compiles:

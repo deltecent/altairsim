@@ -299,7 +299,7 @@ So the debugger lives in `Machine`, drives `cpu->step(bus)`, and asks only gener
 
 The CPU is not "done" until **TST8080, 8080PRE, CPUTEST, and 8080EXM** pass (and ZEXALL/ZEXDOC for Z80).
 
-**PASSED for the 8080, 2026-07-11.** All four, including all 25 CRC groups of 8080EXM. Suites and their period source in `tests/cpu/` (from altairclone.com); harness in `tests/cputest.cpp`; `ctest` runs the quick three, `ctest -L slow` runs 8080EXM (~9 minutes, 2.9 billion instructions).
+**PASSED for the 8080, 2026-07-11.** All four, including all 25 CRC groups of 8080EXM. Suites and their period source in `tests/cpu/` (from altairclone.com); harness in `tests/cputest.cpp`; `ctest` runs the quick three, and `ctest -L slow` runs 8080EXM (2.9 billion instructions, about a minute on an Apple M4). The harness runs the processor with `Debugger::run()`, as the monitor does, so the gate also tests the fast path (§4.7).
 
 **The harness runs the CP/M `.COM` files with no CP/M and no console card**, via a BDOS stub at `F000` written in *real 8080 machine code*, reached through the real `JMP` at `0005`, writing to a real port on a real board. Trapping `PC == 0005` in C++ would have been less code and was rejected: it would fake the `CALL`, the `RET`, the stack and the `OUT` inside the one program whose job is to check that we implement them correctly. **A validation harness may not emulate the thing it is validating.**
 
@@ -546,9 +546,15 @@ The first two are called **several times per cycle** — once to resolve PHANTOM
 
 The bus does not know any of this happened. It is one flip-flop, on one card, and that is the point: a real backplane has no "notify" mechanism, so neither does this one — `snoop()` is not a callback, it is a card looking at wires that were in front of it the whole time.
 
-**And the debugger watches the same stream from outside the backplane.** `Bus::observe()` hands a callback the very cycles the cards see, and that is the entire implementation of `BREAK IO`, `BREAK MEM`, `TRACE` and `HISTORY` (§3.0.3). They are therefore **not CPU features**, they cost the cores nothing, they work on any processor the day it lands — and they catch a **DMA** transfer or a front-panel `DEPOSIT` just as readily as a `MOV`, because a cycle is a cycle no matter who originated it.
+**A board can ask for only the last cycle, 2026-12.** The lamps of the front panel show the last cycle that went by. Nothing reads the lamps before a slice of the run ends. The front panel says this with `snoopsLastCycleOnly()`. During a run, the bus then calls `snoop()` on that board once for each slice, with the last cycle of the slice. Outside a run, the board still gets every cycle. A board must answer false if a cycle in the middle of a slice can change what it does. The Tarbell is an example, because one read releases its PROM.
 
-An observer is **armed only while the machine is running.** The monitor's own `DUMP` and `DEPOSIT` are real bus cycles — that is the point of them — so an always-armed `BREAK MEM W` would "fire" on the operator's own `DEPOSIT`, with no program running to stop and nothing sensible to report.
+**The debugger uses the same cycles, from outside the backplane.** `BREAK IO`, `BREAK MEM`, `TRACE` and `HISTORY` are **not CPU features** (§3.0.3). They work on any processor, and they include the cycles of a **DMA** transfer. The bus has three mechanisms for them:
+
+- **`HISTORY`:** the bus writes each cycle of a run into a ring of 8192 records. It does this itself, because a callback for each cycle is slow.
+- **`TRACE`, and a breakpoint on a DMA cycle:** `Bus::observe()` gives each completed cycle to a callback. The debugger installs the callback only when `TRACE` has a destination or a `BREAK MEM` or `BREAK IO` is enabled.
+- **A breakpoint on a processor cycle:** the bus asks the debugger before the cycle reaches a board. A breakpoint with no condition thus stops the machine before the access.
+
+All three are **armed only while the machine is running.** The monitor's own `DUMP` and `DEPOSIT` are real bus cycles — that is the point of them — so an always-armed `BREAK MEM W` would "fire" on the operator's own `DEPOSIT`, with no program running to stop and nothing sensible to report.
 
 ### 4.3 Banking — the strongest evidence in this document that boards must own their decode
 
@@ -714,7 +720,24 @@ warning: OUT 0FE <- 01 at PC=0113: no board decodes port 0xFE. reads float to 0x
 
 ### 4.7 Fast path
 
-Plain unbanked, non-phantom RAM resolves to a direct pointer through a page table; the full `BusCycle` dispatch runs only for pages with a non-trivial decoder. Document this so nobody "optimizes" it away later.
+During a run, the bus moves the byte of a plain memory cycle itself. It does not call the board. Most cycles of a guest are plain memory cycles, so this is the largest part of the speed of the simulator. `Bus::memRead()` and `Bus::memWrite()` make one table test, move the byte and write the `HISTORY` record.
+
+**The board offers its store.** `Board::flatStore()` returns the board's 64K store, or null. A store is a promise about every memory cycle that the board decodes: a read gives `store[addr]`, a write puts the byte in `store[addr]`, neither has another effect, and the store never moves. The `memory` board makes this promise for RAM and ROM. `bankmem` does not, because its address selects a different byte in each bank.
+
+**The decode does not change.** The bus asks `assertsPhantom()` and `decodes()` as before, and it keeps the store in the same table entry as the answer. A ROM page is not decoded for a write, so its write entry has no store. A shadowed page has the store of the board that answers. A page with two drivers has none.
+
+**One test covers all the conditions.** The bus looks in its real tables only when all of these are true. If one is false, it looks in a table that has no stores, and each cycle takes the full path:
+
+- A run is in progress.
+- The decode tables are up to date, and `Bus::setVerify()` is off.
+- No `BREAK MEM` or `BREAK IO` is enabled, and `TRACE` has no destination.
+- No board watches every cycle (§4.2.2).
+
+`Bus::refreshFast()` makes this choice. Code that changes one of these conditions must call it.
+
+**The two paths give the same result, and tests hold them to it.** `tests/test_fastpath.cpp` runs the same programs on both paths, and compares the memory, the registers, the T-states and the history. With `Bus::setVerify(true)`, the bus takes the full path and checks each store against the board. It stops the program if a board does not keep its promise. `ALTAIR_VERIFY=1` turns this on in `altair_cputest`.
+
+**Measured 2026-12 on an Apple M4, with the front panel in the machine:** CPUTEST went from 27 to 71 million instructions per second. This includes the ring for `HISTORY` and the front-panel change (§4.2.2).
 
 ---
 

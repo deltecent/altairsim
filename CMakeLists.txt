@@ -1109,7 +1109,7 @@ target_compile_definitions(altair_cputest
 
 # Each suite is its own test, so a failure names the suite. `ctest` runs ALL of
 # them, 8080EXM included -- it is the gate, and a gate you have to remember to
-# run is not a gate. It costs ~10 minutes (2.9 billion instructions).
+# run is not a gate. It costs about a minute (2.9 billion instructions).
 #
 # While iterating, skip it with `ctest -LE slow`. Run it alone with `ctest -L slow`.
 # The images are shared with the 8085 gate below, so each suite is qualified by

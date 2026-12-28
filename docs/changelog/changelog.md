@@ -33,6 +33,12 @@ video chip with 16 KB of its own RAM, and an AY-3-8910 sound chip.
 - A snapshot from an earlier version does not restore the `polydd` board. The board starts as at
   power-on, and the monitor says so.
 
+**The simulator runs more than twice as fast when `clock_hz` is 0.** One test
+boots the `cpm22-buffered` example, starts MBASIC and runs `FOR I=1 TO 30000:X=SIN(I):NEXT`. On an
+Apple M4 it took 8.0 seconds, and now takes 3.3 seconds. The guest runs the same instructions in the same number of T-states. A machine with a
+crystal keeps its speed and uses less of the host's processor. A machine with a board that watches
+every bus cycle, such as `tarbell`, gains less.
+
 **Fixes.**
 
 - **A mistake in a machine file is an error that gives the line** (issue #1071). Before, the
