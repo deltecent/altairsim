@@ -43,8 +43,8 @@ void Clock::cancel(Handle h) {
 
 bool Clock::pending(Handle h) const { return live_.find(h) != live_.end(); }
 
-// One instruction retired. Run time forward to where the CPU left it, stopping at
-// each thing that comes due along the way.
+// One instruction retired, and something came due in it. Run time forward to where the
+// CPU left it, stopping at each thing along the way.
 //
 // TIME IS THE EVENT'S TIME WHILE THE EVENT RUNS. now() inside a callback reports
 // WHEN THE THING ACTUALLY HAPPENED, not where the instruction that carried us past
@@ -61,9 +61,7 @@ bool Clock::pending(Handle h) const { return live_.find(h) != live_.end(); }
 // loop: a board that re-arms at now() every time never lets go. So boards schedule
 // STRICTLY IN THE FUTURE, and it is the board's job to guarantee it (see
 // Mc6850::nextEdge, which is written to).
-void Clock::advance(uint64_t dt) {
-    const uint64_t target = t_ + dt;
-
+void Clock::drain(uint64_t target) {
     while (!heap_.empty() && heap_.front().when <= target) {
         Item top = heap_.front();
         std::pop_heap(heap_.begin(), heap_.end(), std::greater<Item>());
@@ -82,8 +80,6 @@ void Clock::advance(uint64_t dt) {
         if (top.when > t_) t_ = top.when;  // ...and an overdue event does not rewind it
         fn();
     }
-
-    t_ = target;  // and the instruction ends where the CPU said it ended
 }
 
 void Clock::power() {

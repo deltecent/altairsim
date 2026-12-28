@@ -21,6 +21,7 @@ namespace altair {
 
 class Board;
 class Bus;
+class Clock;
 
 enum class Cycle { MemRead, MemWrite, IoRead, IoWrite, IntAck };
 
@@ -89,6 +90,25 @@ struct BusCycle {
 // a core's decode switch without every core learning what a breakpoint is -- and it
 // is confined to the bus<->debugger seam and caught one frame up in Debugger::run.
 struct CycleBreakBefore {};
+
+// A recorded cycle, for HISTORY and for formatting a trace line. Small by design -- a
+// ring of these is cheap enough to keep always, so the flight recorder has already
+// caught what led up to a stop before you ask.
+struct CycleRec {
+    uint64_t t = 0;  // clock T-state at the cycle
+    Cycle type = Cycle::MemRead;
+    uint16_t addr = 0;
+    // WHO drove it and WHO answered, as HANDLES -- indices into Bus::boardHandles(), NOT
+    // pointers and NOT strings. A pointer would dangle once a board left the backplane; a
+    // string would allocate on every record. -1 is "nobody" -- the floating bus for
+    // `responder`, and the processor itself for `master` (a normal cycle originates at the
+    // CPU; only a DMA grant names a board here).
+    int16_t master = -1;     // who ORIGINATED the cycle: -1 = the CPU, else a DMA board
+    int16_t responder = -1;  // who ANSWERED it: -1 = nobody drove (floating bus)
+    uint8_t data = 0;
+    bool dma = false;
+    bool contended = false;
+};
 
 // NOTE there is deliberately NO `origin` field (Cpu/Monitor/Dma). A real
 // backplane cycle carries no such tag -- which is exactly WHY a front-panel
@@ -235,7 +255,10 @@ public:
     // bus floats to 0xFF and the 8080 executes RST 7. That is not a fallback hack;
     // it is what the metal does, and it is why the PMMI's factory jumper straight
     // to pin 73 yields RST 7 with no vector logic anywhere.
-    bool intPending() const;
+    bool intPending() const {
+        if (verify_) verifyInt();
+        return intCount_ > 0;
+    }
 
     // A board's pin moved. Called by Board::intChanged(), and by nothing else.
     void intWireChanged(bool pulling) { intCount_ += pulling ? 1 : -1; }
@@ -245,7 +268,10 @@ public:
     // Is any enabled board pulling NMI* right now? A level, read once per instruction
     // by a core that has the pin (the Z80); the 8080 and 8085 cores never read it.
     // Under setVerify(true) the wire is re-derived the slow way, as for pINT.
-    bool nmiAsserted() const;
+    bool nmiAsserted() const {
+        if (verify_) verifyNmi();
+        return nmiCount_ > 0;
+    }
 
     // A board's NMI* moved. Called by Board::nmiChanged(), and by nothing else.
     void nmiWireChanged(bool pulling) { nmiCount_ += pulling ? 1 : -1; }
@@ -264,7 +290,10 @@ public:
     // Read every instruction by the run loop's serviceDma(), so -- exactly like
     // intPending()/verifyInt() -- it is where setVerify(true) re-derives the wire the
     // slow way and aborts if a board changed its pHOLD and forgot to say so.
-    bool holdPending() const;
+    bool holdPending() const {
+        if (verify_) verifyHold();
+        return holdCount_ > 0;
+    }
 
     // A board's pHOLD moved. Called by Board::holdChanged(), and by nothing else.
     void holdWireChanged(bool pulling) { holdCount_ += pulling ? 1 : -1; }
@@ -275,8 +304,10 @@ public:
     // the North Star FPB-A takes no operand byte from a cycle with pHLDA high.
     //
     // Driven by the run loop's grant (Debugger::serviceDma()), and by nothing else.
+    // `master` is the board that has the bus. It is not a signal: only HISTORY and TRACE
+    // read it, to name who drove a DMA cycle.
     bool hlda() const { return hlda_; }
-    void setHlda(bool granted) { hlda_ = granted; }
+    void setHlda(bool granted, const Board* master = nullptr);
 
     // ---- PRDY/XRDY (pins 72/3) -- READY, AND THE WAIT STATES IT COSTS ----
     //
@@ -325,7 +356,8 @@ public:
     //
     // Every board already sees every cycle -- that is what a backplane IS. An
     // observer watches the SAME stream from outside the backplane, and that is
-    // the whole implementation of BREAK IO, BREAK MEM, TRACE and HISTORY.
+    // the whole implementation of BREAK IO, BREAK MEM and TRACE. HISTORY takes the
+    // same stream at the same point, but the bus writes it (see startHistory below).
     //
     // So those are NOT CPU features and must never live in a core: they are
     // questions about bus cycles, they are answered here, and an 8085 or a Z80
@@ -333,6 +365,28 @@ public:
     using Observer = std::function<void(const BusCycle&)>;
     int observe(Observer fn);   // returns a handle
     void unobserve(int handle);
+
+    // ---- HISTORY's recorder ----
+    //
+    // A fixed ring of the last cycles, overwrite-oldest, written in settle() itself. It
+    // is on for every run, so it must cost less than an Observer does: no std::function,
+    // no lookup, one record stored. The run loop turns it on and off, so the monitor's
+    // own DUMP and DEPOSIT record nothing. The clock is where a record's time comes from.
+    void startHistory(const Clock& clock);
+    void stopHistory() { histClock_ = nullptr; }
+    void clearHistory() { histCount_ = 0; }
+
+    // The last `n` cycles, OLDEST FIRST. n past what is held returns all of it.
+    std::vector<CycleRec> history(size_t n) const;
+
+    // The record of the cycle an Observer is being shown. Valid only inside an observer,
+    // and only while the recorder is on.
+    const CycleRec& lastRecord() const { return hist_[(histCount_ - 1) & (kHistoryCap - 1)]; }
+
+    // The board-name table the CycleRec handles index into. attach() gives each id a slot
+    // and the table only ever GROWS, so a record from an earlier run still resolves after
+    // its board is gone, and the same id gets the same handle when it comes back.
+    const std::vector<std::string>& boardHandles() const { return boardHandles_; }
 
     // ---- The pre-access veto (BREAK IO/MEM stops BEFORE the cycle) ----
     //
@@ -516,6 +570,7 @@ private:
 
     // pHLDA, as the grant loop drives it (hlda()).
     bool hlda_ = false;
+    int16_t masterHandle_ = -1;  // who holds the bus while it is high, for the recorder
 
     // READY wait states pushed by the boards for the cycles of the instruction in
     // flight (addWaitStates()); the run loop drains it at the boundary.
@@ -582,6 +637,16 @@ private:
 
     std::vector<std::pair<int, Observer>> observers_;
     int nextObserver_ = 1;
+
+    // HISTORY's ring. histCount_ counts every cycle recorded, so its low bits are the next
+    // slot. The capacity is a power of two for that reason. Allocated by the first run.
+    static constexpr size_t kHistoryCap = 8192;
+    static_assert((kHistoryCap & (kHistoryCap - 1)) == 0);
+    void record(const BusCycle& c);
+    std::vector<CycleRec> hist_;
+    uint64_t histCount_ = 0;
+    const Clock* histClock_ = nullptr;  // null: not recording
+    std::vector<std::string> boardHandles_;
 
     // The pre-access veto -- null unless the debugger has installed one for a run
     // that carries a cycle breakpoint. See setPreAccessVeto.

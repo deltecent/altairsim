@@ -1003,7 +1003,14 @@ public:
 
     // The backplane this card is plugged into, or null on the bench. Set by
     // Bus::attach().
-    void attachBus(Bus* b) { bus_ = b; }
+    void attachBus(Bus* b, int16_t handle = -1) {
+        bus_ = b;
+        busHandle_ = handle;
+    }
+
+    // This board's number in the bus's name table (Bus::boardHandles()), or -1 when it is
+    // on no bus. HISTORY records the number, so it needs no lookup for each cycle.
+    int16_t busHandle() const { return busHandle_; }
 
     // ---- WHERE A RELATIVE PATH IS RELATIVE TO (core/paths.h) ------------------
     //
@@ -1141,6 +1148,9 @@ private:
     // ...and onto pHOLD. Latched for the same reason: the run loop reads the wire, it
     // does not poll us for it. Maintained by holdChanged().
     bool holdWire_ = false;
+
+    // Our number in the bus's name table -- see busHandle().
+    int16_t busHandle_ = -1;
 
     // This card's diagnostic channel (core/debuglog.h), created on demand by
     // ensureDebugChannel() when the card carries debugFlags() and enters a backplane.

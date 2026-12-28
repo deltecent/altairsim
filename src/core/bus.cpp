@@ -1,6 +1,7 @@
 #include "core/bus.h"
 
 #include "core/board.h"
+#include "core/clock.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -10,7 +11,11 @@ namespace altair {
 
 void Bus::attach(Board* b) {
     boards_.push_back(b);
-    b->attachBus(this);
+    // Its number for HISTORY: the slot its id already has, or a new one.
+    auto slot = std::find(boardHandles_.begin(), boardHandles_.end(), b->id);
+    auto handle = (int16_t)(slot - boardHandles_.begin());
+    if (slot == boardHandles_.end()) boardHandles_.push_back(b->id);
+    b->attachBus(this, handle);
     // It may ALREADY be pulling pin 73 -- a card does not stop asking to be
     // serviced because you moved it to another slot, and a card built on the bench
     // arrives with its pins in whatever state it left them in. (intWire() already
@@ -251,7 +256,41 @@ void Bus::settle(BusCycle& c) {
     // why BREAK IO and BREAK MEM needed no new machinery and cost no CPU support:
     // a bus cycle is a bus cycle no matter who originated it, so they work against
     // a DMA transfer and a front-panel DEPOSIT, not just against the processor.
+    //
+    // HISTORY is recorded first, so an observer can read the record of this cycle.
+    if (histClock_) record(c);
     for (const auto& o : observers_) o.second(c);
+}
+
+inline void Bus::record(const BusCycle& c) {
+    CycleRec& r = hist_[histCount_++ & (kHistoryCap - 1)];
+    r.t = histClock_->now();
+    r.type = c.type;
+    r.addr = c.addr;
+    r.master = masterHandle_;
+    r.responder = responder_ ? responder_->busHandle() : (int16_t)-1;
+    r.data = c.data;
+    r.dma = hlda_;
+    r.contended = contended_;
+}
+
+void Bus::startHistory(const Clock& clock) {
+    if (hist_.empty()) hist_.resize(kHistoryCap);
+    histClock_ = &clock;
+}
+
+std::vector<CycleRec> Bus::history(size_t n) const {
+    n = (size_t)std::min<uint64_t>({n, histCount_, kHistoryCap});
+    std::vector<CycleRec> out;
+    out.reserve(n);
+    for (uint64_t i = histCount_ - n; i < histCount_; ++i)
+        out.push_back(hist_[i & (kHistoryCap - 1)]);
+    return out;
+}
+
+void Bus::setHlda(bool granted, const Board* master) {
+    hlda_ = granted;
+    masterHandle_ = granted && master ? master->busHandle() : (int16_t)-1;
 }
 
 int Bus::observe(Observer fn) {
@@ -264,25 +303,6 @@ void Bus::unobserve(int handle) {
     observers_.erase(std::remove_if(observers_.begin(), observers_.end(),
                                     [&](const auto& o) { return o.first == handle; }),
                      observers_.end());
-}
-
-// READ PIN 73. Is anybody pulling it down?
-//
-// Not a question we ask the boards -- they TOLD us, when it changed. That is what
-// a wire is, and it is the whole difference between this and a survey.
-bool Bus::intPending() const {
-    if (verify_) verifyInt();
-    return intCount_ > 0;
-}
-
-bool Bus::nmiAsserted() const {
-    if (verify_) verifyNmi();
-    return nmiCount_ > 0;
-}
-
-bool Bus::holdPending() const {
-    if (verify_) verifyHold();
-    return holdCount_ > 0;
 }
 
 // The proof for NMI*, the counterpart of verifyInt(). A board that moved its
