@@ -18,10 +18,12 @@ The parts that matter to a program:
 - **U11 and U12** are the address switch and its comparator. They compare A7-A2 for an `IN` or an
   `OUT`. The board decodes no memory.
 - **A1** selects the chip: 1 the VDP, 0 the PSG.
-- **J4** connects the VDP's interrupt to one of VI0-VI7. The typical setup leaves it open.
+- **J4** connects the VDP's interrupt, through the buffer U30, to one of VI0-VI7. The typical setup
+  leaves it open.
 - **J5 and J6** add one wait state to each access.
 - **U15** divides the VDP's color clock by two, which gives the PSG 1.789772 MHz.
-- **U23**, an LM386, amplifies the sum of the three sound channels.
+- **U23**, an LM386, amplifies the sum of the three sound channels. It drives an 8 ohm speaker through
+  C33 and C34, two 250 µF capacitors in parallel.
 - **NPOC** is the only reset source. RESET does not reach the board.
 - **P2** has the two I/O ports of the PSG. The jumpers at U24 and U27-U29 set their directions.
 
@@ -34,6 +36,8 @@ chip. A small add-on board can hold it. It is off by default.
 | Source | Path | Authority |
 |---|---|---|
 | EDA *Color Video and Sound Generator User's Manual*, 11/80 | `reference/EDA_Video_Sound.md` | The ports, the jumpers, the clocks, the reset, the driver examples, the parts. |
+| EDA schematic, PN 1002, 2 pages, 9-1-80 | `reference/EDA_Video_Sound.md`, section 15 | The select logic, the reset, the interrupt buffer, the bus pins, the sound path. |
+| `TONE.ASM` and `KAL.ASM`, two 8080 programs for the board | `reference/EDA_Video_Sound.md`, section 16 | Programs to run that were not written for this project. They name no author and no date. |
 | TI *TMS9918A/TMS9928A/TMS9929A Video Display Processors*, 1982, and the TI papers named in that file | `reference/TMS9918A Video Display Processor.md` | The video chip. |
 | GI *AY-3-8910* data sheet and data manual | `reference/AY-3-8910 Programmable Sound Generator.md` | The sound chip. |
 | A page of an MSX schematic, and the MSX books named in that file | `reference/MSX Joystick Interface.md` | The joystick adapter. |
@@ -44,8 +48,9 @@ chip. A small add-on board can hold it. It is off by default.
   262 lines, 59.92 Hz. TI wins, because it made the chip.
 - The EDA manual names both the 9918 and the 9918A. The parts list says 9918A, so that is the
   default. The `vdp` property selects the other one.
-- The J4 table prints VI0-VI7 as bus pins 3 to 10. They are pins 4 to 11. The model uses the
-  signal names.
+- The J4 table prints VI0-VI7 as bus pins 3 to 10. The schematic shows pins 4 to 11, which is
+  correct. The model uses the signal names.
+- The EDA manual says that U31 buffers the interrupt. The schematic shows U30.
 - openMSX leaves out the AND of port B and the triggers, because it breaks a test program for another
   device. The schematic shows open-collector gates there, so the model has the AND.
 
@@ -82,7 +87,7 @@ access. See [Limitations](#limitations-and-deliberate-departures).
 - **The picture.** `pump()` draws when a register or the video RAM has changed and the host wants
   a frame. The surface is `Indexed8`, 284 × 243 pixels, with the border.
 - **The sound.** A write to a PSG register is queued with its T-state. `pump()` renders the chip
-  up to now, applies a high-pass filter at 80 Hz, then the volume. The rules for when a slice is
+  up to now, applies a high-pass filter at 40 Hz, then the volume. The rules for when a slice is
   played are the same as for the `Speaker` (`planSlice()` in `src/host/speaker.h`).
 - **The joysticks.** `drivePortA()` works out the pins of port A from port B and the switches:
 
@@ -149,8 +154,8 @@ is real time and is not saved. The switches of the joysticks belong to the host 
 - **Four points of the PSG are assumptions ⚠,** because GI does not give them. They are the noise
   circuit, the mixer logic, the value of unused bits and the restart of the envelope. The chip's
   header lists them.
-- **The 80 Hz filter is a conclusion ⚠.** The manual gives the 250 µF capacitor and the 8 ohm
-  speaker, and does not show how they connect.
+- **The filter is for an 8 ohm speaker.** The corner is 40 Hz, from 500 µF and 8 ohms. A different
+  load on the sound output has a different corner.
 - **The colors are calculated** from TI's table of levels. A real television shows other colors.
 - **Sound needs a crystal.** At `clock_hz = 0` the picture, the frame rate and the interrupt work,
   and nothing is played.
@@ -168,8 +173,11 @@ is real time and is not saved. The switches of the joysticks belong to the host 
   takes the interrupt through the 88-VI at VI2. It counts 300 interrupts in 5.007 s, at 2 MHz and
   flat out.
 - **No real joystick or gamepad has been tested with this board.**
-- **No period software has run.** The manual's own programs were in its appendices, which the scan
-  does not have.
+- **Two programs that came with the schematic**, `TONE` and `KAL`, run unchanged at 2 MHz. `TONE` counts
+  register 0 of the PSG from `FF` to 0 and starts again. Its tone rises from 220 Hz to about 430 Hz in 3
+  seconds. `KAL` draws a Multicolor pattern with four mirrored quarters. A key changes the pattern, and `Q`
+  stops the program. `KAL` calls the CP/M BIOS of its own computer, so the test machine has three console
+  routines at `E606`, `E609` and `E60C`.
 
 ## References
 
