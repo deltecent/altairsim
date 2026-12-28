@@ -1,5 +1,6 @@
 #include "boards/icom-fd3712.h"
 
+#include "boards/floppy-drive.h"
 #include "core/bus.h"
 #include "core/roms.h"
 #include "core/statefile.h"
@@ -340,16 +341,6 @@ std::vector<MapEntry> IcomFdBoard::memMap() const {
 // ---------------------------------------------------------------------------
 // Units, MOUNT, UNMOUNT, and the [[board.drive]] sub-unit table (the 88-HDSK shape).
 // ---------------------------------------------------------------------------
-static int icomDriveIndex(const std::string& unit, int count) {
-    if (unit.rfind("drive", 0) != 0) return -1;
-    const std::string n = unit.substr(5);
-    if (n.empty()) return -1;
-    for (char ch : n)
-        if (ch < '0' || ch > '9') return -1;
-    int i = std::stoi(n);
-    return (i >= 0 && i < count) ? i : -1;
-}
-
 std::vector<UnitDef> IcomFdBoard::units() const {
     std::vector<UnitDef> u;
     for (int i = 0; i < drives_; ++i) {
@@ -368,7 +359,7 @@ std::vector<UnitDef> IcomFdBoard::units() const {
 }
 
 bool IcomFdBoard::mount(const std::string& unit, const std::string& path, bool ro, std::string& err) {
-    int i = icomDriveIndex(unit, drives_);
+    int i = driveUnitIndex(unit, drives_);
     if (i < 0) {
         err = "no unit `" + unit + "` on " + id + " (it has drive0.." +
               std::to_string(drives_ - 1) + ")";
@@ -410,7 +401,7 @@ bool IcomFdBoard::mount(const std::string& unit, const std::string& path, bool r
 }
 
 bool IcomFdBoard::unmount(const std::string& unit, std::string& err) {
-    int i = icomDriveIndex(unit, drives_);
+    int i = driveUnitIndex(unit, drives_);
     if (i < 0) { err = "no unit `" + unit + "` on " + id; return false; }
 
     Drive& d = drive_[(size_t)i];
@@ -466,11 +457,11 @@ bool IcomFdBoard::addSubUnit(const std::string& table, const KeyValues& kv, std:
         return false;
     }
 
-    int         unit = -1;
+    long long   unit = -1;
     std::string path;
     bool        ro = false;
     for (const auto& [k, v] : kv) {
-        if (k == "unit") unit = std::stoi(v);
+        if (k == "unit") unit = std::stoll(v);
         else if (k == "mount") path = v;
         else if (k == "readonly") {
             Value bv;

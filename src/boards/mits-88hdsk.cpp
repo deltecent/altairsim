@@ -396,16 +396,6 @@ std::vector<Property> HdskBoard::properties() {
 // Units, MOUNT, UNMOUNT, and the [[board.drive]] sub-unit table. Same shape as the
 // hard-sector cards (src/boards/mits-hardsector.cpp) -- a disk mounted by name.
 // ---------------------------------------------------------------------------
-static int hdskDriveIndex(const std::string& unit, int count) {
-    if (unit.rfind("drive", 0) != 0) return -1;
-    const std::string n = unit.substr(5);
-    if (n.empty()) return -1;
-    for (char ch : n)
-        if (ch < '0' || ch > '9') return -1;
-    int i = std::stoi(n);
-    return (i >= 0 && i < count) ? i : -1;
-}
-
 std::vector<UnitDef> HdskBoard::units() const {
     std::vector<UnitDef> u;
     for (int i = 0; i < drives_; ++i) {
@@ -424,7 +414,7 @@ std::vector<UnitDef> HdskBoard::units() const {
 }
 
 bool HdskBoard::mount(const std::string& unit, const std::string& path, bool ro, std::string& err) {
-    int i = hdskDriveIndex(unit, drives_);
+    int i = driveUnitIndex(unit, drives_);
     if (i < 0) {
         err = "no unit `" + unit + "` on " + id + " (it has drive0.." +
               std::to_string(drives_ - 1) + ")";
@@ -475,7 +465,7 @@ bool HdskBoard::mount(const std::string& unit, const std::string& path, bool ro,
 }
 
 bool HdskBoard::unmount(const std::string& unit, std::string& err) {
-    int i = hdskDriveIndex(unit, drives_);
+    int i = driveUnitIndex(unit, drives_);
     if (i < 0) { err = "no unit `" + unit + "` on " + id; return false; }
 
     Drive& d = drive_[(size_t)i];
@@ -532,11 +522,11 @@ bool HdskBoard::addSubUnit(const std::string& table, const KeyValues& kv, std::s
         return false;
     }
 
-    int         unit = -1;
+    long long   unit = -1;
     std::string path, faultText;
     bool        ro = false;
     for (const auto& [k, v] : kv) {
-        if (k == "unit") unit = std::stoi(v);
+        if (k == "unit") unit = std::stoll(v);
         else if (k == "mount") path = v;
         else if (k == "readonly") ro = (v == "true" || v == "1" || v == "yes" || v == "on");
         else if (k == "faults") faultText = v;
@@ -544,6 +534,12 @@ bool HdskBoard::addSubUnit(const std::string& table, const KeyValues& kv, std::s
 
     if (unit < 0) {
         err = "[[board.drive]] needs a `unit`";
+        return false;
+    }
+    // With one drive the declared range is 0..0, which the schema reads as no limit.
+    if (unit >= drives_) {
+        err = "[[board.drive]] unit " + std::to_string(unit) + " but the card has " +
+              std::to_string(drives_) + " drives";
         return false;
     }
     if (path.empty()) {
@@ -555,11 +551,11 @@ bool HdskBoard::addSubUnit(const std::string& table, const KeyValues& kv, std::s
 }
 
 bool HdskBoard::takesFaults(const std::string& unit) const {
-    return hdskDriveIndex(unit, drives_) >= 0;
+    return driveUnitIndex(unit, drives_) >= 0;
 }
 
 DiskFaults* HdskBoard::faults(const std::string& unit) {
-    const int i = hdskDriveIndex(unit, drives_);
+    const int i = driveUnitIndex(unit, drives_);
     return (i >= 0 && drive_[(size_t)i].img) ? &drive_[(size_t)i].faults : nullptr;
 }
 

@@ -504,4 +504,15 @@ bool applyDriveFaults(DiskFaults& faults, bool loaded, const std::string& text, 
     return faults.fromText(text, err);
 }
 
+int driveUnitIndex(const std::string& unit, int count) {
+    if (unit.rfind("drive", 0) != 0 || unit.size() == 5) return -1;
+    int n = 0;
+    for (char ch : unit.substr(5)) {
+        if (ch < '0' || ch > '9') return -1;
+        n = n * 10 + (ch - '0');
+        if (n >= count) return -1;
+    }
+    return n;
+}
+
 } // namespace altair

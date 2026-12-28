@@ -50,6 +50,18 @@ video chip with 16 KB of its own RAM, and an AY-3-8910 sound chip.
   refused at its first relocatable label. Before, `SYMBOLS LOAD PROG.PRN REPLACE` with such a listing
   gave the error, but the symbols that you had were gone. Without `REPLACE`, a `BDOS EQU 5` above that
   label went into the table. Now the table stays as it was, with `REPLACE` or without it.
+- `readonly = "True"` in a `[[board.drive]]` table protects the disk. On `dcdd`, `mds`, `mdsa`,
+  `mdsad`, `hdsk`, `fdcplus`, `polysd`, `polydd`, `vgmdc` and `vgdmdc`, only `true`, `yes`, `on` and
+  `1` in small letters did. The simulator accepted `True`, `Yes` and `ON` with no message and
+  mounted the disk writable, so the guest could change it. `writeprotect` and `create` had the same
+  fault.
+- `unit` in a `[[board.drive]]` table takes each number form that the User Manual gives. Before,
+  `unit = 0x1` put the disk in drive 0, and `unit = $1` ended the program. Now both are drive 1.
+- A `unit` that a board with one drive does not have is an error. On an `hdsk`, which has one drive
+  until you set `drives`, the simulator ignored a table with `unit = 5` and no `mount`. **A machine
+  file that loaded before can be refused now.**
+- Under `--mcp`, a `mount` or a `disk_fault_add` with a very long drive number, as in
+  `drive99999999999`, is an error. Before, it ended the simulator.
 
 **Documents.**
 

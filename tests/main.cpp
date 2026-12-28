@@ -96,6 +96,7 @@ const struct {
     {"load_is_atomic", test_load_is_atomic},
     {"clock_survives_load", test_clock_survives_load},
     {"subunit_schema", test_subunit_schema},
+    {"subunit_values", test_subunit_values},
     {"toml_notes", test_toml_notes},
     {"toml_errors", test_toml_errors},
     {"isa", test_isa},

@@ -55,6 +55,7 @@ void test_machines();
 void test_load_is_atomic();
 void test_clock_survives_load();
 void test_subunit_schema();
+void test_subunit_values();
 void test_toml_notes();
 void test_toml_errors();
 void test_isa();

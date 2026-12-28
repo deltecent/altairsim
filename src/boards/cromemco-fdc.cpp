@@ -29,16 +29,6 @@ Clock& deadCard() {
     return stopped;
 }
 
-int driveIndex(const std::string& unit, int count) {
-    if (unit.rfind("drive", 0) != 0) return -1;
-    const std::string n = unit.substr(5);
-    if (n.empty()) return -1;
-    for (char ch : n)
-        if (ch < '0' || ch > '9') return -1;
-    int i = std::stoi(n);
-    return (i >= 0 && i < count) ? i : -1;
-}
-
 } // namespace
 
 void CromemcoFdcBoard::setResolver(EndpointResolver r) { g_resolver = std::move(r); }
@@ -701,7 +691,7 @@ bool CromemcoFdcBoard::disconnect(const std::string& unit, std::string& err) {
 // ---------------------------------------------------------------------------
 bool CromemcoFdcBoard::mount(const std::string& unit, const std::string& path, bool ro,
                              std::string& err) {
-    int i = driveIndex(unit, drives_);
+    int i = driveUnitIndex(unit, drives_);
     if (i < 0) {
         err = "no unit `" + unit + "` on " + id + " (it has drive0.." +
               std::to_string(drives_ - 1) + ", and the serial console 'tty')";
@@ -750,7 +740,7 @@ bool CromemcoFdcBoard::mount(const std::string& unit, const std::string& path, b
 }
 
 bool CromemcoFdcBoard::unmount(const std::string& unit, std::string& err) {
-    int i = driveIndex(unit, drives_);
+    int i = driveUnitIndex(unit, drives_);
     if (i < 0) { err = "no unit `" + unit + "` on " + id; return false; }
 
     Drive& d = drive_[(size_t)i];
@@ -802,12 +792,12 @@ bool CromemcoFdcBoard::addSubUnit(const std::string& table, const KeyValues& kv,
         return false;
     }
 
-    int         unit = -1;
+    long long   unit = -1;
     std::string path;
     std::string faults;
     bool        ro = false;
     for (const auto& [k, v] : kv) {
-        if (k == "unit") unit = std::stoi(v);
+        if (k == "unit") unit = std::stoll(v);
         else if (k == "mount") path = v;
         else if (k == "faults") faults = v;
         else if (k == "readonly") {
@@ -909,10 +899,10 @@ void CromemcoFdcBoard::deserialize(StateReader& r) {
     decodeChanged();   // armed_ may have changed the ROM decode
 }
 
-bool CromemcoFdcBoard::takesFaults(const std::string& unit) const { return driveIndex(unit, drives_) >= 0; }
+bool CromemcoFdcBoard::takesFaults(const std::string& unit) const { return driveUnitIndex(unit, drives_) >= 0; }
 
 DiskFaults* CromemcoFdcBoard::faults(const std::string& unit) {
-    const int i = driveIndex(unit, drives_);
+    const int i = driveUnitIndex(unit, drives_);
     return (i >= 0 && drive_[(size_t)i].img) ? &drive_[(size_t)i].drv.faults() : nullptr;
 }
 

@@ -2609,6 +2609,28 @@ void test_mcp() {
         setMediaResolver(openHostFile);
     }
 
+    SECTION("MCP: a drive number too long for an int is an error, and the server goes on");
+    {
+        Machine m;
+        if (!loadAltmon(m)) return;
+        std::ostringstream add;
+        Monitor(m).exec("BOARDS ADD tarbell fdc0", add);
+        std::ostringstream s;
+        int id = 0;
+        auto req = [&](const std::string& params) {
+            s << R"({"jsonrpc":"2.0","id":)" << ++id
+              << R"(,"method":"tools/call","params":)" << params << "}\n";
+        };
+        req(R"({"name":"mount","arguments":{"id":"fdc0","unit":"drive99999999999","path":"a.dsk"}})");
+        req(R"({"name":"disk_fault_add","arguments":{"id":"fdc0","unit":"drive99999999999","fault":"2/0/1 data"}})");
+        req(R"({"name":"disk_fault_clear","arguments":{"id":"fdc0","unit":"drive99999999999","all":true}})");
+        req(R"({"name":"disk_fault_list","arguments":{}})");
+        auto rep = runScript(m, s.str());
+        for (int i = 1; i <= 3; ++i)
+            CHECK(rep.count(i) && rep[i].at("result").has("isError"), "the drive is refused with an error");
+        CHECK(rep.count(4) && !rep[4].at("result").has("isError"), "and the next request gets its answer");
+    }
+
     SECTION("MCP: mount takes media, for a blank disk that needs it (#777)");
     {
         setMediaResolver(openHostFile);

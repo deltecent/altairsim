@@ -435,19 +435,9 @@ std::vector<UnitDef> TarbellBoardBase::units() const {
     return u;
 }
 
-static int driveIndex(const std::string& unit, int count) {
-    if (unit.rfind("drive", 0) != 0) return -1;
-    const std::string n = unit.substr(5);
-    if (n.empty()) return -1;
-    for (char ch : n)
-        if (ch < '0' || ch > '9') return -1;
-    int i = std::stoi(n);
-    return (i >= 0 && i < count) ? i : -1;
-}
-
 bool TarbellBoardBase::mount(const std::string& unit, const std::string& path, bool ro,
                          std::string& err) {
-    int i = driveIndex(unit, drives_);
+    int i = driveUnitIndex(unit, drives_);
     if (i < 0) {
         err = "no unit `" + unit + "` on " + id + " (it has drive0.." +
               std::to_string(drives_ - 1) + ")";
@@ -503,7 +493,7 @@ bool TarbellBoardBase::mount(const std::string& unit, const std::string& path, b
 }
 
 bool TarbellBoardBase::unmount(const std::string& unit, std::string& err) {
-    int i = driveIndex(unit, drives_);
+    int i = driveUnitIndex(unit, drives_);
     if (i < 0) { err = "no unit `" + unit + "` on " + id; return false; }
 
     Drive& d = drive_[(size_t)i];
@@ -555,17 +545,15 @@ bool TarbellBoardBase::addSubUnit(const std::string& table, const KeyValues& kv,
         return false;
     }
 
-    int         unit = -1;
+    long long   unit = -1;
     std::string path;
     std::string faults;
     bool        ro = false;
 
-    // loadSubUnit() has already refused an undeclared key and a `unit` outside range, and
-    // has VALIDATED every value against the schema. It hands us the reader's original text,
-    // so `readonly` must be parsed the SAME way the validator accepted it (parseValue,
-    // case-insensitively: True/On/YES all mean true).
+    // loadSubUnit() has already refused an undeclared key, and it hands us the values it
+    // checked: True, On and YES are all `true` here.
     for (const auto& [k, v] : kv) {
-        if (k == "unit") unit = std::stoi(v);
+        if (k == "unit") unit = std::stoll(v);
         else if (k == "mount") path = v;
         else if (k == "faults") faults = v;
         else if (k == "readonly") {
@@ -864,10 +852,10 @@ void TarbellDdBoard::deserialize(StateReader& r) {
     holdChanged();  // a snapshot taken mid-burst restores an armed channel; re-drive pHOLD
 }
 
-bool TarbellBoardBase::takesFaults(const std::string& unit) const { return driveIndex(unit, drives_) >= 0; }
+bool TarbellBoardBase::takesFaults(const std::string& unit) const { return driveUnitIndex(unit, drives_) >= 0; }
 
 DiskFaults* TarbellBoardBase::faults(const std::string& unit) {
-    const int i = driveIndex(unit, drives_);
+    const int i = driveUnitIndex(unit, drives_);
     return (i >= 0 && drive_[(size_t)i].img) ? &drive_[(size_t)i].drv.faults() : nullptr;
 }
 

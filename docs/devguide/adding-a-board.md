@@ -207,6 +207,10 @@ Two details worth stealing:
   `media = "8IN"`; `validate()` (`src/core/value.cpp`) matches it in any case and replaces it
   with the choice as you wrote it, `8in`, before your setter or `addSubUnit()` sees it. Compare
   with `==` against your own choice strings, and `CONFIG SAVE` writes them back unchanged.
+- **`addSubUnit()` gets every value in one spelling.** A `Bool` is `true` or `false`, although the
+  file can say `True`, `yes` or `on`. An `Int` is decimal, or `0x...` when its `radix` is 16. A `Str`
+  is as the file wrote it. If your board can have only one drive, check `unit` yourself: a range of
+  `0` to `0` means "no limit" to `validate()`.
 
 ### What it tells the operator
 
