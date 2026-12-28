@@ -350,8 +350,8 @@ private:
     // Grant pHLDA to any board pulling pHOLD (DESIGN.md 4.5), in slot order -- slot
     // order IS the daisy-chain priority, no arbitration register. Drives each granted
     // board's BusMaster while it keeps requesting, charging the stolen T-states to the
-    // clock. Called at every instruction boundary; inert (one boolean per board) when
-    // nobody wants the bus, which is every machine that has no DMA card in it.
+    // clock. Called at an instruction boundary, and only when Bus::holdPending() says that
+    // somebody wants the bus, which is never in a machine that has no DMA card in it.
     void serviceDma();
 
     Machine& m_;

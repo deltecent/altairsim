@@ -70,6 +70,7 @@ void test_expr();
 void test_debug();
 void test_ddt();
 void test_dma();
+void test_fastpath();
 void test_sio2();
 void test_tms5501();
 void test_gsio();

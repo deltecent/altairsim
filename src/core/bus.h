@@ -176,6 +176,10 @@ struct MapEntry {
 
 class Bus {
 public:
+    Bus() = default;
+    Bus(const Bus&) = delete;  // it points into its own tables, and the boards point at it
+    Bus& operator=(const Bus&) = delete;
+
     void attach(Board* b);
     void detach(Board* b);
     const std::vector<Board*>& boards() const { return boards_; }
@@ -203,12 +207,18 @@ public:
     // left to trust: setVerify(true) re-derives the decode the slow way on
     // every single cycle and screams if it disagrees with the table. The test
     // suite and the CPU validation gate both run with it on.
-    void invalidateDecode() { dirty_ = true; }
+    void invalidateDecode() {
+        dirty_ = true;
+        refreshFast();
+    }
 
     // Paranoid mode: re-derive the decode AND the interrupt wire the slow way, and
     // check them against what we cached -- on every cycle and every instruction.
     // Slower than the original code. That is fine: it is a proof, not a path.
-    void setVerify(bool on) { verify_ = on; }
+    void setVerify(bool on) {
+        verify_ = on;
+        refreshFast();
+    }
     bool verify() const { return verify_; }
 
     // The four cycles. Each is a two-pass affair:
@@ -225,8 +235,27 @@ public:
     // statusFor() -- exactly the behavior before this
     // existed. 0 is safe as "unset" because a real memory-write's word is also 0x00
     // and the fallback reproduces it.
-    uint8_t memRead(uint16_t addr, uint8_t status = 0);
-    void memWrite(uint16_t addr, uint8_t data, uint8_t status = 0);
+    //
+    // THE FAST PATH (DESIGN.md 4.7). Most cycles go to plain RAM or ROM that one board
+    // answers alone, and nobody is watching. Then the cycle is a byte in that board's store
+    // (Board::flatStore) and a HISTORY record, and it is done here, inline. The ONE test
+    // covers every reason not to: refreshFast() takes the table away when there is one.
+    // memReadSlow() and memWriteSlow() are the full cycle, and they define what it does.
+    uint8_t memRead(uint16_t addr, uint8_t status = 0) {
+        const Slot& s = fastRead_[addr >> 8];
+        if (!s.mem) return memReadSlow(addr, status);
+        const uint8_t v = s.mem[addr];
+        record(Cycle::MemRead, addr, v, (uint8_t)(status | statusFor(Cycle::MemRead)), s.phantom,
+               s.handle, false);
+        return v;
+    }
+    void memWrite(uint16_t addr, uint8_t data, uint8_t status = 0) {
+        const Slot& s = fastWrite_[addr >> 8];
+        if (!s.mem) return memWriteSlow(addr, data, status);
+        s.mem[addr] = data;
+        record(Cycle::MemWrite, addr, data, (uint8_t)(status | statusFor(Cycle::MemWrite)),
+               s.phantom, s.handle, false);
+    }
     uint8_t ioRead(uint8_t port, uint8_t status = 0);
     void ioWrite(uint8_t port, uint8_t data, uint8_t status = 0);
 
@@ -411,8 +440,11 @@ public:
     // wires -- the debugger is the only caller. A machine with no cycle breakpoint
     // never installs it and the four cycle paths pay one null-function test.
     using PreAccessVeto = std::function<bool(const BusCycle&)>;
-    void setPreAccessVeto(PreAccessVeto fn) { preVeto_ = std::move(fn); }
-    void clearPreAccessVeto() { preVeto_ = nullptr; }
+    void setPreAccessVeto(PreAccessVeto fn) {
+        preVeto_ = std::move(fn);
+        refreshFast();
+    }
+    void clearPreAccessVeto() { setPreAccessVeto(nullptr); }
 
     // Look without running a cycle -- for DISASM, TRACE and the debugger's
     // display, none of which are allowed to have side effects. Runs the SAME
@@ -425,7 +457,14 @@ public:
     // bytes n peek()s would return. CPU HISTORY reads the opcode and its operands
     // before every instruction, and three separate trips through peek() were a
     // sixth of the run loop's time.
-    void peekBytes(uint16_t addr, uint8_t* out, int n) const;
+    //
+    // The same table as memRead() while the guest runs, so an instruction inside one page
+    // of plain RAM or ROM costs one test and a copy.
+    void peekBytes(uint16_t addr, uint8_t* out, int n) const {
+        const uint8_t* m = fastRead_[addr >> 8].mem;
+        if (!m || (addr & 0xFF) + n > 0x100) return peekBytesSlow(addr, out, n);
+        for (int i = 0; i < n; ++i) out[i] = m[addr + i];
+    }
 
     // Reverse lookup: who answers here, and why. Backs WHO and the contention
     // detector. Returns every board that ACTUALLY decodes -- so a board that is
@@ -546,6 +585,9 @@ private:
         Board* who = nullptr;   // the single board that drives. null: nobody -> floats 0xFF
         bool phantom = false;   // PHANTOM* as resolved for this page and this cycle class
         bool slow = false;      // more than one driver. Contention: take the exact path.
+        int16_t handle = -1;    // who->busHandle(), for the HISTORY record. -1: nobody
+        // who->flatStore(), for a memory page that is not slow. null: only who can answer.
+        uint8_t* mem = nullptr;
     };
 
     // MEMORY DECODE IS PAGE-GRANULAR (256 bytes), and that is a CONTRACT on
@@ -556,9 +598,33 @@ private:
     Slot memRead_[256], memWrite_[256];
     Slot ioRead_[256], ioWrite_[256];
 
+    // What memRead() and memWrite() look in: the two memory tables above, or kNoStore, in
+    // which no page has a store, so every cycle takes the full path.
+    static const Slot kNoStore[256];
+    const Slot* fastRead_ = kNoStore;
+    const Slot* fastWrite_ = kNoStore;
+
+    // CHOOSE BETWEEN THEM. The real tables need ALL of these. Whatever changes one of them
+    // calls this, and that is what lets the fast path make one test and not seven:
+    //   - a run is in progress (the record needs its clock, and the monitor reads
+    //     lastUnclaimed() after its own cycles, which the fast path does not set);
+    //   - the tables are clean, and nobody asked to have them checked;
+    //   - no cycle breakpoint, no observer, and no board that watches every cycle.
+    void refreshFast() {
+        const bool ok = histClock_ && !dirty_ && !verify_ && !preVeto_ && observers_.empty() &&
+                        snoopers_.empty();
+        fastRead_ = ok ? memRead_ : kNoStore;
+        fastWrite_ = ok ? memWrite_ : kNoStore;
+    }
+
+    void peekBytesSlow(uint16_t addr, uint8_t* out, int n) const;
+    uint8_t memReadSlow(uint16_t addr, uint8_t status);
+    void memWriteSlow(uint16_t addr, uint8_t data, uint8_t status);
+
     Slot resolve(Cycle t, uint16_t addr) const;
     void rebuild();
     void verifySlot(const BusCycle& c, const Slot& s) const;
+    void verifyStore(const BusCycle& c, const Slot& s) const;
     void verifyInt() const;
     void verifyNmi() const;
     void verifyHold() const;
@@ -622,6 +688,24 @@ private:
     // A board is in one list or the other.
     std::vector<Board*> lastCycleSnoopers_;
 
+    // THE FALLBACK status word, derivable from the cycle TYPE alone -- used only when no
+    // master annotated the cycle (a monitor memory poke or a DMA transfer, neither of
+    // which asserts an 8080 status word). The 8080/Z80 CPU is the real GENERATOR: it asserts the
+    // full word (M1, STACK, ...) on the cycle it originates, and this fallback is a subset
+    // of that word, so settle()'s OR (below) never corrupts a master-supplied one. WO* is
+    // active low: set on reads/inputs, clear on writes/outputs. M1/HLTA/STACK are never in
+    // the fallback -- they need CPU knowledge the cycle type discards (see Status8080).
+    static constexpr uint8_t statusFor(Cycle t) {
+        switch (t) {
+            case Cycle::MemRead:  return StMemR | StWo;  // 0x82
+            case Cycle::MemWrite: return 0;              // WO* = 0 on a write
+            case Cycle::IoRead:   return StInp  | StWo;  // 0x42
+            case Cycle::IoWrite:  return StOut;          // 0x10, WO* = 0
+            case Cycle::IntAck:   return StInta | StWo;  // 0x03 (an input-like cycle)
+        }
+        return 0;
+    }
+
     // Third pass, once per cycle: show the completed cycle to every board.
     // The bus is not notifying anyone -- the cycle was on the backplane the whole
     // time and they could all see it. This is only where we let them LATCH it.
@@ -652,7 +736,20 @@ private:
     // slot. The capacity is a power of two for that reason. Allocated by the first run.
     static constexpr size_t kHistoryCap = 8192;
     static_assert((kHistoryCap & (kHistoryCap - 1)) == 0);
-    void record(const BusCycle& c);
+    void record(Cycle type, uint16_t addr, uint8_t data, uint8_t status, bool phantom,
+                int16_t responder, bool contended) {
+        CycleRec& r = hist_[histCount_++ & (kHistoryCap - 1)];
+        r.t = histClock_->now();
+        r.type = type;
+        r.addr = addr;
+        r.master = masterHandle_;
+        r.responder = responder;
+        r.data = data;
+        r.status = status;
+        r.phantom = phantom;
+        r.dma = hlda_;
+        r.contended = contended;
+    }
     std::vector<CycleRec> hist_;
     uint64_t histCount_ = 0;
     uint64_t runStart_ = 0;             // histCount_ when the run began

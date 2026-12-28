@@ -117,7 +117,7 @@ uint8_t Bus::peek(uint16_t addr) const {
     return 0xFF;  // nobody could answer without side effects. Neither can we.
 }
 
-void Bus::peekBytes(uint16_t addr, uint8_t* out, int n) const {
+void Bus::peekBytesSlow(uint16_t addr, uint8_t* out, int n) const {
     for (int i = 0; i < n; ++i) {
         uint16_t a = (uint16_t)(addr + i);
         // Anything but a trusted, single-driver page -- a dirty cache, a slow page, or
@@ -128,7 +128,8 @@ void Bus::peekBytes(uint16_t addr, uint8_t* out, int n) const {
             continue;
         }
         uint8_t v = 0xFF;
-        if (s.who) s.who->peek(a, v);  // exactly peek()'s fast path
+        if (s.mem) v = s.mem[a];            // the same byte, without the call
+        else if (s.who) s.who->peek(a, v);  // exactly peek()'s fast path
         out[i] = v;
     }
 }
@@ -217,24 +218,6 @@ void Bus::reportUnclaimed(const BusCycle& c) {
 // front panel's DATA lamps are eight LEDs soldered to D0..D7 and they do not care
 // which direction the byte was going -- and neither does a TRACE, which is why the
 // observers get the same corrected cycle.
-// THE FALLBACK status word, derivable from the cycle TYPE alone -- used only when no
-// master annotated the cycle (a monitor memory poke or a DMA transfer, neither of
-// which asserts an 8080 status word). The 8080/Z80 CPU is the real GENERATOR: it asserts the
-// full word (M1, STACK, ...) on the cycle it originates, and this fallback is a subset
-// of that word, so settle()'s OR (below) never corrupts a master-supplied one. WO* is
-// active low: set on reads/inputs, clear on writes/outputs. M1/HLTA/STACK are never in
-// the fallback -- they need CPU knowledge the cycle type discards (see Status8080).
-static uint8_t statusFor(Cycle t) {
-    switch (t) {
-        case Cycle::MemRead:  return StMemR | StWo;  // 0x82
-        case Cycle::MemWrite: return 0;              // WO* = 0 on a write
-        case Cycle::IoRead:   return StInp  | StWo;  // 0x42
-        case Cycle::IoWrite:  return StOut;          // 0x10, WO* = 0
-        case Cycle::IntAck:   return StInta | StWo;  // 0x03 (an input-like cycle)
-    }
-    return 0;
-}
-
 void Bus::settle(BusCycle& c) {
     // Latch the 8080 status word onto the cycle, right where `data` was back-filled,
     // so snoopers and observers see a complete cycle. OR, not assign: the CPU already
@@ -261,34 +244,26 @@ void Bus::settle(BusCycle& c) {
     // a DMA transfer and a front-panel DEPOSIT, not just against the processor.
     //
     // HISTORY is recorded first, so an observer can read the record of this cycle.
-    if (histClock_) record(c);
-    else for (Board* b : lastCycleSnoopers_)
-        if (b->enabled()) b->snoop(c);
+    if (histClock_) {
+        record(c.type, c.addr, c.data, c.status, c.phantom,
+               responder_ ? responder_->busHandle() : (int16_t)-1, contended_);
+    } else {
+        for (Board* b : lastCycleSnoopers_)
+            if (b->enabled()) b->snoop(c);
+    }
     for (const auto& o : observers_) o.second(c);
-}
-
-inline void Bus::record(const BusCycle& c) {
-    CycleRec& r = hist_[histCount_++ & (kHistoryCap - 1)];
-    r.t = histClock_->now();
-    r.type = c.type;
-    r.addr = c.addr;
-    r.master = masterHandle_;
-    r.responder = responder_ ? responder_->busHandle() : (int16_t)-1;
-    r.data = c.data;
-    r.status = c.status;
-    r.phantom = c.phantom;
-    r.dma = hlda_;
-    r.contended = contended_;
 }
 
 void Bus::beginRun(const Clock& clock) {
     if (hist_.empty()) hist_.resize(kHistoryCap);
     histClock_ = &clock;
     runStart_ = histCount_;
+    refreshFast();
 }
 
 void Bus::endRun() {
     histClock_ = nullptr;
+    refreshFast();
     if (histCount_ == runStart_) return;  // no cycle ran: the latches keep what they have
     const CycleRec& r = lastRecord();
     BusCycle c{r.type, r.addr, r.data, r.phantom};
@@ -314,6 +289,7 @@ void Bus::setHlda(bool granted, const Board* master) {
 int Bus::observe(Observer fn) {
     int h = nextObserver_++;
     observers_.emplace_back(h, std::move(fn));
+    refreshFast();
     return h;
 }
 
@@ -321,6 +297,7 @@ void Bus::unobserve(int handle) {
     observers_.erase(std::remove_if(observers_.begin(), observers_.end(),
                                     [&](const auto& o) { return o.first == handle; }),
                      observers_.end());
+    refreshFast();
 }
 
 // The proof for NMI*, the counterpart of verifyInt(). A board that moved its
@@ -640,6 +617,15 @@ void Bus::rebuild() {
         }
     }
 
+    // A page that one board answers alone, out of a plain store, needs only the store.
+    for (Slot* table : {memRead_, memWrite_})
+        for (int p = 0; p < 256; ++p) {
+            Slot& s = table[p];
+            if (s.slow || !s.who) continue;
+            s.handle = s.who->busHandle();
+            s.mem = s.who->flatStore();
+        }
+
     // I/O: all 256 ports, each probed exactly. No contract, no assumption -- a
     // card may decode any port it pleases, including one.
     for (int p = 0; p < 256; ++p) {
@@ -652,7 +638,10 @@ void Bus::rebuild() {
     for (Board* b : boards_)
         if (b->wantsSnoop())
             (b->snoopsLastCycleOnly() ? lastCycleSnoopers_ : snoopers_).push_back(b);
+    refreshFast();
 }
+
+const Bus::Slot Bus::kNoStore[256] = {};
 
 // The proof. Re-derive the decode the slow way and compare it to what we cached.
 // A board that changed its decode without saying so dies HERE, loudly, at the
@@ -664,7 +653,16 @@ void Bus::verifySlot(const BusCycle& in, const Slot& s) const {
     Decode d = scan(c);
 
     bool ok = (d.first == s.who) && (c.phantom == s.phantom) && ((d.n > 1) == s.slow);
-    if (ok) return;
+    if (ok) {
+        // The decode is right. A memory page also holds the board's store, for the fast path.
+        const bool mem = c.type == Cycle::MemRead || c.type == Cycle::MemWrite;
+        if (!mem || s.mem == (s.who ? s.who->flatStore() : nullptr)) return;
+        std::fprintf(stderr,
+                     "\nA BOARD'S STORE MOVED -- board '%s', %s 0x%04X\n"
+                     "flatStore() must give the same address for as long as the board exists.\n",
+                     s.who->id.c_str(), cycleName(c.type), c.addr);
+        std::abort();
+    }
 
     std::fprintf(stderr,
                  "\nBUS DECODE CACHE IS STALE at %s 0x%04X\n"
@@ -676,11 +674,24 @@ void Bus::verifySlot(const BusCycle& in, const Slot& s) const {
     std::abort();
 }
 
+// The other half of flatStore()'s promise. The board has just done this cycle itself, so
+// its store must hold the byte that the fast path would have moved.
+void Bus::verifyStore(const BusCycle& c, const Slot& s) const {
+    if (!s.mem || s.mem[c.addr] == c.data) return;
+
+    std::fprintf(stderr,
+                 "\nA BOARD IS NOT THE PLAIN STORE IT SAYS IT IS -- board '%s'\n"
+                 "  %s 0x%04X moved %02X, and its flatStore() holds %02X there.\n"
+                 "A board that offers flatStore() does nothing in a cycle but move that byte.\n",
+                 s.who->id.c_str(), cycleName(c.type), c.addr, c.data, s.mem[c.addr]);
+    std::abort();
+}
+
 // ---------------------------------------------------------------------------
 // THE CYCLE. A table lookup, and the board that the table names.
 // ---------------------------------------------------------------------------
 
-uint8_t Bus::memRead(uint16_t addr, uint8_t status) {
+uint8_t Bus::memReadSlow(uint16_t addr, uint8_t status) {
     // A cycle breakpoint that stops BEFORE the access unwinds the instruction here,
     // before any board is touched (see setPreAccessVeto / CycleBreakBefore). One
     // null-function test when no such breakpoint is armed.
@@ -699,11 +710,12 @@ uint8_t Bus::memRead(uint16_t addr, uint8_t status) {
     responder_ = s.who;
     uint8_t v = s.who ? s.who->read(c) : 0xFF;  // floating bus (DESIGN.md 4.6.1)
     c.data = v;                                 // what got driven -- see settle()
+    if (verify_) verifyStore(c, s);
     settle(c);
     return v;
 }
 
-void Bus::memWrite(uint16_t addr, uint8_t data, uint8_t status) {
+void Bus::memWriteSlow(uint16_t addr, uint8_t data, uint8_t status) {
     if (preVeto_ && preVeto_(BusCycle{Cycle::MemWrite, addr, data, false})) throw CycleBreakBefore{};
     if (dirty_) rebuild();
     const Slot& s = memWrite_[addr >> 8];
@@ -719,6 +731,7 @@ void Bus::memWrite(uint16_t addr, uint8_t data, uint8_t status) {
     // Nobody latched it. The byte is simply gone -- the write half of the floating
     // bus, and what a guest write to ROM does. No rule about ROM was needed.
     if (s.who) s.who->write(c);
+    if (verify_) verifyStore(c, s);
     settle(c);
 }
 

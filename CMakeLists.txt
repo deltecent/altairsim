@@ -903,6 +903,7 @@ add_executable(altair_tests
   tests/test_debug.cpp
   tests/test_ddt.cpp
   tests/test_dma.cpp
+  tests/test_fastpath.cpp
   tests/test_sio2.cpp
   tests/test_tms5501.cpp
   tests/test_88sio.cpp

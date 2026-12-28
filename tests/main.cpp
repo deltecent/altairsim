@@ -111,6 +111,7 @@ const struct {
     {"debug", test_debug},
     {"ddt", test_ddt},
     {"dma", test_dma},
+    {"fastpath", test_fastpath},
     {"sio2", test_sio2},
     {"tms5501", test_tms5501},
     {"gsio", test_gsio},

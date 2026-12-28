@@ -299,6 +299,22 @@ public:
     virtual uint8_t read(const BusCycle&) { return 0xFF; }
     virtual void write(const BusCycle&) {}
 
+    // MY 64K STORE, IF A MEMORY CYCLE TO ME IS ONLY A BYTE IN IT. Null if it is not.
+    //
+    // While the guest runs, the bus moves the byte itself for a page that such a board
+    // answers alone, and calls neither read() nor write() (Bus::memRead). That is most of
+    // the speed of the simulator, so a plain RAM board should offer it.
+    //
+    // It is a promise about EVERY memory cycle I decode, on every page:
+    //   - a read gives store[addr], and a write puts the byte in store[addr];
+    //   - neither one does anything else: no latch, no wait state, no message;
+    //   - the store does not move for as long as I exist. Not at POWER, not at RESTORE.
+    //
+    // decodes() still says which pages are mine, and ROM is still a page that I do not
+    // decode for a write. A board with banks, or one that counts or watches its accesses,
+    // returns null. Bus::setVerify(true) checks the promise on every cycle.
+    virtual uint8_t* flatStore() { return nullptr; }
+
     // LOOK WITHOUT TOUCHING. Not a bus cycle: no strobe, no side effect, no snoop.
     //
     // A read() can CONSUME -- an IN from a UART's data port takes the byte and the

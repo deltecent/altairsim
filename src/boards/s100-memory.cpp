@@ -3,6 +3,7 @@
 #include "core/roms.h"
 #include "core/statefile.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -210,8 +211,8 @@ void MemoryBoard::fillRam() {
 // The store is a flat 64K -- one plane, a bus address is its own offset. This just
 // makes sure it exists before the first region fill; only POWER loses memory.
 void MemoryBoard::growStore() {
-    if (store_.size() == 0x10000) return;
-    store_.resize(0x10000, 0x00);
+    if (store_.size() == kStore) return;
+    store_.resize(kStore, 0x00);
     fillRam();
 }
 
@@ -304,7 +305,7 @@ void MemoryBoard::power() {
     // Real static RAM does not come up zeroed. `fill = random` is the honest
     // default, because software that ASSUMES zeroed memory is buggy software, and
     // a zero-filling simulator will never once catch it.
-    store_.assign(0x10000, 0x00);
+    store_.assign(kStore, 0x00);
     fillRam();
     for (size_t i = 0; i < regions_.size(); ++i) {
         if (regions_[i].kind != RegionKind::Rom) continue;
@@ -322,10 +323,14 @@ void MemoryBoard::serialize(StateWriter& w) const {
 
 void MemoryBoard::deserialize(StateReader& r) {
     Board::deserialize(r);
-    // The store is assigned wholesale -- this is the one board where restore must
+    // The whole store is replaced -- this is the one board where restore must
     // NOT run the power() path, which re-fills RAM and re-reads ROM over exactly
     // these bytes. The regions and page map are config, unchanged and already built.
-    store_ = r.blob();
+    //
+    // COPIED IN, never assigned: the store must not move (flatStore()), and it must keep
+    // its size whatever length the file gives.
+    const std::vector<uint8_t> saved = r.blob();
+    std::copy_n(saved.begin(), std::min(saved.size(), store_.size()), store_.begin());
 }
 
 bool MemoryBoard::blit(const Image& img, std::string& err) {

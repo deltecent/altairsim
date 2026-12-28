@@ -368,11 +368,6 @@ void Debugger::matchCycleBreak(const BusCycle& c) {
 // through the deadline queue that was already there.
 // ---------------------------------------------------------------------------
 void Debugger::serviceDma() {
-    // The fast path, and the common one: nobody is pulling pHOLD, so this is a single
-    // integer test and we are gone. The backplane walk below happens ONLY when a wire
-    // says someone wants the bus (Bus::holdPending()) -- we do not survey the cards.
-    if (!m_.bus.holdPending()) return;
-
     for (Board* b : m_.bus.boards()) {
         if (!b->requestsBus()) continue;
         BusMaster* dm = b->busMaster();
@@ -460,6 +455,23 @@ RunResult Debugger::run(uint64_t maxSteps, bool clearPending) {
         }
     armObserver(watchCycle);
     m_.running = true;
+
+    // The run ends on every way out, also when something throws. The bus is in a different
+    // state while one is in progress (Bus::beginRun), and must not stay in it.
+    struct RunScope {
+        Debugger& d;
+        bool on = true;
+        explicit RunScope(Debugger& dbg) : d(dbg) {}
+        RunScope(const RunScope&) = delete;
+        RunScope& operator=(const RunScope&) = delete;
+        ~RunScope() { end(); }
+        void end() {
+            if (!on) return;
+            on = false;
+            d.m_.running = false;
+            d.disarmObserver();
+        }
+    } scope(*this);
 
     // DEVICE-EVENT BREAKPOINTS (BREAK TAPE STOP, and its future siblings). Are any armed?
     // If none are, we never poll the boards for them and a machine without one pays
@@ -613,7 +625,11 @@ RunResult Debugger::run(uint64_t maxSteps, bool clearPending) {
         // so the CPU genuinely loses time (DESIGN.md 4.5). Inert with no DMA card in
         // the machine. Ordered AFTER clock.advance so a cycle-steal re-arm deadline
         // that came due during this instruction is already live before we offer.
-        serviceDma();
+        //
+        // The common case is that nobody is pulling pHOLD, and then this is one integer
+        // test. The backplane walk inside happens ONLY when the wire says that someone
+        // wants the bus -- we do not survey the cards.
+        if (m_.bus.holdPending()) serviceDma();
 
         // A cycle breakpoint matched a DMA-DRIVEN cycle during serviceDma() -- set by
         // the post-access observer, since a board's own transfer has no CPU instruction
@@ -798,8 +814,7 @@ RunResult Debugger::run(uint64_t maxSteps, bool clearPending) {
         }
     }
 
-    m_.running = false;
-    disarmObserver();
+    scope.end();
     applyClockRequests();
     r.pc = cpu->pc();
     return r;
