@@ -31,6 +31,22 @@
 //
 // THE SOUND is made in pump(), from the PSG's render(), through the capacitor between the
 // amplifier and the speaker. It plays only with a crystal (host/speaker.h, planSlice()).
+//
+// TWO JOYSTICKS can be on P2, the connector for the PSG's I/O ports, through a small add-on
+// board with the joystick circuit of the MSX computers. EDA did not make it, so it is there
+// only when `joystick1` or `joystick2` is not `none`. Without it P2 is empty, and an input
+// port reads FF. See reference/MSX Joystick Interface.md.
+//
+//   IOA0-3   up, down, left, right of the selected stick; 0 = pressed
+//   IOA4-5   triggers A and B of the selected stick; 0 = pressed
+//   IOA6-7   not connected
+//   IOB0-1   open-collector drivers on triggers A and B of stick 1; 0 pulls the line low
+//   IOB2-3   the same for stick 2
+//   IOB4-5   pin 8 of stick 1 and stick 2, the common of its switches: 1 = none can be read
+//   IOB6     0 selects stick 1, 1 selects stick 2
+//
+// pump() reads the sticks from the host. The circuit is worked out again after every access
+// that can move port B, so a program can select a stick and read it in one host turn.
 
 #include "chips/ay38910.h"
 #include "chips/tms9918.h"
@@ -44,7 +60,8 @@
 
 namespace altair {
 
-class Display;  // host/display.h -- injected; the board never learns it is SDL
+class Display;   // host/display.h -- injected; the board never learns it is SDL
+class Joystick;  // host/joystick.h -- the same
 
 class EdaCvsBoard : public Board {
 public:
@@ -77,6 +94,11 @@ public:
 
     // The host video service, wired once in main.cpp / tests/main.cpp. Borrowed.
     static void setDisplay(Display* d);
+    // The host game-controller service, the same.
+    static void setJoystick(Joystick* j);
+
+    // A stick counts as pushed past half of its travel.
+    static constexpr int kStickOn = 16384;
 
     // The color clock divided by two, by U15.
     static constexpr uint32_t kPsgHz = 1789772;
@@ -110,10 +132,19 @@ private:
     void pumpSound();
     void pumpVideo();
 
+    // Is the joystick add-on on P2?
+    bool joysticks() const { return js1_ != "none" || js2_ != "none"; }
+    // Take the switches of both sticks from the state the service holds. It does not poll.
+    void readSticks();
+    // Drive port A's pins from the switches and from port B.
+    void drivePortA();
+
     // ---- straps ----
     uint8_t   base_ = 0x80;             // U11
     IrqJumper irq_  = IrqJumper::None;  // J4
     bool      wait_ = false;            // J5 and J6
+    std::string js1_ = "none";          // the host stick behind each connector
+    std::string js2_ = "none";          // (host/joystick_strap.h)
 
     Tms9918 vdp_;
     Ay38910 psg_{kPsgHz};
@@ -121,6 +152,9 @@ private:
     // ---- the frame ----
     uint64_t      frame_ = 0;   // the frames delivered, as framesAt() counts them
     Clock::Handle wake_  = Clock::kNone;
+
+    // ---- the joysticks ----
+    uint8_t switches_[2] = {0x3F, 0x3F};   // up, down, left, right, A, B; 0 = closed
 
     // ---- the picture ----
     int videoWidth_ = 0;  // host window width in px, 0 = auto

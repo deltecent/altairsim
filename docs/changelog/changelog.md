@@ -21,6 +21,8 @@ video chip with 16 KB of its own RAM, and an AY-3-8910 sound chip.
 - The sound chip has three tone channels, noise and an envelope. The sound needs a crystal, for
   example `SET cpu0 clock_hz=2000000`.
 - The board decodes four ports from `80`. Its 60 Hz interrupt goes to `vi0` to `vi7`, or to nothing.
+- The board can read two joysticks through the sound chip, with the circuit of the MSX computers. For
+  example, `SET cvs0 joystick1=auto` uses gamepad 0 or the arrow keys. The default is `none`.
 
 **The PolyMorphic double-density controller, `polydd`, has the three straps of the real board** (issue
 #1069). The defaults give the same board as before.

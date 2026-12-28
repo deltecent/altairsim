@@ -438,6 +438,9 @@ add_library(altair_core STATIC
   # The last step of every voice before the Audio service: the user's `volume` and a soft
   # limiter, so a peak past full scale is rounded off and not clipped.
   src/host/volume.cpp
+  # The property that names a joystick's source ('none', 'auto', 'keyboard' or an index), and
+  # the stick behind it. Every board with a joystick connector uses it. No SDL in it.
+  src/host/joystick_strap.cpp
   # ...and the seam that joins them to a mount. A decorator over MediaFile, so a WAV
   # decodes ONCE at MOUNT and everything above it -- TapeImage, TapeStream, the UART --
   # sees the bytes a .TAP would have given it (host/tapecodec.h).

@@ -2,7 +2,7 @@
 
 #include "core/clock.h"
 #include "core/statefile.h"
-#include "host/joystick.h"
+#include "host/joystick_strap.h"
 
 namespace altair {
 namespace {
@@ -11,29 +11,6 @@ namespace {
 // a NullJoystick headless -- pump() then reads every stick as centered with no buttons,
 // which is a D+7A with no JS-1 plugged in.
 Joystick* g_joystick = nullptr;
-
-// Is `s` a well-formed non-negative decimal index? (The joystick straps accept a number
-// or a keyword; this tells the two apart, at set-time and again when resolving.)
-bool parseIndex(const std::string& s, int& out) {
-    if (s.empty()) return false;
-    int v = 0;
-    for (char c : s) {
-        if (c < '0' || c > '9') return false;
-        v = v * 10 + (c - '0');
-        if (v > 32767) return false;  // no host has this many controllers; keep it sane
-    }
-    out = v;
-    return true;
-}
-
-// A `joystick1`/`joystick2` strap is a keyword or a device index.
-bool validJoySpec(const std::string& lowered) {
-    if (lowered == "none" || lowered == "auto" || lowered == "keyboard" ||
-        lowered == "kbd")
-        return true;
-    int idx = 0;
-    return parseIndex(lowered, idx);
-}
 
 // A `speaker1`/`speaker2` strap is 'none' or one analog channel, 1..7. Gives the channel
 // (0 for none); false when it is neither.
@@ -174,22 +151,9 @@ uint8_t D7aBoard::axis8(int16_t a) {
     return (uint8_t)(int8_t)v;
 }
 
-StickState D7aBoard::resolveStick(const std::string& spec, int autoIndex) const {
-    if (!g_joystick) return {};
-    std::string s = lowerAscii(spec);
-    if (s == "none") return {};
-    if (s == "keyboard" || s == "kbd") return g_joystick->keyboardStick();
-    if (s == "auto")
-        return g_joystick->count() > autoIndex ? g_joystick->stick(autoIndex)
-                                               : g_joystick->keyboardStick();
-    int idx = 0;
-    if (parseIndex(s, idx)) return g_joystick->stick(idx);
-    return {};
-}
-
 void D7aBoard::applyConsole(const std::string& spec, int xCh, int yCh,
                             int buttonShift, int autoIndex) {
-    StickState s = resolveStick(spec, autoIndex);  // absent -> centered, no buttons
+    StickState s = resolveStick(g_joystick, spec, autoIndex);  // absent -> centered, no buttons
     // A full deflection is the A/D's full scale, 0x81..0x7F (reference/JS-1.md 4.1). GOTCHA
     // adds the complement of the rest reading (0x00 -> 0xFF) to each reading and takes a
     // direction only for a size of 0x40 or more, so a stick that stops at +63 cannot steer
@@ -238,27 +202,13 @@ std::vector<Property> D7aBoard::properties() {
         };
         p.push_back(std::move(x));
     }
-    auto joyProp = [](const char* name, const char* console, std::string& slot) {
-        Property x;
-        x.name = name;
-        x.help = std::string("Which host controller drives JS-1 console ") + console +
-                 ": 'none', 'auto' (the matching gamepad -- console 1->pad 0, console "
-                 "2->pad 1 -- or the keyboard), 'keyboard', or a device index like 0";
-        x.kind = Kind::Str;
-        x.get  = [&slot] { return Value::ofStr(slot); };
-        x.set  = [&slot](const Value& v, std::string& err) {
-            std::string s = lowerAscii(v.s());
-            if (!validJoySpec(s)) {
-                err = "expected 'none', 'auto', 'keyboard', or a device index (0, 1, ...)";
-                return false;
-            }
-            slot = s;
-            return true;
-        };
-        return x;
+    auto joyHelp = [](const char* console) {
+        return std::string("Which host controller drives JS-1 console ") + console +
+               ": 'none', 'auto' (the matching gamepad -- console 1->pad 0, console "
+               "2->pad 1 -- or the keyboard), 'keyboard', or a device index like 0";
     };
-    p.push_back(joyProp("joystick1", "1", js1_));
-    p.push_back(joyProp("joystick2", "2", js2_));
+    p.push_back(joystickProperty("joystick1", joyHelp("1"), js1_));
+    p.push_back(joystickProperty("joystick2", joyHelp("2"), js2_));
 
     auto spkProp = [this](const char* name, const char* console, const char* dflt,
                           Jack& sp) {
@@ -298,39 +248,10 @@ std::vector<Property> D7aBoard::properties() {
 std::vector<std::string> D7aBoard::statusLines() const {
     if (g_joystick) g_joystick->poll();
 
-    // "-> ..." for one console's strap, given the gamepad `auto` prefers for it.
-    auto resolve = [&](const std::string& spec, int autoIndex) -> std::string {
-        if (!g_joystick) return "-> (no joystick service in this build)";
-        std::string s = lowerAscii(spec);
-        // Keyed on count() alone, exactly as resolveStick() decides what to READ, so the
-        // reported source can never disagree with the source actually feeding the A/D.
-        auto gamepad = [&](int i) -> std::string {
-            if (g_joystick->count() > i) {
-                std::string nm = g_joystick->name(i);
-                return "-> gamepad " + std::to_string(i) + (nm.empty() ? "" : "  \"" + nm + "\"");
-            }
-            return "-> gamepad " + std::to_string(i) + "  (not present)";
-        };
-        if (s == "none") return "-> unwired";
-        if (s == "keyboard" || s == "kbd")
-            return g_joystick->keyboardStick().present ? "-> keyboard"
-                                                       : "-> keyboard  (unavailable)";
-        if (s == "auto") {
-            if (g_joystick->count() > autoIndex) return gamepad(autoIndex);
-            return g_joystick->keyboardStick().present
-                       ? "-> keyboard  (no gamepad " + std::to_string(autoIndex) + ")"
-                       : "-> nothing  (no gamepad " + std::to_string(autoIndex) +
-                             ", no keyboard focus)";
-        }
-        int idx = 0;
-        if (parseIndex(s, idx)) return gamepad(idx);
-        return "-> (unrecognized)";
-    };
-
     auto line = [&](const char* console, const std::string& strap, int autoIndex) {
         std::string s = "console " + std::string(console) + "  (" + strap + ")";
         while (s.size() < 24) s += ' ';
-        return s + resolve(strap, autoIndex);
+        return s + describeStick(g_joystick, strap, autoIndex);
     };
 
     // The speakers: is the guest driving one, and if nothing plays, the reason.

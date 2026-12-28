@@ -246,7 +246,7 @@ The boards are in groups, in the same order as the sections below.
 | `vdb8024` | SD Systems VDB-8024: an 80×24 video terminal on one board. Needs a display |
 | `vgfwii` | Vector Graphic Flashwriter II: memory-mapped 80×24 video with the keyboard port. Needs a display |
 | `polyvti` | PolyMorphic Video Terminal Interface: memory-mapped 64×16 video with block graphics and the keyboard port. Needs a display |
-| `edacvs` | EDA Color Video & Sound Generator: a TMS9918A video chip with its own RAM, and an AY-3-8910 sound chip. Needs a display |
+| `edacvs` | EDA Color Video & Sound Generator: a TMS9918A video chip with its own RAM, and an AY-3-8910 sound chip. Can read two MSX joysticks. Needs a display |
 | `cadzilla` | CADzilla: an HD63484 ACRTC graphics board with a Bt453 color table. Needs a display |
 | `sol` | Processor Technology Sol-PC: the onboard I/O of the Sol-20, on one board |
 
@@ -3297,11 +3297,78 @@ other two lines set the sound registers 0, 7 and 8, then the program loops.
 The `volume` setting sets how loud the board is on your computer, in dB, from `-40` to `24`. The
 default is `0`. The guest cannot see the setting.
 
+**Joysticks.** The sound chip has two parallel ports, A and B, on a connector of the board. The MSX
+home computers use the same chip, and read two joysticks through these ports. The board can have an
+**MSX joystick adapter** on that connector. The adapter is an add-on. It was not an EDA product, and
+software for the board from 1980 does not know of it.
+
+`joystick1` and `joystick2` select the device on your computer for each stick. The default is `none`.
+With `none` for both, there is no adapter, and the two ports read `FF`.
+
+| Value | The stick is |
+|---|---|
+| `none` | Nothing. The stick reads as centered, with no trigger pressed |
+| `auto` | Gamepad 0 for `joystick1`, and gamepad 1 for `joystick2`. If that gamepad is not there, the keyboard |
+| `keyboard` | The arrow keys, with Space for trigger A and `Z` for trigger B |
+| A number | The gamepad with that number. `SHOW JOYSTICKS` lists them |
+
+The keys move the stick only while the board's window has the keyboard. Set `[display] keyboard` to
+`"none"`, or the same keys also go to the guest. In a machine file:
+
+```toml
+[machine]
+base = "default"
+
+[[board]]
+type      = "edacvs"
+id        = "cvs0"
+joystick1 = "auto"
+joystick2 = "1"
+
+[display]
+keyboard = "none"
+```
+
+A program reads a stick in three steps:
+
+1. Write `BF` to sound register 7. This makes port A an input and port B an output, with the sound off.
+   A program that also plays sound must keep bit 7 at 1 and bit 6 at 0 in each write to register 7.
+2. Write `2F` to sound register 15 for joystick 1, or `5F` for joystick 2.
+3. Read sound register 14. A bit is 0 while its switch is closed:
+
+| Bit | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
+|---|---|---|---|---|---|---|---|---|
+| Switch | Always 1 | Always 1 | Trigger B | Trigger A | Right | Left | Down | Up |
+
+An MSX stick has switches, not a range of positions. A direction is on when a gamepad's stick is more
+than half of the way to that side. Two directions can be on at the same time.
+
+This example reads joystick 1 and gives the four directions to the video chip as a color:
+
+```
+altairsim> BOARDS ADD edacvs cvs0
+altairsim> SET cvs0 joystick1=auto
+altairsim> SET DISPLAY keyboard=none
+altairsim> DEPOSIT 0000 3E 07 D3 80 3E BF D3 81 3E 0F D3 80 3E 2F D3 81
+altairsim> DEPOSIT 0010 3E 0E D3 80 DB 80 E6 0F D3 83 3E 87 D3 83 C3 14 00
+altairsim> RUN 0000
+```
+
+Click in the board's window. The window is white while the stick is centered. It is gray for up,
+magenta for down, light yellow for left and cyan for right. Press `Ctrl-E` to stop the program.
+
+`SHOW <id>` has a line for each stick that is not `none`:
+
+```
+  joystick1 (auto)        -> keyboard  (no gamepad 0)
+  joystick2 (1)           -> gamepad 1  (not present)
+```
+
 At power-on, the picture is blank and the sound is off. The `RESET` switch does not change the
 board, because the real board has no connection to it.
 
-The board does not model the external video input or the connector for the two parallel ports of the
-sound chip. A change that a program makes in the middle of a picture shows in the whole picture.
+The board does not model the external video input. The only device for the two parallel ports of the
+sound chip is the joystick adapter. A change that a program makes in the middle of a picture shows in the whole picture.
 
 ### `cadzilla`: an HD63484 ACRTC graphics board
 

@@ -228,6 +228,17 @@ U24 and U27 for port B.
 | Wire jumpers, one for each bit | Input, or output without a buffer |
 | 74LS04 inverters | Output only. The data at P2 is **inverted** |
 
+The jumpers for each port, as pin pairs of the empty IC positions:
+
+| Port | Jumpers |
+|---|---|
+| A | U28: 8–9, 10–11. U29: 1–2, 3–4, 5–6, 8–9, 10–11, 12–13 |
+| B | U24: 1–2, 3–4, 5–6, 8–9, 10–11, 12–13. U27: 1–2, 12–13 |
+
+The introduction says that the ports can "easily be used to interface keyboards, joysticks, displays
+or other external devices" (PDF page 5). The manual gives no circuit and no program for a joystick. For a circuit
+that fits these ports, see [MSX joystick interface](MSX%20Joystick%20Interface.md).
+
 The printed text calls the 74LS04 option "Buffered Output" and does not mention the inversion.
 The same owner wrote "output only (inverted)" beside port A. The 74LS04 is an inverter, which
 agrees with that note. That owner's board had inverters on port A and jumpers on port B.

@@ -5,6 +5,8 @@
 #include "core/value.h"
 #include "host/audio.h"
 #include "host/display.h"
+#include "host/joystick.h"
+#include "host/joystick_strap.h"
 #include "host/speaker.h"
 
 #include <algorithm>
@@ -15,6 +17,9 @@ namespace {
 
 // The injected host video service (setDisplay), borrowed. Null on the bench.
 Display* g_display = nullptr;
+
+// The injected host game-controller service (setJoystick), borrowed. Null on the bench.
+Joystick* g_joystick = nullptr;
 
 constexpr double kPi = 3.14159265358979323846;
 
@@ -42,6 +47,7 @@ const char* modeName(const Tms9918& v) {
 } // namespace
 
 void EdaCvsBoard::setDisplay(Display* d) { g_display = d; }
+void EdaCvsBoard::setJoystick(Joystick* j) { g_joystick = j; }
 
 EdaCvsBoard::~EdaCvsBoard() {
     if (clock_) clock_->cancel(wake_);
@@ -88,6 +94,7 @@ void EdaCvsBoard::write(const BusCycle& c) {
     const uint64_t t = now();
     syncClocks(t);
     psg_.write(t, c.data);
+    drivePortA();   // port B, or the direction of a port, may have moved
     if (psg_.selected() < Ay38910::kPortA) {
         lastWrite_ = t;
         wrote_     = true;
@@ -144,6 +151,7 @@ void EdaCvsBoard::armFrame() {
 void EdaCvsBoard::power() {
     vdp_ = Tms9918(vdp_.variant());
     psg_.power();
+    drivePortA();
     frame_      = frameNow();
     renderedTo_ = lastWrite_ = 0;
     wrote_      = false;
@@ -159,6 +167,7 @@ void EdaCvsBoard::reset(Reset r) {
     vdp_.reset();
     syncClocks(now());
     psg_.reset(now());
+    drivePortA();
     intChanged();
     armFrame();
 }
@@ -176,6 +185,7 @@ void EdaCvsBoard::deserialize(StateReader& r) {
     frame_ = frameNow();
     syncClocks(now());
     psg_.skipTo(now());
+    drivePortA();   // the sticks are the host's, and a snapshot does not carry them
     renderedTo_ = now();
     wrote_      = false;
     settled_    = true;
@@ -187,6 +197,8 @@ void EdaCvsBoard::configChanged() {
     decodeChanged();
     intChanged();
     armFrame();
+    readSticks();
+    drivePortA();
 }
 
 // A new clock counts from its own zero, and holds no deadline of ours.
@@ -206,7 +218,43 @@ void EdaCvsBoard::pump() {
         if (!clock_->free() || wake_ == Clock::kNone) armFrame();
         pumpSound();
     }
+    if (joysticks()) {
+        if (g_joystick) g_joystick->poll();
+        readSticks();
+        drivePortA();
+    }
     pumpVideo();
+}
+
+// ---------------------------------------------------------------------------
+// The joysticks on P2. See the header note.
+// ---------------------------------------------------------------------------
+void EdaCvsBoard::readSticks() {
+    const std::string* strap[2] = {&js1_, &js2_};
+    for (int i = 0; i < 2; ++i) {
+        const StickState s = resolveStick(g_joystick, *strap[i], i);
+        uint8_t closed = 0;
+        if (s.y < -kStickOn) closed |= 0x01;
+        if (s.y > kStickOn) closed |= 0x02;
+        if (s.x < -kStickOn) closed |= 0x04;
+        if (s.x > kStickOn) closed |= 0x08;
+        closed |= (uint8_t)((s.buttons & 0x03) << 4);
+        switches_[i] = (uint8_t)(0x3F & ~closed);
+    }
+}
+
+// Port B's register follows its pins while the port is an input, and they are pulled up. So
+// after a reset the circuit sees FF: stick 2, with pin 8 high.
+void EdaCvsBoard::drivePortA() {
+    if (!joysticks()) {
+        psg_.setPins(0, 0xFF);
+        return;
+    }
+    const uint8_t b     = psg_.reg(Ay38910::kPortB);
+    const int     n     = (b & 0x40) ? 1 : 0;
+    const bool    pin8  = (b & (0x10 << n)) != 0;
+    const uint8_t gates = (uint8_t)(((b >> (2 * n)) & 0x03) << 4 | 0x0F);
+    psg_.setPins(0, (uint8_t)(0xC0 | ((pin8 ? 0x3F : switches_[n]) & gates)));
 }
 
 void EdaCvsBoard::pumpVideo() {
@@ -331,6 +379,14 @@ std::vector<Property> EdaCvsBoard::properties() {
         };
         p.push_back(std::move(x));
     }
+    auto joyHelp = [](const char* n, const char* pad) {
+        return std::string("The host stick that drives joystick ") + n +
+               " of an MSX joystick adapter on P2: auto (gamepad " + pad +
+               ", else the keyboard), keyboard, a device index, or none (default). With none "
+               "for both, P2 is empty";
+    };
+    p.push_back(joystickProperty("joystick1", joyHelp("1", "0"), js1_));
+    p.push_back(joystickProperty("joystick2", joyHelp("2", "1"), js2_));
     p.push_back(volumeProperty(vol_));
     p.push_back(Display::widthProperty(videoWidth_));
     return p;
@@ -357,6 +413,14 @@ std::vector<std::string> EdaCvsBoard::statusLines() const {
     }
     out.push_back(regs);
     out.push_back("sound     " + voiceStatus(clock_, driven()));
+    if (joysticks() && g_joystick) g_joystick->poll();
+    const std::string* strap[2] = {&js1_, &js2_};
+    for (int i = 0; i < 2; ++i) {
+        if (*strap[i] == "none") continue;
+        std::string s = "joystick" + std::to_string(i + 1) + " (" + *strap[i] + ")";
+        while (s.size() < 24) s += ' ';
+        out.push_back(s + describeStick(g_joystick, *strap[i], i));
+    }
     return out;
 }
 
