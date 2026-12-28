@@ -49,7 +49,6 @@
 namespace altair {
 
 class Joystick;    // host/joystick.h -- injected; the board never learns it is SDL
-struct StickState;
 
 class D7aBoard : public Board {
 public:
@@ -93,17 +92,10 @@ private:
     // is held at -127 (0x81), never 0x80 (reference/JS-1.md 4.1).
     static uint8_t axis8(int16_t a);
 
-    // Resolve one console's `joystick*` strap ("none"/"auto"/"keyboard"/<index>) to a
-    // stick reading from the injected service. Absent when nothing is behind it.
-    // `autoIndex` is the gamepad `auto` prefers for THIS console -- 0 for console 1, 1
-    // for console 2 -- so two consoles on `auto` claim two different sticks and a
-    // two-player setup works unconfigured; each falls back to the keyboard.
-    StickState resolveStick(const std::string& spec, int autoIndex) const;
-
     // Apply a console's stick to the A/D input shadows and the parallel-input nibble.
     // `xCh`/`yCh` are analog channel indices (0-based: channel 1 -> 0); `buttonShift`
     // is 0 for console 1 (bits D0-D3) or 4 for console 2 (bits D4-D7); `autoIndex` is
-    // the gamepad this console's `auto` prefers (0 or 1).
+    // the gamepad this console's `auto` prefers (0 or 1; host/joystick_strap.h).
     void applyConsole(const std::string& spec, int xCh, int yCh,
                       int buttonShift, int autoIndex);
 

@@ -611,9 +611,9 @@ keys that you type in a window go to the guest. If the machine has a terminal wi
 to the unit that the terminal window is connected to. If not, they go to the unit that holds the
 console. This is correct for a **Sol-20**. Set `none` for a board that only shows a picture, such
 as a **Dazzler**. The window still shows the picture and still comes to the front, but its keys
-do **not** go to the guest. They control a joystick, if the machine has a `d7a`. Only `Ctrl-E`
-works in the window, to stop the machine and give you the monitor. The `keyboard` setting applies
-only to the windows of video boards. A terminal window always sends its keys to its unit.
+do **not** go to the guest. They control a joystick, if the machine has a `d7a`, or an `edacvs` with
+a joystick setting that is not `none`. Only `Ctrl-E` works in the window, to stop the machine and
+give you the monitor. The `keyboard` setting applies only to the windows of video boards. A terminal window always sends its keys to its unit.
 
 **`crt`** changes how the window shows the picture. It does not change what the machine draws.
 With `crt = false`, the default, each pixel is a sharp square, scaled by a whole number. With

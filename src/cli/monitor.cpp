@@ -2469,10 +2469,9 @@ void Monitor::showTerminal(std::ostream& out) {
     showProps(TerminalStream::properties(), out);
 }
 
-// SHOW JOYSTICKS -- the host game controllers a board can read; the D+7A's JS-1 consoles are
-// the reader today, and host/joystick.h names no board, so the text names none either. It
-// answers the question SHOW <d7a> can only half-answer: not "which strap did I set" but "is a
-// controller actually there". SDL-gated exactly like SHOW DISPLAY: a build with no SDL3 has
+// SHOW JOYSTICKS -- the host game controllers a board can read. It answers the question
+// SHOW <id> can only half-answer: not "which strap did I set" but "is a controller actually
+// there". The last lines name the boards that read a stick (host/joystick_strap.h). SDL-gated exactly like SHOW DISPLAY: a build with no SDL3 has
 // no controller service at all and says so.
 void Monitor::showJoysticks(std::ostream& out) {
     out << "joysticks  (host game controllers a board can read";
@@ -2503,7 +2502,7 @@ void Monitor::showJoysticks(std::ostream& out) {
         }
     }
 
-    // The keyboard-as-a-stick is always an option (a console strapped `keyboard`, or `auto`
+    // The keyboard-as-a-stick is always an option (a joystick strapped `keyboard`, or `auto`
     // falling back). `present` means SDL has a keyboard at all, not that a window holds
     // focus -- keys only move the stick while a video window is focused (host/joystick.h).
     out << "\n  keyboard  " << (g_joystick->keyboardStick().present
@@ -2511,8 +2510,8 @@ void Monitor::showJoysticks(std::ostream& out) {
                                       "window has focus"
                                     : "unavailable")
         << "\n";
-    out << "\n  A D+7A maps these onto its JS-1 consoles: SHOW <id> for the live mapping,\n"
-           "  SET <id> joystick1=auto|keyboard|<index> to choose.\n";
+    out << "\n  The d7a and edacvs boards read these. SHOW <id> gives the live mapping, and\n"
+           "  SET <id> joystick1=auto|keyboard|<index> chooses.\n";
 #endif
 }
 

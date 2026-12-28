@@ -1630,6 +1630,8 @@ EDA Color Video & Sound Generator: a TMS9918A video processor with 16 KB of its 
 | `vdp` | enum | `9918a` | `9918a` \| `9918` | The video chip in U13: 9918a (default), or 9918, the original, which has no Graphics II mode |
 | `interrupt` | enum | `none` | `none` \| `vi0` \| `vi1` \| `vi2` \| `vi3` \| `vi4` \| `vi5` \| `vi6` \| `vi7` | Where the video chip's interrupt goes (J4), about 60 times a second: vi0-vi7, or none (default) *(interrupt strap)* |
 | `wait` | bool | `false` | `true` \| `false` | One wait state for each access to the board (J5 and J6). Default off |
+| `joystick1` | string | `none` | text | The host stick that drives joystick 1 of an MSX joystick adapter on P2: auto (gamepad 0, else the keyboard), keyboard, a device index, or none (default). With none for both, P2 is empty |
+| `joystick2` | string | `none` | text | The host stick that drives joystick 2 of an MSX joystick adapter on P2: auto (gamepad 1, else the keyboard), keyboard, a device index, or none (default). With none for both, P2 is empty |
 | `volume` | int | `0` | `-40` .. `24` | How loud the board's sound is on this computer, in dB: -40 to +24. A host setting; the board does not change. A peak that would pass full scale is rounded off. Default 0 |
 | `width` | string | `auto` | text | Video window width in pixels: 'auto' (default) opens about half the screen wide, or a number like 1024. The height follows the board's own aspect, and the picture is a whole multiple of its pixels so it stays crisp |
 

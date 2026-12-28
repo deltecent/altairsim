@@ -74,7 +74,7 @@ static SdlDisplay g_display;
 static NullDisplay g_display;
 #endif
 
-// The host game-controller service for a D+7A's JS-1 joysticks (host/joystick.h). A real
+// The host game-controller service for a board's joysticks (host/joystick.h). A real
 // USB gamepad (or the keyboard) where SDL3 was found; a no-op headless otherwise.
 //
 // DECLARED AFTER g_display ON PURPOSE. These two SDL-backed statics are destroyed in
@@ -451,13 +451,14 @@ int main(int argc, char** argv) {
     TerminalStream::setDisplay(&g_display);
     TerminalStream::setFont(&bundledTerminalFont());
 
-    // The same seam for game controllers (host/joystick.h): a D+7A reads its one or two
-    // JS-1 joysticks from here and never learns it is SDL. A real gamepad (or the
-    // keyboard) in the shipping binary; a NullJoystick headless, so the card runs
+    // The same seam for game controllers (host/joystick.h): a D+7A or an EDA CVS reads its
+    // one or two joysticks from here and never learns it is SDL. A real gamepad (or the
+    // keyboard) in the shipping binary; a NullJoystick headless, so the board runs
     // identically with every stick centered and no buttons.
     D7aBoard::setJoystick(&g_joystick);
+    EdaCvsBoard::setJoystick(&g_joystick);
     // ...and the monitor reads the SAME service for SHOW JOYSTICKS (cli/monitor.h), so the
-    // command reports exactly the controllers the card sees.
+    // command reports exactly the controllers the board sees.
     Monitor::setJoystick(&g_joystick);
 
     // ...and for sound (host/audio.h): a board with a speaker (host/speaker.h) renders it

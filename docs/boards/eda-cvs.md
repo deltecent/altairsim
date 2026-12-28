@@ -1,8 +1,8 @@
 # EDA Color Video & Sound Generator
 
 **Status:** done. The four ports, all video modes, the sprites, the interrupt, the wait state and
-the sound are modeled. The external video input and connector P2 are not (see
-[Limitations](#limitations-and-deliberate-departures)).
+the sound are modeled. An MSX joystick adapter can be on connector P2. The external video input is
+not modeled (see [Limitations](#limitations-and-deliberate-departures)).
 
 ## The real hardware
 
@@ -23,6 +23,11 @@ The parts that matter to a program:
 - **U15** divides the VDP's color clock by two, which gives the PSG 1.789772 MHz.
 - **U23**, an LM386, amplifies the sum of the three sound channels.
 - **NPOC** is the only reset source. RESET does not reach the board.
+- **P2** has the two I/O ports of the PSG. The jumpers at U24 and U27-U29 set their directions.
+
+**The MSX joystick adapter is not an EDA product.** The EDA manual names joysticks as a use of P2, and
+gives no circuit. The adapter is the joystick circuit of the MSX computers, which have the same sound
+chip. A small add-on board can hold it. It is off by default.
 
 ## Sources
 
@@ -31,6 +36,7 @@ The parts that matter to a program:
 | EDA *Color Video and Sound Generator User's Manual*, 11/80 | `reference/EDA_Video_Sound.md` | The ports, the jumpers, the clocks, the reset, the driver examples, the parts. |
 | TI *TMS9918A/TMS9928A/TMS9929A Video Display Processors*, 1982, and the TI papers named in that file | `reference/TMS9918A Video Display Processor.md` | The video chip. |
 | GI *AY-3-8910* data sheet and data manual | `reference/AY-3-8910 Programmable Sound Generator.md` | The sound chip. |
+| A page of an MSX schematic, and the MSX books named in that file | `reference/MSX Joystick Interface.md` | The joystick adapter. |
 
 **Where the sources disagree.**
 
@@ -40,6 +46,8 @@ The parts that matter to a program:
   default. The `vdp` property selects the other one.
 - The J4 table prints VI0-VI7 as bus pins 3 to 10. They are pins 4 to 11. The model uses the
   signal names.
+- openMSX leaves out the AND of port B and the triggers, because it breaks a test program for another
+  device. The schematic shows open-collector gates there, so the model has the AND.
 
 ## Register reference
 
@@ -76,8 +84,25 @@ access. See [Limitations](#limitations-and-deliberate-departures).
 - **The sound.** A write to a PSG register is queued with its T-state. `pump()` renders the chip
   up to now, applies a high-pass filter at 80 Hz, then the volume. The rules for when a slice is
   played are the same as for the `Speaker` (`planSlice()` in `src/host/speaker.h`).
+- **The joysticks.** `drivePortA()` works out the pins of port A from port B and the switches:
+
+  | Port B | Effect |
+  |---|---|
+  | IOB6 | 0 selects joystick 1, 1 selects joystick 2 |
+  | IOB4, IOB5 | Pin 8 of joystick 1, joystick 2. While it is 1, no switch of that stick can be read |
+  | IOB0, IOB1 | A 0 holds trigger A or B of joystick 1 at 0 |
+  | IOB2, IOB3 | The same for joystick 2 |
+
+  Port A has up, down, left, right, trigger A and trigger B in bits 0 to 5. A 0 is a closed switch. Bits
+  6 and 7 are not connected and read 1. The board calls `drivePortA()` after each PSG write, so a program
+  can select a stick and read it in one time slice.
+- **The host's sticks.** `pump()` polls the injected `Joystick` service, and only when a stick is not
+  `none`. A bus cycle never polls. A direction is on past half of full deflection (`kStickOn`). Trigger A
+  is host button 1 and trigger B is host button 2. The code that reads the setting is in
+  `src/host/joystick_strap.{h,cpp}`, and the D+7A uses it too.
 - **`properties()`:** `port` (a multiple of 4), `vdp` (`9918a` or `9918`), `interrupt` (`none`, or
-  `vi0` to `vi7`), `wait`, `volume` and `width`.
+  `vi0` to `vi7`), `wait`, `joystick1` and `joystick2` (`none`, `auto`, `keyboard` or a device number),
+  `volume` and `width`.
 - **No DMA.**
 
 ### Reset
@@ -89,7 +114,7 @@ access. See [Limitations](#limitations-and-deliberate-departures).
 ### Snapshots
 
 Both chips are saved, with the video RAM. The straps are configuration. The position in the frame
-is real time and is not saved.
+is real time and is not saved. The switches of the joysticks belong to the host and are not saved.
 
 ## Quirks reproduced
 
@@ -100,6 +125,7 @@ is real time and is not saved.
 | The frame flag is set with the interrupt off. | A program that polls the status waits for ever. |
 | A line shows four sprites. The fifth is hidden and sets a flag. | A game shows sprites that the real chip hides, or never sees the flag. |
 | `D0` as a vertical position ends the sprite list. | Old data in the sprite table shows on the screen. |
+| After a reset, port B is an input and reads `FF`. The adapter then selects joystick 2, with its pin 8 high. | A program that does not set port B up reads a stick here, and nothing on the real board. |
 | The PSG is read at `BASE+0`, not `BASE+1`. | A program that reads back the mixer gets `FF`. |
 | A sound channel with tone and noise both off is a steady level. | A program that plays samples through the volume register is silent. |
 
@@ -111,7 +137,13 @@ is real time and is not saved.
 - **No access is too fast.** The real VDP can lose a byte when a program breaks the 3 µs or 8 µs
   rule. The model never does. TI does not say what the chip does.
 - **No external video.** The bit is stored, and there is no input.
-- **P2 has no device.** The two PSG ports read `FF` as inputs, from the pull-ups. Outputs go nowhere.
+- **The joystick adapter is the only device for P2.** With `none` for both sticks, P2 is empty. The two PSG
+  ports then read `FF` as inputs, from the pull-ups, and outputs go nowhere. With one stick set, the adapter
+  is there for both connectors.
+- **The direction jumpers of P2 are not modeled.** Port A is always wired as an input, and port B
+  as an output.
+- **No paddles.** The adapter does not time the pulse on pin 8 that an MSX paddle uses.
+- **Half of full deflection is our choice.** An MSX stick has switches, and a gamepad has a range.
 - **J1 is always in the 16K position.**
 - **The 9918 ignores the Graphics II bit ⚠.** No source says what the original chip does with it.
 - **Four points of the PSG are assumptions ⚠,** because GI does not give them. They are the noise
@@ -129,11 +161,13 @@ is real time and is not saved.
   two chips, against their reference files.
 - `tests/test_eda_cvs.cpp` (suite `edacvs`): the decode, the driver examples of the manual on an
   8080, the frame rate at 2 MHz, 4 MHz and flat out, the interrupt, `HLT`, the wait state, reset,
-  snapshots, a 440 Hz tone and the filter.
+  snapshots, a 440 Hz tone and the filter. A stub stick tests each direction and trigger, the select, pin
+  8, the trigger gates, the threshold, and that `none` never polls.
 - By hand, with 8080 programs written for the purpose: the light blue and dark yellow screens of
   the manual's checkout, a screen for each mode, sprites, a rising tone and a chord. A second program
   takes the interrupt through the 88-VI at VI2. It counts 300 interrupts in 5.007 s, at 2 MHz and
   flat out.
+- **No real joystick or gamepad has been tested with this board.**
 - **No period software has run.** The manual's own programs were in its appendices, which the scan
   does not have.
 

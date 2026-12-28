@@ -271,12 +271,13 @@ int main(int argc, char** argv) {
     altair::TerminalStream::setDisplay(&g_display);
     altair::TerminalStream::setFont(&altair::bundledTerminalFont());
 
-    // The game-controller service, injected the same way: a D+7A reads its JS-1 sticks
-    // from here. Headless tests give it a NullJoystick (every stick centered, no
+    // The game-controller service, injected the same way: a D+7A or an EDA CVS reads its
+    // sticks from here. Headless tests give it a NullJoystick (every stick centered, no
     // buttons -- a board with no console plugged in); a test that cares installs its own
     // stub for its length (see test_d7a.cpp), exactly as test_media swaps resolvers.
     static altair::NullJoystick g_joystick;
     altair::D7aBoard::setJoystick(&g_joystick);
+    altair::EdaCvsBoard::setJoystick(&g_joystick);
 
     // The sound service, the same again: every board with a speaker plays through it.
     // Headless tests give it a NullAudio (a speaker that is not plugged in); test_d7a.cpp

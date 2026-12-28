@@ -7,6 +7,7 @@
 #include "core/statefile.h"
 #include "host/audio.h"
 #include "host/display_null.h"
+#include "host/joystick.h"
 #include "host/speaker.h"
 
 #include <algorithm>
@@ -40,6 +41,20 @@ struct StubAudio : public Audio {
     }
     size_t queued(Owner) const override { return depth; }
     Pcm    only() const { return voices.size() == 1 ? voices.begin()->second : Pcm{}; }
+};
+
+// A Joystick with the sticks the test sets, which counts the polls.
+struct StubJoystick : public Joystick {
+    int        n = 0;   // how many gamepads there are
+    StickState sticks[2];
+    StickState kbd;
+    int        polls = 0;
+
+    void        poll() override { ++polls; }
+    int         count() const override { return n; }
+    StickState  stick(int i) const override { return i >= 0 && i < n ? sticks[i] : StickState{}; }
+    StickState  keyboardStick() const override { return kbd; }
+    std::string name(int) const override { return "Test Pad"; }
 };
 
 // One frame is 342 x 262 x 2 periods of a 10.738635 MHz crystal: 33376.3 ticks of the 2 MHz
@@ -590,6 +605,176 @@ void sound() {
     }
 }
 
+// The board with two gamepads. A program sets R7 to 10xxxxxx, then writes R15 and reads R14.
+struct JoyRig : Rig {
+    StubJoystick joy;
+
+    JoyRig() {
+        EdaCvsBoard::setJoystick(&joy);
+        joy.n = 2;
+    }
+    ~JoyRig() { EdaCvsBoard::setJoystick(nullptr); }
+
+    void plug() {
+        set("joystick1", "auto");
+        set("joystick2", "auto");
+        psg(7, 0xBF);
+    }
+    std::string get(const std::string& name) {
+        for (const Property& p : b->properties())
+            if (p.name == name) return p.get().s();
+        return "?";
+    }
+    uint8_t stick(uint8_t portB) {
+        psg(15, portB);
+        out(0x80, 14);
+        return in(0x80);
+    }
+};
+
+constexpr uint8_t kStick1 = 0x2F;   // select 0, pin 8 of stick 1 low
+constexpr uint8_t kStick2 = 0x5F;   // select 1, pin 8 of stick 2 low
+
+void joysticks() {
+    SECTION("EDA CVS -- with no joystick, P2 is empty");
+    {
+        JoyRig g;
+        g.joy.sticks[0].x       = -32768;
+        g.joy.sticks[0].buttons = 0x0F;
+        CHECK(g.get("joystick1") == "none" && g.get("joystick2") == "none",
+              "both are none until asked for");
+        g.psg(7, 0xBF);
+        g.go(10000, 1000);
+        CHECK(g.stick(kStick1) == 0xFF && g.stick(0x00) == 0xFF && g.stick(kStick2) == 0xFF,
+              "port A reads FF for any port B");
+        CHECK(g.b->statusLines().size() == 4, "SHOW does not name a joystick");
+        CHECK(g.joy.polls == 0, "and the host's sticks are never polled");
+    }
+    SECTION("EDA CVS -- each direction and trigger has its bit, 0 when pressed");
+    {
+        const struct {
+            int16_t x, y;
+            uint8_t buttons, reads;
+            const char* what;
+        } cases[] = {
+            {0, 0, 0, 0xFF, "centered"},
+            {0, -32768, 0, 0xFE, "up"},
+            {0, 32767, 0, 0xFD, "down"},
+            {-32768, 0, 0, 0xFB, "left"},
+            {32767, 0, 0, 0xF7, "right"},
+            {0, 0, 0x01, 0xEF, "trigger A"},
+            {0, 0, 0x02, 0xDF, "trigger B"},
+            {0, 0, 0x0C, 0xFF, "buttons 3 and 4 have no wire"},
+            {32767, -32768, 0x03, 0xC6, "up, right and both triggers"},
+            {-16384, 16384, 0, 0xFF, "half of the travel is not pushed"},
+            {-16385, 16385, 0, 0xF9, "past half is"},
+        };
+        for (int n = 0; n < 2; ++n) {
+            JoyRig g;
+            g.plug();
+            const uint8_t mine = n ? kStick2 : kStick1, other = n ? kStick1 : kStick2;
+            for (const auto& c : cases) {
+                g.joy.sticks[n].x       = c.x;
+                g.joy.sticks[n].y       = c.y;
+                g.joy.sticks[n].buttons = c.buttons;
+                g.b->pump();
+                const std::string who = "stick " + std::to_string(n + 1) + ": " + c.what;
+                CHECK(g.stick(mine) == c.reads, who.c_str());
+                CHECK(g.stick(other) == 0xFF, (who + ", and the other is centered").c_str());
+            }
+        }
+    }
+    SECTION("EDA CVS -- port B selects, reads and drives the sticks inside one host turn");
+    {
+        JoyRig g;
+        g.plug();
+        g.joy.sticks[0].y = -32768;
+        g.joy.sticks[1].x = 32767;
+        g.b->pump();
+        const int polls = g.joy.polls;
+        CHECK(g.stick(kStick1) == 0xFE && g.stick(kStick2) == 0xF7 && g.stick(kStick1) == 0xFE,
+              "IOB6 selects the stick");
+        CHECK(g.stick(0x3F) == 0xFF && g.stick(0x7F) == 0xFF, "pin 8 high: no switch reads");
+        CHECK(g.stick(0x1F) == 0xFF && g.stick(0x6F) == 0xFF, "and each stick has its own pin 8");
+        CHECK(g.stick(0x2E) == 0xEE && g.stick(0x2D) == 0xDE && g.stick(0x23) == 0xFE,
+              "IOB0 and IOB1 pull the triggers of stick 1 low, IOB2 and IOB3 do not");
+        CHECK(g.stick(0x5B) == 0xE7 && g.stick(0x57) == 0xD7 && g.stick(0x5C) == 0xF7,
+              "IOB2 and IOB3 pull those of stick 2, IOB0 and IOB1 do not");
+        CHECK(g.stick(0x3C) == 0xCF, "with pin 8 high as well");
+        CHECK(g.joy.polls == polls, "no bus cycle polls the host");
+        g.b->pump();
+        CHECK(g.joy.polls == polls + 1, "a host turn polls it once");
+    }
+    SECTION("EDA CVS -- a port that is an input is pulled up");
+    {
+        JoyRig g;
+        g.plug();
+        g.joy.sticks[0].x = -32768;
+        g.joy.sticks[1].x = -32768;
+        g.b->pump();
+        CHECK(g.stick(kStick1) == 0xFB, "port B drives the circuit");
+        g.psg(7, 0x3F);
+        g.out(0x80, 14);
+        CHECK(g.in(0x80) == 0xFF, "as an input it leaves pin 8 high");
+        g.psg(7, 0xFF);
+        g.psg(14, 0x55);
+        g.b->pump();
+        CHECK(g.in(0x80) == 0x55, "port A as an output reads its own register");
+        g.psg(7, 0xBF);
+        CHECK(g.stick(kStick1) == 0xFB, "and the stick again as an input");
+        g.b->reset(Reset::PowerOn);
+        g.out(0x80, 14);
+        CHECK(g.in(0x80) == 0xFF, "NPOC makes both ports inputs");
+        g.psg(7, 0xBF);
+        CHECK(g.stick(kStick2) == 0xFB, "a program can start again");
+        g.m.power();
+        g.out(0x80, 14);
+        CHECK(g.in(0x80) == 0xFF, "and so does power");
+    }
+    SECTION("EDA CVS -- the joystick properties");
+    {
+        JoyRig g;
+        g.psg(7, 0xBF);
+        g.joy.sticks[0].x = -32768;
+        g.joy.sticks[1].x = 32767;
+        g.joy.kbd.y       = -32768;
+        CHECK(!g.set("joystick1", "9x") && g.get("joystick1") == "none",
+              "a bad value is refused");
+        CHECK(g.set("joystick1", "1") && g.stick(kStick1) == 0xF7, "an index, at once");
+        CHECK(g.stick(kStick2) == 0xFF, "with nothing in the other connector");
+        CHECK(g.set("joystick1", "keyboard") && g.stick(kStick1) == 0xFE, "the keyboard");
+        g.joy.n = 1;
+        CHECK(g.set("joystick2", "auto") && g.stick(kStick2) == 0xFE,
+              "auto takes the keyboard when its gamepad is not there");
+        CHECK(g.set("joystick1", "auto") && g.stick(kStick1) == 0xFB, "and the gamepad when it is");
+        const auto s = g.b->statusLines();
+        CHECK(s.size() == 6 && s[4] == "joystick1 (auto)        -> gamepad 0  \"Test Pad\"",
+              "SHOW names the source");
+        g.set("joystick1", "none");
+        CHECK(g.stick(kStick1) == 0xFF && g.b->statusLines().size() == 5, "none unplugs it");
+        CHECK(g.stick(0x2E) == 0xEF, "and leaves the adapter for the other");
+        g.set("joystick2", "none");
+        CHECK(g.stick(0x2E) == 0xFF, "with both none the adapter is gone");
+    }
+    SECTION("EDA CVS -- a snapshot does not carry the sticks");
+    {
+        JoyRig g;
+        g.plug();
+        g.joy.sticks[0].x = -32768;
+        g.b->pump();
+        CHECK(g.stick(kStick1) == 0xFB, "left");
+        StateWriter w;
+        g.b->serialize(w);
+        g.joy.sticks[0].x = 32767;
+        g.b->pump();
+        g.stick(kStick2);
+        StateReader r(w.data());
+        g.b->deserialize(r);
+        CHECK(r.ok() && r.remaining() == 0, "restored");
+        CHECK(g.in(0x80) == 0xF7, "port B selects stick 1 again, and it reads as it is now");
+    }
+}
+
 } // namespace
 
 void test_eda_cvs() {
@@ -602,4 +787,5 @@ void test_eda_cvs() {
     lifecycle();
     video();
     sound();
+    joysticks();
 }
