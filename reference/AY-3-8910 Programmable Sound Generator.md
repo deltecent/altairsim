@@ -17,6 +17,7 @@ Other sources, named where a fact comes from them:
 |---|---|
 | **Data sheet** | The 8 pages above. Page numbers without a name are its printed ones |
 | **Data manual** | GI, *AY-3-8910/8912 Programmable Sound Generator Data Manual*, 62 PDF pages. Chapter 3 describes the registers. Section 4.9 is an S-100 interface with 8080 routines |
+| **S-100 reprint** | The data manual again, 55 PDF pages with a text layer, from a seller that the PDF does not name. It leaves out pp. 3-4, 30, 31 and 60-64. A note at the front recommends 1 MHz, the 2 MHz clock of the S-100 bus divided by 2, for lower noise. It adds nothing on the open questions below |
 | **SuperSprite** | Synetix, *SuperSprite Owner's Manual*, an Apple II board with an AY-3-8912. Used as a second reading of the register order |
 
 ⚠ **Register numbers are octal in the GI papers.** GI writes R0 to R7, then **R10 to R17**. This file

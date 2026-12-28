@@ -1,6 +1,6 @@
 # EDA Color Video and Sound Generator — TMS9918 video and AY-3-8910 sound on one S-100 board
 
-Source: [EDA_Video_Sound.pdf](#)
+Source: [EDA_Video_Sound.pdf](#), [EDA_Video_Sound Schematic.pdf](#)
 
 Electronic Design Associates (EDA), Houston, Texas, *Color Video and Sound Generator User's
 Manual*, dated 11/80, 30 PDF pages. The board holds a Texas Instruments **TMS9918** Video Display
@@ -10,15 +10,25 @@ addresses. This file omits the assembly steps and the warranty.
 
 **Emulated as `edacvs`** (`docs/boards/eda-cvs.md`).
 
-⚠ **The scan is incomplete.** The contents page lists a schematic and Appendices A to F. The PDF
-has none of them. The missing appendices are the video test program (A), the sound test program
-(B), the user programs (C), the TMS9918 data manual (D), the AY-3-8910 data manual (E) and the
-warranty registration (F). The registers inside the two chips are therefore **not in this file**.
+Other sources, named where a fact comes from them:
+
+| Name here | Source |
+|---|---|
+| **Schematic** | EDA, *Color Video & Sound Generator, PN 1002*, 2 pages. Page 2 has the date 9-1-80 |
+| **Board photos** | Scans of both sides of a board with no parts: `EDA_Video_Sound Board Top.jpg` and `EDA_Video_Sound Board Bottom.jpg` |
+| **Advertisement** | EDA, in *BYTE*, June 1981, p. 94: `EDA_Video_Sound Ad BYTE 1981-06.jpg` |
+| **TONE, KAL** | Two 8080 source files for the board: `EDA_Video_Sound TONE.ASM` and `EDA_Video_Sound KAL.ASM`. See section 16 |
+
+⚠ **The scan of the manual is incomplete.** Its contents page lists a schematic and Appendices A to F, and
+the PDF has none of them. The schematic came later, as a separate scan. The appendices are the video
+test program (A), the sound test program (B), the user programs (C), the TMS9918 data manual (D),
+the AY-3-8910 data manual (E) and the warranty registration (F). TONE and KAL are possibly from
+Appendices B and C. The registers inside the two chips are **not in this file**.
 For the video chip, see [TMS9918A Video Display Processor](TMS9918A%20Video%20Display%20Processor.md).
 For the AY-3-8910, see
 [AY-3-8910 Programmable Sound Generator](AY-3-8910%20Programmable%20Sound%20Generator.md).
 
-Page numbers are the printed ones, such as "p. 3-8". Section 3 starts at PDF page 16. Section 4
+Page numbers are the printed ones of the manual, such as "p. 3-8". Section 3 starts at PDF page 16. Section 4
 starts at PDF page 25.
 
 ---
@@ -36,7 +46,8 @@ starts at PDF page 25.
 | Video RAM | 16 KB, on the board, reached only through the VDP |
 | Master crystal | 10.738635 MHz |
 | PSG clock | 1.789772 MHz (crystal ÷ 6) |
-| Interrupt | VDP `NINT`, about 60 Hz, jumpered (J4) to one of VI0–VI7, or to none |
+| Interrupt | VDP `NINT`, about 60 Hz, jumpered (J4) to one of VI0–VI7 (pins 4–11), or to none |
+| Sound output | LM386 through 500 µF. With an 8 ohm speaker, a high-pass filter at about 40 Hz |
 | Wait states | none, or one for each access to the board (J5, J6) |
 | Reset | `NPOC` (pin 99) resets both chips |
 
@@ -66,7 +77,9 @@ The board makes the two bus-control lines of the PSG from `A0`, `NPWR` and `PDBI
 
 An `IN` from BASE+1 leaves the PSG inactive. The bus drivers U21 and U25 are still on, because
 the board select and `PDBIN` alone turn them on (p. 4-1). The board therefore drives the data bus
-with a value that the manual does not define.
+with a value that the manual does not define. The schematic agrees with the table and with this result
+(section 15). ⚠ **This is a conclusion:** the value is probably `FF`. No chip drives the inputs of U21 and
+U25 then, and an open input of a standard TTL part such as the 74367A reads as 1.
 
 ## 3. Board address (pp. 3-1, 3-2, 4-1)
 
@@ -167,8 +180,9 @@ These are the board's own clocks. They do not depend on the clock of the process
 
 ## 7. Interrupt (pp. 1-2, 3-3, 4-2)
 
-The VDP output `NINT` (pin 16) is a real-time interrupt at about 1/60 second. J4 connects it to
-one vectored interrupt line. The typical setup leaves J4 open, and the board then never interrupts
+The VDP output `NINT` (pin 16) is a real-time interrupt at about 1/60 second. It goes through one gate of
+U30, a 7407 open-collector buffer (schematic). J4 connects the output of U30 to one vectored interrupt line.
+The typical setup leaves J4 open, and the board then never interrupts
 (p. 3-4).
 
 The manual says that the VDP divides 3.579545 MHz by **60192** to make `NINT`. That gives 59.47 Hz
@@ -188,7 +202,8 @@ wait state at 4 MHz. With J5 and J6 open, the board makes no wait state.
 
 ## 9. Reset (p. 4-2)
 
-`NPOC` (pin 99) resets the VDP and the PSG. The manual names no other reset source. With J11
+`NPOC` (pin 99) resets the VDP and the PSG. It goes through U25 to PSG pin 23, and through J11 to VDP pin 34
+(schematic). The manual and the schematic have no other reset source. With J11
 removed, an external circuit drives the VDP `NRESET/SYNC` pin.
 
 ## 10. Jumpers (pp. 3-2 to 3-4)
@@ -204,7 +219,7 @@ TMS9918 without the "A".
 | | C-B | Direct `R/NW`, for the 9918A | |
 | J3 | C-A | Direct `NCAS`, for the 9918A | |
 | | C-B | Delayed `NCAS`, for the 9918 | ● |
-| J4 | C-A, C-B, C-D, C-E, C-F, C-G, C-H, C-I | `NINT` to VI0, VI1, VI2, VI3, VI4, VI5, VI6, VI7, in that order | open |
+| J4 | C-A, C-B, C-D, C-E, C-F, C-G, C-H, C-I | `NINT` to VI0, VI1, VI2, VI3, VI4, VI5, VI6, VI7 (pins 4 to 11), in that order | open |
 | J5 | C-A | Ready signal to `XRDY` (pin 3) | with wait state |
 | | C-B | Ready signal to `PRDY` (pin 72) | |
 | J6 | C-A | Phase 2 (pin 24) clocks the wait state | ⚠ see Quirks |
@@ -278,12 +293,13 @@ gain of 20 (p. 4-2).
 
 ### Audio output (pp. 2-2, 4-2)
 
-The parts list has two 250 µF, 4 V capacitors, C33 and C34. The theory section says that the
-amplifier drives an 8 ohm speaker. ⚠ The manual does not say what the two capacitors do. **This is a
-conclusion:** one of them is between the LM386 and the speaker, because the output pin of an LM386
-rests at half its supply voltage and needs a capacitor there. 250 µF and 8 ohms make a high-pass filter
-at about 80 Hz. The filter removes the steady level that the PSG gives when a channel has tone and
-noise both off. The missing schematic could confirm this.
+The schematic shows two 250 µF capacitors, C33 and C34, **in parallel** between the LM386 and the sound
+output. Together they are **500 µF**. The theory section says that the amplifier drives an 8 ohm speaker.
+500 µF and 8 ohms make a high-pass filter at 39.8 Hz, with a time constant of 4 ms. The filter removes the
+steady level that the PSG gives when a channel has tone and noise both off.
+
+The path before the amplifier is in section 15. The parts list gives 4 V for the two capacitors, and the
+schematic gives 6 V.
 
 ## 13. Main parts (p. 2-2)
 
@@ -300,7 +316,9 @@ noise both off. The missing schematic could confirm this.
 | U20 | AY-3-8910 | PSG |
 | U21, U25 | 74367A | Data drivers, board to processor |
 | U22, U26 | 74LS367A | Data drivers, processor to board |
-| U30 | 7407 | Open-collector buffer |
+| U14 | 2.2K resistor pack | Pull-ups for the address switches |
+| U23 | LM386-1 | Sound amplifier |
+| U30 | 7407 | Open-collector buffer for the interrupt. One gate is used |
 | U31 | 74LS04 | Clock oscillator |
 
 ## 14. Checkout programs (p. 2-8)
@@ -311,28 +329,100 @@ The two test programs are in the missing appendices. The checkout text says what
   screen, and repeats.
 - The sound test loads at `200H`. It plays a tone that rises in frequency, and repeats.
 
+## 15. Schematic
+
+The schematic agrees with the manual on the ports, the clocks, P1 and P2, and J1 to J11. This section has what
+the manual does not say.
+
+### Select logic
+
+| Signal | Is active when |
+|---|---|
+| Board select | U12 matches A2–A7, and `SINP` or `SOUT` is 1 |
+| VDP `CSR` | Board select, A1 = 1, `PDBIN` = 1 |
+| VDP `CSW` | Board select, A1 = 1, `PWR` active |
+| VDP `MODE` | A0 = 1 |
+| PSG `BC1` | Board select, A1 = 0, A0 = 0, and `PDBIN` = 1 or `PWR` active |
+| PSG `BDIR` | Board select, A1 = 0, `PDBIN` = 0, `PWR` active |
+| U21 and U25, board to processor | Board select, `PDBIN` = 1 |
+| U22 and U26, processor to board | Board select, `SOUT` = 1 |
+
+`BC2` and A8 of the PSG are at +5 V, and A9 is at ground. The PSG is therefore always selected, and `BC1` and
+`BDIR` alone give the operation.
+
+TI numbers bit 0 of the VDP as the most significant bit. The board connects `CD0` to bus data bit 7 and `CD7`
+to bus data bit 0, so a program sees the usual bit order.
+
+### Sound path
+
+| Part | Connection |
+|---|---|
+| PSG pins 4, 3 and 38 | Channels A, B and C, **tied together** into one signal |
+| R5, 1K | That signal to ground. The signal is also P2 pin 15 |
+| R4, 4.7K, and R3, 2.2K | A divider. The amplifier gets 0.32 of the signal |
+| C26, 330 pF | Across R3 |
+| C28, 2.2 µF | Into LM386 pin 3 |
+| R6, 22 ohms, and C30, 0.1 µF | LM386 output to ground |
+| C33 and C34, 250 µF each | In parallel, from the LM386 output to P1 pin 5 and P2 pin 16 |
+
+C26 with R3 and R4 is a low-pass filter at about 300 kHz, far above any sound.
+
+### Video output
+
+`COMVID` (VDP pin 36) goes to the base of Q4, a 2N4401 that drives the video output from its emitter. R2 (1K)
+is on the base and R1 (150 ohms) is on the emitter. The external video input goes through C22 to `EXTV` (VDP
+pin 35), with R9 and R10 for the bias.
+
+## 16. Programs: TONE and KAL
+
+Two 8080 source files came with the schematic. Both use the ports of the manual's examples, with the base at
+`80H`, and both start at `100H`. ⚠ The files do not name their author. The comment at the top of TONE says
+that it tests the PSG chip.
+
+**TONE** sets register 7 to `FE` (tone on channel A only) and register 8 to `0F` (full volume). It sets
+registers 9 and `0A` to 0, and register 1 to 1. It then counts register 0 down from `FF` to 0 and repeats, with a
+delay after each step. The tone rises from 219 Hz to 437 Hz, then starts again. This is what the checkout says of the
+sound test in Appendix B, but the checkout gives the address `200H`.
+
+**KAL** draws a kaleidoscope in Multicolor mode, which has 64 × 48 blocks. It divides the screen into four
+quarters, and draws each block four times, one time in each quarter. The quarters are mirror images.
+
+| VDP register | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| Value | `00` | `E8` | `01` | `1E` | `01` | `0E` | `00` | `11` |
+
+Register 1 also enables the VDP interrupt. KAL has no interrupt routine, so J4 must be open.
+
+KAL has three fixed console addresses: `E606` (status), `E609` (input) and `E60C` (output, never called).
+These are the entries of a CP/M BIOS at `E600`. A key changes the pattern, and `Q` jumps to 0. Until the first
+key, KAL draws only one block in each quarter, because its pattern value (register D) starts at 0.
+
+## 17. Advertisement (*BYTE*, June 1981, p. 94)
+
+- The complete kit was $350, and the video kit was $320. An assembled board was $100 more.
+- **The standard kit had a TMS9918.** The TMS9918A was $25 more.
+- "Extended Graphics II Mode" and "Video over Video" are for the TMS9918A.
+- The sound range is given as 27 Hz to 111 kHz. This agrees with the PSG clock of 1.789772 MHz.
+- The manual had 120 pages. Our scan has 30.
+
 ## Quirks worth carrying
 
 - ⚠ **9918 or 9918A.** The parts list says TMS9918A (p. 2-2). The checkout says TMS9918 (p. 2-7).
   The introduction says that Texas Instruments was "currently working on" the 9918A (p. 1-2). The
   text and the typical jumpers fit the 9918, and the marginalia fit a 9918A. The board accepts
   both. The introduction says the 9918A adds a graphics mode, so the choice is visible to a
-  program.
-- ⚠ **The VI pin numbers are not consistent.** The J4 table prints VI0 to VI7 as bus pins 3 to 10.
-  The J5 table gives pin 3 to `XRDY`. Both cannot be true. The
-  [Altair 8800 Theory of Operation](Altair%208800%20Theory%20of%20Operation.md) gives pins 4 to 11
-  to VI0 to VI7, and pin 3 to `XRDY`. This file uses the signal names and takes the J4 pin numbers
-  as misprints. The schematic that could confirm this is missing.
-- ⚠ **J6 is not settled.** The jumper table says C-A is phase 2 and C-B is phase 1 (p. 3-3). The
-  typical table says C-B and calls it phase 2 (p. 3-4). The assembly text says C to B, then says
-  that some processors need C to B (p. 2-6), so one of those is a misprint. The owner's board had
-  C-A. The choice moves only the clock edge of the wait state.
-- ⚠ **The interrupt buffer.** The theory section says U31 buffers `NINT` (p. 4-2). U31 is a 74LS04
-  inverter. U30 is a 7407 open-collector buffer, the type of part that a shared interrupt line
-  needs, and the text gives it no other use. U30 is probably the buffer. This is a conclusion
-  from the parts, not a statement in the manual.
+  program. By June 1981, EDA sold the board with a 9918, and with a 9918A for $25 more (section 17).
+- ⚠ **The J4 table has the wrong pin numbers.** It prints VI0 to VI7 as bus pins 3 to 10. The schematic
+  gives pins 4 to 11, and pin 3 to `XRDY`. The
+  [Altair 8800 Theory of Operation](Altair%208800%20Theory%20of%20Operation.md) agrees with the schematic.
+- ⚠ **The typical position of J6 is not settled.** The schematic and the jumper table (p. 3-3) agree that C-A is
+  phase 2 and C-B is phase 1. The typical table says C-B and calls it phase 2 (p. 3-4). The assembly text
+  says C to B, then says that some processors need C to B (p. 2-6), so one of those is a misprint. The
+  owner's board had C-A. The choice moves only the clock edge of the wait state.
+- ⚠ **The manual names the wrong interrupt buffer.** The theory section says U31 (p. 4-2). The schematic shows
+  U30, a 7407. U31 is a 74LS04 inverter, and all its gates are in the clock circuit.
 - **`IN` from BASE+1 is not the PSG data register.** Read the PSG at BASE+0.
 - **DIP switches are inverted.** ON is 0.
-- **Two part numbers.** The layout shows PN 1002 in the title and PN 1001A in the copper. The parts
-  list gives PN 1001A to the bare circuit board (p. 2-3).
+- **Two part numbers.** The layout shows PN 1002 in the title and PN 1001A in the copper, and so does the board
+  photo. The parts list gives PN 1001A to the bare circuit board (p. 2-3).
 - The parts list calls the 74LS02 a "triple 3 input NOR gate". The 74LS02 is a quad 2-input NOR.

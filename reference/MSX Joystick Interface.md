@@ -1,6 +1,6 @@
 # MSX joystick interface — two joysticks on the I/O ports of an AY-3-8910
 
-Source: [MSX Joystick Interface.png](#)
+Source: [MSX Joystick Interface.png](#), [MSX Joystick Interface KZ80-YM2149.pdf](#)
 
 The MSX home computers read two joysticks through the two I/O ports of their AY-3-8910 (PSG). The
 same circuit can be built on a small add-on board and connected to P2 of the
@@ -16,6 +16,7 @@ registers of the PSG are in
 | **[H]** | *MSX2 Technical Handbook*, chapter 5, sections 5.1 to 5.3 (`konamiman.github.io/MSX2-Technical-Handbook`) | The registers, pin 8 |
 | **[R]** | *The MSX Red Book*, chapter 3 | The registers, the stick select |
 | **[F]** | FRS' MSX Page, *JoyMega* (`frs.badcoffee.info/hardware/joymega-en.html`) | The registers, the connector |
+| **[K]** | *KZ80 Series YM2149 (AY-3-8910) Board*, rev. 2, KUNI-NET, 2021-03-22, one page. A modern board, not an MSX and not a period source. | A second reading of the circuit |
 | **[O]** | openMSX source, `src/sound/MSXPSG.cc` and `src/input/MSXJoystick.cc`. An emulator, not a period source. | A second reading of port B and pin 8 |
 
 ---
@@ -85,6 +86,11 @@ These two values are worked out from the table. No source prints them.
 | 6, 7 | IC28, channels 1 and 2 | IOA4, IOA5 |
 
 Input A of each multiplexer channel is joystick 1, and input B is joystick 2.
+
+[K] is the same circuit on a YM2149, with two 74HC157s and 10 kΩ pull-ups. IOB6 selects the joystick, 0 for
+joystick 1. IOB4 and IOB5 go to pin 8, and the switches reach IOA0–IOA5 in the same order. **[K] has no gates on
+the trigger lines**: IOB0–IOB3 are not connected, so register 15 cannot hold a trigger at 0. IOA6 is not
+connected, and IOA7 is a cassette input.
 
 ## 4. On P2 of the EDA board
 
