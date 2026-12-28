@@ -79,6 +79,11 @@ video chip with 16 KB of its own RAM, and an AY-3-8910 sound chip.
 - A `unit` that a board with one drive does not have is an error. On an `hdsk`, which has one drive
   until you set `drives`, the simulator ignored a table with `unit = 5` and no `mount`. **A machine
   file that loaded before can be refused now.**
+- One `run` over `--mcp` reaches `A>` in each cold boot of Vector CP/M 2.22 H (issue #1076). The
+  BIOS finds the processor speed from bit 5, the vertical blank, of the Flashwriter II status port.
+  When the BIOS started this count during the blank, the board counted one blanking start too many.
+  It read the count as a wait for a key, and `run` could stop as `idle` before `A>`. Now the first
+  status read after a gap is not a blanking start.
 - Under `--mcp`, a `mount` or a `disk_fault_add` with a very long drive number, as in
   `drive99999999999`, is an error. Before, it ended the simulator.
 
