@@ -1857,7 +1857,7 @@ North Star FPB-A: a hardware floating point board that adds, subtracts, multipli
 
 ### `fujinet`
 
-FujiNet S-100 board, Rev0: the FujiBus pipe, the disk controller, the 2SIO and the boot page. The pipe is four ports from BASE (default A0) that carry packets between the guest and FujiNet: PUTC/GETC at +0, STATUS/CONTROL at +1, a 1 kHz counter at +2; +3 reads FF. CONNECT the unit 'link' to a running fujinet-pc, for example socket:127.0.0.1:1995. The board calls again when the connection is lost. With fdc=on, an 88-DCDD compatible disk controller answers at 08-0B, and its drives 0-7 are FujiNet's disk slots 1-8. With sio=on, a 2SIO answers at `sioport` (default 14-17): channel A is FujiNet's modem, and channel B is its printer. With rom=on, 256 bytes at `page` (default FF00) start the machine: RUN FF00 loads FujiNet's CONFIG program through the pipe, and RUN FF03 loads the disk boot loader. phantom=on takes RAM off the bus while the board answers a memory read, and jump=on starts the boot page after RESET. No interrupts
+FujiNet S-100 board, Rev0: the FujiBus pipe, the disk controller, the 2SIO and the boot page. The pipe is four ports from BASE (default A0) that carry packets between the guest and FujiNet: PUTC/GETC at +0, STATUS/CONTROL at +1, a 1 kHz counter at +2; +3 reads FF. CONNECT the unit 'link' to a running fujinet-pc, for example socket:127.0.0.1:1985. The board calls again when the connection is lost. With fdc=on, an 88-DCDD compatible disk controller answers at 08-0B, and its drives 0-7 are FujiNet's disk slots 1-8. With sio=on, a 2SIO answers at `sioport` (default 14-17): channel A is FujiNet's modem, and channel B is its printer. With rom=on, 256 bytes at `page` (default FF00) start the machine: RUN FF00 loads FujiNet's CONFIG program through the pipe, and RUN FF03 loads the disk boot loader. phantom=on takes RAM off the bus while the board answers a memory read, and jump=on starts the boot page after RESET. No interrupts
 
 **Units:** `link` (serial, CONNECT)
 
@@ -1866,7 +1866,7 @@ FujiNet S-100 board, Rev0: the FujiBus pipe, the disk controller, the 2SIO and t
 | Key | Kind | Default | Legal | Meaning |
 |---|---|---|---|---|
 | `port` | int | `0xA0` | `0x0` .. `0xFC` | PIPE PORT switches: the first of the four pipe ports. A multiple of 4 |
-| `connect` | string | `null` | text | Where FujiNet is, for example socket:127.0.0.1:1995 (CONNECT sets this) |
+| `connect` | string | `null` | text | Where FujiNet is, for example socket:127.0.0.1:1985 (CONNECT sets this) |
 | `fdc` | bool | `false` | `true` \| `false` | FDC switch: the disk controller answers at 08. Drives 0-7 are FujiNet's disk slots 1-8 |
 | `sio` | bool | `false` | `true` \| `false` | SIO switch: a 2SIO answers at `sioport`. Channel A is FujiNet's modem, channel B is its printer |
 | `sioport` | int | `0x14` | `0x0` .. `0xFC` | 2SIO PORT switches: the first of the four 2SIO ports. A multiple of 4 |

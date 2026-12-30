@@ -738,7 +738,7 @@ std::vector<Property> FujiNetBoard::properties() {
     {
         Property x;
         x.name = "connect";
-        x.help = "Where FujiNet is, for example socket:127.0.0.1:1995 (CONNECT sets this)";
+        x.help = "Where FujiNet is, for example socket:127.0.0.1:1985 (CONNECT sets this)";
         x.kind = Kind::Str;
         x.get  = [this] { return Value::ofStr(connectSpec_); };
         x.set  = [this](const Value& v, std::string& err) { return applyEndpoint(v.s(), err); };

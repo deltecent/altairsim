@@ -2,6 +2,8 @@
 
 **Status:** all four blocks are emulated: the **FujiBus pipe**, the **disk controller**, the **2SIO** and the **boot page**,
 with its PHANTOM\* and power-on jump switches. Each block works with a real `fujinet-pc`. See Verification for the tests, and Limitations.
+The built-in `fujinet` machine (`machines/fujinet.toml`) has the board with all four blocks on. The *User Manual* has the steps to boot
+CP/M with it, in the boards chapter.
 
 ## The real hardware
 
@@ -207,11 +209,11 @@ end the wait before the reply could arrive. TICK is calculated when the guest re
 **The unit `link`** connects to a running `fujinet-pc`:
 
 ```
-CONNECT fuji0:link socket:127.0.0.1:1995
+CONNECT fuji0:link socket:127.0.0.1:1985
 ```
 
-`fujinet-pc` listens on that port when its `fnconfig.ini` has a `[BOIP]` section with `enabled=1`. If nobody answers, or
-if the connection is lost, the board calls again. The first wait is 250 ms. Each wait is twice as long as the
+`fujinet-pc` listens on that port when its `fnconfig.ini` has a `[BOIP]` section with `enabled=1`, as in the released
+file. A `port` line in that section selects another port. If nobody answers, or if the connection is lost, the board calls again. The first wait is 250 ms. Each wait is twice as long as the
 last one, up to 4 s. `SHOW fuji0` shows if FujiNet is connected.
 
 **Idle:** a STATUS read that finds no byte counts as the guest waiting (`emptyPolls()`). It does not count after a PUTC,
@@ -291,29 +293,41 @@ A block that is off in the board that is restored takes nothing from the snapsho
   `fujinet-pc` prints `CONNECT 115200` about 1 s after it dials, and `NO CARRIER` when the other end ends the call.
 - **A guest cannot end a call with `fujinet-pc`.** `+++` and `ATH` go to the other end as data. The other end must end the call.
   After that, the guest can dial again.
-- **A printer packet of 256 bytes is lost in `fujinet-pc`.** It answers ACK and prints nothing, because it keeps the length in one
+- **A printer packet of 256 bytes is lost in `fujinet-pc`**, [reported to the project](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2976).
+  It answers ACK and prints nothing, because it keeps the length in one
   byte. The guest makes such a packet when it prints 256 bytes with no line feed and no pause of 50 ms. The board sends
   the packet as the real board does.
 - **A text of more than 1024 bytes that arrives at once is lost in part**, also when the guest reads without a pause. A server that
-  sent 8000 bytes at 10 KB in a second lost none.
+  sent 8000 bytes at 10 KB in a second lost none. This is
+  [reported to the project](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2977).
 - **Packets of the 2SIO are not joined.** On the real board, a packet can grow while the link is busy. Here a pause always ends
   it.
 - **Bytes that the 2SIO loses give a message to the operator**, with the number of bytes and the cause. The board prints at
   most one message in a second for each cause. No message appears for bytes that are lost while altairsim ends.
 - **A written sector that is lost gives a message to the operator**, with the drive, the track, the sector and the cause.
-  The real board has nobody to tell. No message appears for a sector that is lost while altairsim ends.
+  The real board has nobody to tell. No message appears for a sector that is lost while altairsim ends. Two causes are reported to
+  the project: [a refused write](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2974), and
+  [a write that does not end before the drive is idle](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2975).
 - **The motor of a minidisk does not stop while the board waits for FujiNet.** The real board counts that time too. With
   no speed limit, the motor would stop here before a slow sector arrives.
 - **The board forgets the tracks of an idle drive only after the time has passed on both clocks.** With host time alone, a
   machine that you stop and look at would lose the track under its head.
-- **A disk with another number of sectors per track is seen at once**, when a mount check finds it. The firmware keeps the
-  old tracks. Any other change that you make at FujiNet, such as from its web page, is seen after the drive is idle, as on the
-  real board.
+- **A disk with another number of sectors per track is seen at once**, when a mount check finds it. In the firmware, a change
+  from 32 to 16 sectors stops the link side for good ([reported to the project](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2973)). The board here drops the
+  old tracks instead.
+- **Another disk with the same number of sectors per track can stay unseen, as on the real board.** This happens when you change
+  the disk at FujiNet, such as from its web page, and not with CONFIG. The board drops old tracks only when the drive is idle
+  while it is selected. If the guest selects another drive first, the old tracks stay. The guest then reads the old directory and
+  writes to the new disk, and files on the new disk are lost. The board cannot tell the operator, because FujiNet does not report
+  the change. This is [reported to the project](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2972).
+- **A mount command that takes more than 30 s has the same result**, as in the firmware. Its reply comes after the timeout, and the
+  old tracks stay. The same report has it.
 - **With `fdc=off`, the board does not ask FujiNet for disks.** The real board asks, so LOAD can give the sectors per track
   there. Here LOAD then gives 0.
 - **Status bit 5 always reads 1.** On the real board it is 0 while the processor has interrupts on. The simulated bus has
   no PINTE line.
-- **Set `clock_hz` to 2 MHz when the disks are not on the same computer as altairsim.** The CP/M BIOS stops its wait for a
+- **Set `clock_hz` to 2 MHz when the disks are not on the same computer as altairsim.** The real board does not stop the
+  processor while it waits for FujiNet, and neither does this one. The CP/M BIOS stops its wait for a
   sector after 65,536 passes of a loop: 1.4 s at 2 MHz, but a few milliseconds with no speed limit. A FujiNet that needs
   5 ms for each sector is then too slow, and CP/M prints `Bad Sector`. The FDC+ (`fdcplus`) has the same rule.
 - **The page stays on after the loader starts a disk with `phantom=on`.** This is a fault in the shipped loader,
@@ -387,6 +401,8 @@ All three gave the same result in each test, unless the table says which disk wa
 | altairsim ended while `fujinet-pc` was stopped with SIGSTOP for 1 s | altairsim waited, and the last sectors reached the image |
 | A second 8-inch disk in slot 2 | `DIR B:` and a `PIP` to `B:` worked |
 | Another disk put in slot 2 with CONFIG | `DIR B:` showed the new disk |
+| `DIR B:`, then `DIR A:`, then another disk put in slot 2 from the web page, 8-inch | `DIR B:` showed the old disk, also after `Ctrl-C`. `SAVE 40 B:X.COM` wrote over 80 sectors of a file on the new disk, with no error. See Limitations |
+| The same, with a second `DIR B:` just before the change | After 8 s, `DIR B:` showed the new disk, and `SAVE` changed no other file |
 | The 8 MB disk in slot 1 and an 8-inch disk in slot 3 | `DIR C:` showed the 8-inch disk |
 | `fujinet-pc` stopped with SIGSTOP for 0.7 s during a `TYPE`, 8-inch | The text was complete |
 | Stopped for 9 s, 8-inch | `Bdos Err On A: Bad Sector`. After SIGCONT, `Ctrl-C` and a new `TYPE` gave the complete text |

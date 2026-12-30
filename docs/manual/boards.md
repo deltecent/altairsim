@@ -269,6 +269,7 @@ The boards are in groups, in the same order as the sections below.
 | Type | What it is |
 |---|---|
 | `hostbridge` | file transfer to your computer. **Our own board, not a period board** |
+| `fujinet` | FujiNet S-100 board: disk images, a modem and a printer from the FujiNet program `fujinet-pc`. A new design, not a period board |
 
 **PROM programmers**
 
@@ -4024,7 +4025,8 @@ operation, the command byte and the status.
 
 ## Host integration
 
-A board that connects the machine to your computer. It is not period hardware.
+These boards connect the machine to your computer, or to a program that runs on it. They are not
+period hardware.
 
 ### `hostbridge`: our own board, not a period board
 
@@ -4045,6 +4047,128 @@ the package. You can read their code.
 above, describes it. The file-transfer chapter describes the other three utilities. The board is
 the fastest way to get your own code into CP/M. XMODEM also works, over an ordinary serial line,
 as it did on real machines.
+
+### `fujinet`: FujiNet S-100 board
+
+The board gives the machine disk images, a modem and a printer from
+[FujiNet](https://fujinet.online). FujiNet is an open project that makes network devices for old
+computers. The board here connects to `fujinet-pc`, the FujiNet program for macOS, Linux and Windows.
+
+**No real board exists yet.** The FujiNet project has designed the first version, Rev0. This board
+follows that design and its software. Nobody has compared it with hardware.
+
+**The built-in `fujinet` machine has this board.** It is the `default` machine without two
+of its boards: the disk controller `dsk0` and the boot PROM `prom0`. The `fujinet` board answers at their
+addresses. The machine runs at 2 MHz.
+
+#### Boot CP/M from FujiNet
+
+You need the RS232 build of `fujinet-pc`. It is in the *FujiNet-PC Nightly* release on the
+[FujiNet releases page](https://github.com/FujiNetWIFI/fujinet-firmware/releases). The name of the
+file starts with `fujinet-pc-RS232`, and ends with the name of your system. These steps use the CP/M
+disk from the package.
+
+1. Unpack the file. It makes the folder `fujinet-pc-RS232`.
+2. Copy `examples/cpm/cpm22b23-56k.dsk` from the package into the folder `fujinet-pc-RS232/SD`.
+3. Open a second terminal, and go to the folder `fujinet-pc-RS232`.
+4. Type `./run-fujinet`. On Windows, type `.\run-fujinet.bat`. Let the program run. If macOS refuses to run
+   it, type `xattr -dr com.apple.quarantine .` in the same folder, and then type `./run-fujinet` again.
+5. In the first terminal, type `altairsim fujinet`. After about 3 seconds, the screen shows CONFIG, the
+   setup program of FujiNet:
+
+   ```
+    FujiNet CONFIG     Hosts and Devices
+
+    HOST SLOTS
+     1  SD
+     2  fujinet.online
+   ```
+
+6. Press Enter. CONFIG lists the files of host `1`, which is the folder `SD`.
+7. Press the down-arrow key to go to `cpm22b23-56k.dsk`, and press Enter.
+8. Press `1` to select drive slot 1.
+9. Press `W` to let the guest write to the disk. Enter makes the disk read-only.
+10. Press `Esc` to go back to the first screen. Slot 1 now shows `1W cpm22b23-56k.dsk`.
+11. Press `Esc` again. CP/M boots from slot 1:
+
+    ```
+    56K CP/M 2.2b v2.3
+    For Altair 8" Floppy
+
+    A>
+    ```
+
+The guest writes to the image in the folder `SD`. The disk in the package does not change.
+
+FujiNet remembers the slots. The next time, start `fujinet-pc`, type `altairsim fujinet`, and press
+`Esc` when CONFIG appears.
+
+To go back to CONFIG while the guest runs, for example to change a disk:
+
+1. Press `Ctrl-E` to go to the monitor.
+2. Type `RESET`, and then `RUN FF00`.
+
+**If the screen stays empty, FujiNet did not answer.** CONFIG waits 45 seconds, and then shows empty
+slots. altairsim prints this message:
+
+```
+fuji0: no answer from FujiNet at socket:127.0.0.1:1985. The board calls again until it answers
+```
+
+Start `fujinet-pc`. The board connects without a command. After that, type `RESET` and `RUN FF00`.
+
+**`fujinet-pc` listens on port 1985.** To use another port, for example 1986, change the `port` line below
+`[BOIP]` in its file `fnconfig.ini` to `port=1986`. Then give the same port to the board:
+
+```
+$ altairsim fujinet --set "fuji0 connect=socket:127.0.0.1:1986"
+```
+
+#### What is on the board
+
+The board has four parts. Each part has its own switch, except the pipe, which is always on. The switches
+are off when you add the board, and on in the `fujinet` machine.
+
+| Part | Switch | Address | What it does |
+|---|---|---|---|
+| Pipe | none | ports `A0` to `A3` | carries messages between the guest and FujiNet. CONFIG uses it |
+| Disk controller | `fdc` | ports `08` to `0B` | has the same registers as the 88-DCDD. Its drives 0 to 7 are drive slots 1 to 8 of FujiNet |
+| 2SIO | `sio` | ports `14` to `17` | has the same registers as the 88-2SIO. The first channel is the modem, and the second is the printer |
+| Boot page | `rom` | memory `FF00` to `FFFF` | `RUN FF00` starts CONFIG. `RUN FF03` boots the disk in slot 1 without CONFIG |
+
+`SHOW fuji0` shows if FujiNet is connected, and which drives have a disk. `MOUNT` does not work on this
+board, because FujiNet holds the disk images.
+
+#### The disks
+
+FujiNet can mount 8″ Altair images, minidisk images and 8 MB images. An image can be in the folder `SD`, or
+on a TNFS server. In CONFIG, each host slot is one of these places.
+
+- **Keep the processor at 2 MHz.** The CP/M BIOS counts instructions while it waits for a sector. With no
+  speed limit, the wait is only a few milliseconds. If FujiNet is slower than that, CP/M shows
+  `Bdos Err On A: Bad Sector`.
+- **The guest does not see a write that FujiNet refuses.** This happens when a disk is read-only. CP/M shows
+  no error, but altairsim prints a message with the drive, the track and the sector. The real board has
+  the same fault.
+- **Change a disk with CONFIG, and not from the web page of `fujinet-pc`.** The board does not always see a change
+  from the web page. CP/M then writes to the new disk with the directory of the old one, and files are lost.
+  The real board has the same fault.
+- **The boot page stays on after CP/M boots.** It covers the RAM from `FF00`. The CP/M in the steps
+  above does not use that RAM. If your guest needs it, type `OUT A1 10` in the monitor.
+
+#### The modem and the printer
+
+A program for the 88-2SIO works with these ports if you can set its port address. The modem is at `14`, and
+the printer is at `16`. The CP/M in the steps above does not send its printer output to these ports.
+
+- **The printer:** open `http://localhost:8000` in a browser, and select *Download your current
+  print-out*. This is the web page of `fujinet-pc`. Print a line feed after each line. `fujinet-pc` loses a
+  block of 256 bytes that has no line feed.
+- **The modem:** to call another computer, the guest sends a command such as `ATDTexample.com:23` and a
+  carriage return. The guest must send the whole command with no pause. `fujinet-pc` does not
+  understand a command that you type one key at a time.
+- **The guest cannot end a call.** `fujinet-pc` sends `+++` and `ATH` to the other computer as data. The other
+  computer must end the call.
 
 ## PROM programmers
 

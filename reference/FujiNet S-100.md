@@ -211,6 +211,9 @@ Only the sector rate and the step time are real time. Sector data is ready as so
 | Idle time before cached tracks are dropped | 1.3 s, head unloaded | 1.6 s |
 | Motor off (drive deselected) | none | 6.4 s |
 
+The idle times count only for the selected drive. The tracks of a drive that is not selected stay in memory. A mount check that finds
+the same size does not drop them.
+
 ### Behavior
 
 - Status after a select, with a disk mounted: `E5h`, then bit 6 low on track 0, and bit 5 low while the processor has
@@ -277,13 +280,15 @@ The RS232 build answers the same protocol over TCP. It listens when its `fnconfi
 [BOIP]
 enabled=1
 host=127.0.0.1
-port=1995
+port=1985
 ```
+
+The default port is 1985 (`lib/config/fnConfig.h`). The project's S-100 test scripts (`pico/s100/run.sh`) use 1995.
 
 It takes one client at a time. The TCP stream has the same bytes as the USB link, with no extra framing.
 
 The nightly release has `fnconfig.ini`, `data/` and `SD/` in the folder of the program. Start the program from that
-folder. In the supplied `fnconfig.ini`, `[BOIP]` is on, `host` is `localhost` and `port` is empty. The port opens about
+folder. In the supplied `fnconfig.ini`, `[BOIP]` is on, `host` is `localhost` and `port` is empty, which gives 1985. The port opens about
 1 s after the start. `fujinet -V` prints the version, and `-u URL` sets the address of the web page.
 
 ## 8. Not known

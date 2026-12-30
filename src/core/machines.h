@@ -17,6 +17,7 @@
 
 #include <span>
 #include <string>
+#include <vector>
 
 namespace altair {
 
@@ -32,8 +33,10 @@ std::span<const BuiltinMachine> builtinMachines();  // defined by the generated 
 const BuiltinMachine* findMachine(const std::string& name);
 
 // Build `m` from a built-in. Errors read "builtin:turnkey: ..." -- exactly as a
-// path would, because to everything downstream it is one.
-bool loadMachine(const BuiltinMachine& b, Machine& m, std::string& err);
+// path would, because to everything downstream it is one. `notes` gets the machine's `#>`
+// lines, as loadToml() gives them for a file.
+bool loadMachine(const BuiltinMachine& b, Machine& m, std::string& err,
+                 std::vector<std::string>* notes = nullptr);
 
 // IS THIS ARGUMENT A FILE OR A BUILT-IN NAME?
 //

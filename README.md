@@ -83,6 +83,9 @@ Some boards are not S-100 cards:
   parallel and cassette tape.
 - `hostbridge` is our own design. It copies files between the guest and the host.
 
+`fujinet` is an S-100 board that has not been built yet. It gives the machine disk images, a modem and a
+printer from FujiNet. The `fujinet` machine has it, and needs a running `fujinet-pc`.
+
 [`docs/manual/ref/boards.md`](docs/manual/ref/boards.md) lists every board type with all of its
 properties. It is generated from the binary.
 

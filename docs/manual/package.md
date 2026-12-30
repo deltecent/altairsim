@@ -113,6 +113,10 @@ machine is a PolyMorphic 8813, with three disk drives. It needs a system disk. T
 shows how to boot one. The `poly8813dd` machine is the 8813 with the double-density controller. The
 section on `polydd` shows how to make its disk.
 
+**The `fujinet` machine needs another program.** It gets its disks from `fujinet-pc`, the FujiNet program for
+your computer, which is not in the package. The boards chapter shows how to get it and boot CP/M, in the
+section on `fujinet`.
+
 ## The examples, media included
 
 `examples/` contains complete machines. **Each example is a folder with its media in it.** Every

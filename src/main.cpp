@@ -555,6 +555,17 @@ int main(int argc, char** argv) {
                       },
                       [] { Console::instance().atLineStart(); }});
 
+    // The author's `#>` notes, to stdout, once the machine is known good. Unlike the
+    // discovery line below -- which is narration and goes to stderr -- these are the
+    // file's own message to whoever runs it, and are meant to be seen. Except under
+    // --mcp: there stdout IS the JSON-RPC transport and carries nothing else, so the
+    // notes go to stderr, still in front of a human running the server (#459).
+    std::vector<std::string> notes;
+    auto printNotes = [&] {
+        std::ostream& to = mcp ? std::cerr : std::cout;
+        for (const std::string& note : notes) to << note << "\n";
+    };
+
     if (!builtin.empty()) {
         const BuiltinMachine* b = findMachine(builtin);
         if (!b) {
@@ -567,10 +578,11 @@ int main(int argc, char** argv) {
             list(std::cerr);
             return 2;
         }
-        if (!loadMachine(*b, m, err)) {
+        if (!loadMachine(*b, m, err, &notes)) {
             std::cerr << err << "\n";
             return 2;
         }
+        printNotes();
     } else if (!file.empty()) {
         // NEVER SILENTLY. This is the only machine nobody asked for by name, so it is the
         // only one that has to introduce itself -- and BEFORE the load, so that a broken
@@ -579,18 +591,11 @@ int main(int argc, char** argv) {
         if (discovered)
             std::cerr << "altairsim: no machine named -- using " << kCwdConfig
                       << " (`-m default` for the built-in).\n";
-        std::vector<std::string> notes;
         if (!loadToml(file, m, err, &notes)) {
             std::cerr << err << "\n";
             return 2;
         }
-        // The author's `#>` notes, to stdout, once the file is known good. Unlike the
-        // discovery line above -- which is narration and goes to stderr -- these are the
-        // file's own message to whoever runs it, and are meant to be seen. Except under
-        // --mcp: there stdout IS the JSON-RPC transport and carries nothing else, so the
-        // notes go to stderr, still in front of a human running the server (#459).
-        std::ostream& to = mcp ? std::cerr : std::cout;
-        for (const std::string& note : notes) to << note << "\n";
+        printNotes();
     } else {
         // -n: an empty backplane. Every read floats to FF, because nothing is
         // driving anything. That is not a broken machine, it is an empty one --
