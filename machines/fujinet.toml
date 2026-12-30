@@ -1,0 +1,50 @@
+# The FujiNet S-100 board, set to start CONFIG at power-on. You supply a running fujinet-pc.
+#
+#     altairsim fujinet
+#
+# FujiNet gives an S-100 machine disk images, a modem and a printer. The board here talks to
+# fujinet-pc, the FujiNet program for a PC, on port 1985 of this computer. Start fujinet-pc first.
+#
+# The three programs that the board needs (the boot page, CONFIG and the boot loader) are built
+# into altairsim. CONFIG selects the disk images. Its Boot command starts the disk in slot 1.
+#
+# See docs/boards/fujinet-s100.md and reference/FujiNet S-100.md.
+#
+# THIS IS THE DEFAULT MACHINE with two boards out and one board in. The front panel, the 64K of
+# RAM, the 2SIO console at 10 and the host bridge at B0 are those of default.toml.
+
+#> This machine needs fujinet-pc, on port 1985 of this computer.
+#> Start fujinet-pc first. Without it, CONFIG shows an empty screen for 45 seconds.
+
+[machine]
+name    = "fujinet"
+base    = "default"
+startup = ["RUN FF00"]        # the boot page: it loads CONFIG through the board and starts it
+
+# THE MITS DISK CONTROLLER COMES OUT, because the FujiNet board's disk controller answers at the
+# same ports, 08-0B.
+[[board]]
+id     = "dsk0"
+remove = true
+
+# AND SO DOES THE DBL PROM, because the boot page is at the same address, FF00.
+[[board]]
+id     = "prom0"
+remove = true
+
+# 2 MHZ, AND NOT FLAT OUT. The CP/M BIOS counts instructions while it waits for a sector: 1.4
+# seconds at 2 MHz, but a few milliseconds with no speed limit. FujiNet answers in real time, so a
+# disk that it reads from a network would then give `Bad Sector`.
+[[board]]
+id       = "cpu0"
+clock_hz = 2000000
+
+# THE FUJINET BOARD, with its four blocks on. The pipe is at A0-A3.
+[[board]]
+type    = "fujinet"
+id      = "fuji0"
+connect = "socket:127.0.0.1:1985"
+fdc     = true                # the disk controller, at 08-0B: FujiNet's disk slots 1-8
+sio     = true                # the 2SIO, at 14-17: channel A is the modem, B is the printer
+rom     = true                # the boot page, at FF00-FFFF
+phantom = true                # the page takes the RAM under it off the bus

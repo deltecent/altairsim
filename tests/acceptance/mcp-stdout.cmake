@@ -100,5 +100,32 @@ if(NOT err MATCHES "NOTE-ONE" OR NOT err MATCHES "NOTE-TWO")
   fail("the machine file's `#>` notes are missing from stderr -- moved, not dropped")
 endif()
 
+# A BUILT-IN MACHINE HAS NOTES TOO, and they were dropped: its loader did not pass them on. The
+# fujinet machine is the one with something to say. Under --mcp they go to stderr, as a file's
+# do; the MACHINE command prints them with its answer, as CONFIG LOAD does.
+execute_process(
+  COMMAND           "${SIM}" fujinet --mcp
+  WORKING_DIRECTORY "${work}"
+  INPUT_FILE        "${work}/in.jsonl"
+  RESULT_VARIABLE   rc
+  OUTPUT_VARIABLE   out
+  ERROR_VARIABLE    err
+  TIMEOUT           30
+)
+if(NOT rc EQUAL 0 OR NOT err MATCHES "needs fujinet-pc" OR out MATCHES "\n[^{\r\n]")
+  fail("`altairsim fujinet --mcp`: exit ${rc}; the `#>` notes of a built-in belong on stderr")
+endif()
+execute_process(
+  COMMAND           "${SIM}" -n -x "MACHINE fujinet"
+  WORKING_DIRECTORY "${work}"
+  RESULT_VARIABLE   rc
+  OUTPUT_VARIABLE   out
+  ERROR_VARIABLE    err
+  TIMEOUT           30
+)
+if(NOT rc EQUAL 0 OR NOT out MATCHES "needs fujinet-pc")
+  fail("`MACHINE fujinet`: exit ${rc}; it did not print the machine's `#>` notes")
+endif()
+
 file(REMOVE_RECURSE "${work}")
 message(STATUS "mcp-stdout: under --mcp, stdout is JSON-RPC only; the notes go to stderr; `!` is refused.")

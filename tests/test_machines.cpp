@@ -284,6 +284,52 @@ void test_machines() {
             CHECK(pdd->findUnit(name, u), "with three drives");
         }
 
+    // ---- fujinet ----
+    const BuiltinMachine* fuji = findMachine("fujinet");
+    CHECK(fuji != nullptr, "the FujiNet S-100 board has a built-in machine");
+    if (!fuji) return;
+
+    Machine mf;
+    std::vector<std::string> notes;
+    CHECK(loadMachine(*fuji, mf, err, &notes), "fujinet loads");
+    CHECK(mf.startup.size() == 1 && mf.startup[0] == "RUN FF00", "and starts the boot page");
+    CHECK(!notes.empty() && notes[0].find("fujinet-pc") != std::string::npos,
+          "its `#>` lines reach the operator, and say that it needs fujinet-pc");
+    CHECK(!mf.clock.free() && mf.clock.hz() == 2000000,
+          "at 2 MHz, because FujiNet answers in real time");
+    CHECK(mf.find("dsk0") == nullptr && mf.find("prom0") == nullptr,
+          "without the two boards of the default machine that have the same addresses");
+    Board* fb = mf.find("fuji0");
+    CHECK(fb != nullptr && fb->type() == "fujinet", "its disk controller is FujiNet's");
+    if (!fb) return;
+    Machine saved;
+    CHECK(loadTomlText(saveTomlText(mf), "saved.toml", saved, err) && saved.startup == mf.startup,
+          "CONFIG SAVE keeps the startup");
+    CHECK(saveTomlText(saved).find("connect = \"socket:127.0.0.1:1985\"") != std::string::npos,
+          "it calls fujinet-pc at its usual port");
+
+    // From here on nothing may call out: a fujinet-pc can be running on the computer that runs
+    // this test, and its disks are its owner's.
+    CHECK(fb->connect("link", "null", err), "the line can be taken off");
+    for (int port : {0x08, 0x09, 0x0A, 0x0B, 0x14, 0x15, 0x16, 0x17, 0xA0, 0xA1, 0xA2, 0xA3, 0x10,
+                     0x12, 0xB0, 0xFF}) {
+        (void)mf.bus.ioRead(static_cast<uint8_t>(port));
+        CHECK(!mf.bus.lastUnclaimed() && !mf.bus.lastContended(), "one board answers each port");
+    }
+    mf.bus.memWrite(0xFF00, 0xA5);
+    CHECK(mf.bus.memRead(0xFF00) == 0xC3 && !mf.bus.lastContended(),
+          "the boot page is at FF00, and the RAM under it is off the bus");
+    mf.reset(Reset::Bus);
+    mf.cpu()->setPc(0xFF00);
+    long steps = 0;
+    while (mf.cpu()->pc() != 0x0100 && steps < 2'000'000) {
+        mf.master()->step(mf.bus);
+        ++steps;
+    }
+    CHECK(mf.cpu()->pc() == 0x0100, "and it loads CONFIG and starts it");
+    mf.bus.ioWrite(0xA1, 0x10);
+    CHECK(mf.bus.memRead(0xFF00) == 0xA5, "ROMOFF gives the RAM back, with what was written to it");
+
     // Case, and the absence of a machine, both answer honestly.
     CHECK(findMachine("DEFAULT") != nullptr, "a machine name is not case-sensitive");
     CHECK(findMachine("sol20") != nullptr, "the Sol-20 is a built-in machine");

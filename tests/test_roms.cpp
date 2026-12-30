@@ -201,6 +201,10 @@ void test_roms() {
         // The CompuPro Disk 1's 2716, a factory dump: eight 256-byte routines, 0-3 for the 8086
         // and 4-7 for the 8080/Z80. The board shows one at 0000 (`routine`).
         {"disk1", 0x0000, 0x07FF, 2048, 0xEBA8EE41u, true},
+        // The three images of the FujiNet S-100 board. The board places them, not a region.
+        {"fuji-bootpage", 0x0000, 0x00FF, 256, 0xB5481F0Du, true},
+        {"fuji-config", 0x0000, 0x4CCB, 19660, 0x096D0F6Au, true},
+        {"fuji-loader", 0x0000, 0x0201, 514, 0x26F678C2u, true},
     };
     for (const auto& c : cases) {
         std::string tag = std::string("builtin:") + c.name;

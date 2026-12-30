@@ -14,8 +14,10 @@ const BuiltinMachine* findMachine(const std::string& name) {
     return nullptr;
 }
 
-bool loadMachine(const BuiltinMachine& b, Machine& m, std::string& err) {
-    return loadTomlText(std::string(b.toml, b.size), std::string("builtin:") + b.name, m, err);
+bool loadMachine(const BuiltinMachine& b, Machine& m, std::string& err,
+                 std::vector<std::string>* notes) {
+    return loadTomlText(std::string(b.toml, b.size), std::string("builtin:") + b.name, m, err,
+                        notes);
 }
 
 bool looksLikeFile(const std::string& arg) {

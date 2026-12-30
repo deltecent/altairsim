@@ -83,6 +83,9 @@ Some boards are not S-100 cards:
   parallel and cassette tape.
 - `hostbridge` is our own design. It copies files between the guest and the host.
 
+`fujinet` is an S-100 board that has not been built yet. It gives the machine disk images, a modem and a
+printer from FujiNet. The `fujinet` machine has it, and needs a running `fujinet-pc`.
+
 [`docs/manual/ref/boards.md`](docs/manual/ref/boards.md) lists every board type with all of its
 properties. It is generated from the binary.
 
@@ -244,3 +247,8 @@ distributed under the **GNU General Public License v2.0** — see
 [`tests/cpu/z80/PROVENANCE.md`](tests/cpu/z80/PROVENANCE.md). Those files are test
 fixtures the simulator *runs* as guest programs; they are not linked into or derived
 from the simulator, and their GPL terms do not extend to the rest of this repository.
+
+The three FujiNet images in `roms/FUJI-BOOTPAGE/`, `roms/FUJI-CONFIG/` and `roms/FUJI-LOADER/` are
+under the **GNU General Public License v3.0**. They are guest programs, copied from the FujiNet
+project and embedded as ROM images. [`LICENSE-FUJINET`](LICENSE-FUJINET) gives the terms and the
+location of the source.

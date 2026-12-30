@@ -126,6 +126,7 @@ and within a group the boards are in **alphabetical order**.
 |---|---|
 | [`fp`](#fp) | Altair front panel: the SENSE switches at IN 0FFH |
 | [`fpb`](#fpb) | North Star FPB-A: BCD floating point arithmetic board |
+| [`fujinet`](#fujinet) | FujiNet S-100 board: pipe, disk controller, 2SIO and boot page |
 | [`hostbridge`](#hostbridge) | Host Bridge: file transfer to the host (not a period board) |
 | [`rtc100`](#rtc100) | SciTronics RTC-100: battery-backed clock/calendar |
 | [`ss1`](#ss1) | CompuPro System Support 1: interrupts, timer, clock, serial |
@@ -1852,6 +1853,36 @@ North Star FPB-A: a hardware floating point board that adds, subtracts, multipli
 | Key | Kind | Default | Legal | Meaning |
 |---|---|---|---|---|
 | `base` | int | `0xDFF0` | `0xFF0` .. `0xFFF0` | The first address of the 16-byte block (jumpers 15..12 set A15..A12): 0FF0, 1FF0 ... FFF0. A read with A1 set is RESTART (+2, +6, +A, +E), and a read with A0 set is DATAIN (+1, +5, +9, +D). +3, +7, +B and +F are both. Default DFF0 |
+
+
+### `fujinet`
+
+FujiNet S-100 board, Rev0: the FujiBus pipe, the disk controller, the 2SIO and the boot page. The pipe is four ports from BASE (default A0) that carry packets between the guest and FujiNet: PUTC/GETC at +0, STATUS/CONTROL at +1, a 1 kHz counter at +2; +3 reads FF. CONNECT the unit 'link' to a running fujinet-pc, for example socket:127.0.0.1:1985. The board calls again when the connection is lost. With fdc=on, an 88-DCDD compatible disk controller answers at 08-0B, and its drives 0-7 are FujiNet's disk slots 1-8. With sio=on, a 2SIO answers at `sioport` (default 14-17): channel A is FujiNet's modem, and channel B is its printer. With rom=on, 256 bytes at `page` (default FF00) start the machine: RUN FF00 loads FujiNet's CONFIG program through the pipe, and RUN FF03 loads the disk boot loader. phantom=on takes RAM off the bus while the board answers a memory read, and jump=on starts the boot page after RESET. No interrupts
+
+**Units:** `link` (serial, CONNECT)
+
+#### Board properties
+
+| Key | Kind | Default | Legal | Meaning |
+|---|---|---|---|---|
+| `port` | int | `0xA0` | `0x0` .. `0xFC` | PIPE PORT switches: the first of the four pipe ports. A multiple of 4 |
+| `connect` | string | `null` | text | Where FujiNet is, for example socket:127.0.0.1:1985 (CONNECT sets this) |
+| `fdc` | bool | `false` | `true` \| `false` | FDC switch: the disk controller answers at 08. Drives 0-7 are FujiNet's disk slots 1-8 |
+| `sio` | bool | `false` | `true` \| `false` | SIO switch: a 2SIO answers at `sioport`. Channel A is FujiNet's modem, channel B is its printer |
+| `sioport` | int | `0x14` | `0x0` .. `0xFC` | 2SIO PORT switches: the first of the four 2SIO ports. A multiple of 4 |
+| `rom` | bool | `false` | `true` \| `false` | ROM switch: the boot page answers memory reads |
+| `page` | int | `0xFF00` | `0x0` .. `0xFF00` | BOOT PAGE switches: where the 256-byte boot page is. A multiple of 100 |
+| `phantom` | bool | `false` | `true` \| `false` | PHA switch: pull PHANTOM* while the board answers a memory read |
+| `jump` | bool | `false` | `true` \| `false` | POJ switch: after RESET, the first three memory reads give a jump to the boot page |
+| `console` | enum | `2sio` | `2sio` \| `88sio` \| `sio2` | C1 C0 switches: the console that CONFIG and the loader use. 2sio (at 10), 88sio (at 00) or sio2 (IMSAI SIO-2, at 02). The board itself does not use it |
+| `config` | string | `builtin:fuji-config` | text | What boot page +0 loads at 0100: builtin:<name> or a binary file |
+| `loader` | string | `builtin:fuji-loader` | text | What boot page +3 loads at 4C00: builtin:<name> or a binary file |
+
+#### Unit `link` — `[board.unit.link]`
+
+| Key | Kind | Default | Legal | Meaning |
+|---|---|---|---|---|
+| `title` | string |  | text | Name of a terminal window on this unit. Empty means the unit's address |
 
 
 ### `hostbridge`

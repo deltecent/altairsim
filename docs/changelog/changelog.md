@@ -24,6 +24,17 @@ video chip with 16 KB of its own RAM, and an AY-3-8910 sound chip.
 - The board can read two joysticks through the sound chip, with the circuit of the MSX computers. For
   example, `SET cvs0 joystick1=auto` uses gamepad 0 or the arrow keys. The default is `none`.
 
+**New board: the FujiNet S-100 board, `fujinet`, and a machine that has it.** It gives a guest disk
+images, a modem and a printer from FujiNet. It needs `fujinet-pc`, the FujiNet program for your
+computer, which is not in the package. No real board exists yet, so nobody has compared it with hardware.
+
+- `altairsim fujinet` starts CONFIG, the setup program of FujiNet. CONFIG puts disk images in eight
+  drive slots, and boots slot 1. The *User Manual* has the steps to boot CP/M.
+- The board has a disk controller at `08`, with the registers of the 88-DCDD. It has a 2SIO at `14` for the
+  modem and the printer. The FujiBus pipe is at `A0`, and the boot page is at `FF00`.
+- The boot page, CONFIG and the boot loader are three new ROMs from the FujiNet project. Their license
+  is GPL-3.0, and its text is in the package.
+
 **The PolyMorphic double-density controller, `polydd`, has the three straps of the real board** (issue
 #1069). The defaults give the same board as before.
 
@@ -67,6 +78,9 @@ every bus cycle, such as `tarbell`, gains less.
 - **One `run` over `--mcp` reaches `A>` in each cold boot of Vector CP/M 2.22 H** (issue #1076). The
   Flashwriter II counted one vertical blanking start too many after a gap in status reads, so `run`
   could stop as `idle` too early.
+
+- **The `#>` notes of a built-in machine print when it loads.** Before, only the notes of a machine
+  file printed. `altairsim fujinet` now prints that you must start `fujinet-pc` first.
 
 **Documents.**
 

@@ -6615,7 +6615,8 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         // steps (MOUNT/LOAD/RUN) on the lines below it.
         Machine scratch;
         std::string err;
-        if (!loadMachine(*bm, scratch, err)) {
+        std::vector<std::string> notes;
+        if (!loadMachine(*bm, scratch, err, &notes)) {
             out << err << "\n";
             failed_ = true;
             return true;
@@ -6624,6 +6625,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         m_.replaceWith(scratch);
         m_.power();
         out << "machine " << bm->name << ": " << m_.boards().size() << " board(s)\n";
+        for (const std::string& note : notes) out << note << "\n";  // as CONFIG LOAD
         flush(out);
         return true;
     }

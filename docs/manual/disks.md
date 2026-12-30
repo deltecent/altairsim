@@ -398,6 +398,9 @@ TNFS carries only **single-file images**: a floppy, a minidisk, an 8 MB `fdc8mb`
 cassette tape. The name can end in `.img` or in any other extension. A card image of the
 CompactFlash and SD boards has a second file, the `.geo`, and you cannot mount it over TNFS.
 
+A guest can also select images on a TNFS server itself, with FujiNet's own menu. This needs the `fujinet`
+board, which the boards chapter describes.
+
 ## Simulate a bad sector: `FAULT`
 
 `FAULT` makes a sector of a mounted disk bad. Use it to test the retry code and the error

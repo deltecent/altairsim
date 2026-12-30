@@ -161,6 +161,7 @@ FILE  LICENSE              <=  LICENSE
 FILE  LICENSE-SDL3         <=  LICENSE-SDL3
 FILE  LICENSE-MAME-HD63484 <=  LICENSE-MAME-HD63484
 FILE  LICENSE-MAME-VOTRAX  <=  LICENSE-MAME-VOTRAX
+FILE  LICENSE-FUJINET      <=  LICENSE-FUJINET
 
 # The cheatsheet ALSO ships as a rendered PDF, altairsim-cheatsheet.pdf -- the same content a
 # person can open in a file manager. It is NOT a FILE line: like altairsim-manual.pdf and
@@ -181,6 +182,10 @@ FILE  LICENSE-MAME-VOTRAX  <=  LICENSE-MAME-VOTRAX
 # LICENSE-MAME-VOTRAX is the same notice from MAME's votrax.cpp. The SC-01-A model in
 # src/chips/votrax-sc01.cpp read that file for die facts and copied no code, and its ROM table
 # is the decap image MAME distributes (docs/sources.md) -- so it ships too.
+#
+# LICENSE-FUJINET is the GPL-3.0, for the three FujiNet programs that are embedded in the binary
+# (roms/FUJI-*). It names the commits and gives the addresses of their source, which GPL-3.0
+# asks of whoever passes on the compiled form.
 
 # ---------------------------------------------------------------------------
 # TOKENS -- a machine/media reference, no longer written into prose.
