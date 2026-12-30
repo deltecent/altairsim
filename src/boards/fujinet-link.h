@@ -3,7 +3,7 @@
 // The FujiNet S-100 board's link to FujiNet (reference/FujiNet S-100.md, section 3).
 //
 // One byte stream joins the board to FujiNet, and everything shares it: the guest's requests, the
-// board's own requests, and the modem. FujiLink keeps the rules of that stream. It knows nothing
+// disks, the printer and the modem. FujiLink keeps the rules of that stream. It knows nothing
 // about the bus and nothing about sockets. The board gives it bytes and the time, and takes bytes
 // away, so a test can drive every rule with no far end and no waiting.
 //
@@ -11,7 +11,8 @@
 //   - ONE request is outstanding at a time. Its reply is known by the device number alone, so a
 //     late reply looks the same as the reply to the next request. That is why a timeout is
 //     followed by a second wait that drops one reply before anything else is sent.
-//   - The guest and the disks take turns when both have work.
+//   - The guest and the disks take turns when both have work. The printer and the modem come after
+//     them, and the mount checks are last.
 //   - A guest command that can change a mount waits until every written sector is with FujiNet.
 //   - Bytes from FujiNet that are not in a valid frame are modem data.
 //
@@ -35,9 +36,10 @@ constexpr uint8_t kEnd = 0xC0;  // starts and ends a frame
 constexpr uint8_t kAck = 0x06;
 constexpr uint8_t kNak = 0x15;
 
-constexpr uint8_t kDevFuji   = 0x70;  // FujiNet itself: hosts, slots, mounts
-constexpr uint8_t kDevSerial = 0x50;  // the modem: never sends a reply frame
-constexpr uint8_t kDevBoard  = 0xFF;  // the board itself, for a request from FujiNet
+constexpr uint8_t kDevFuji    = 0x70;  // FujiNet itself: hosts, slots, mounts
+constexpr uint8_t kDevPrinter = 0x40;
+constexpr uint8_t kDevSerial  = 0x50;  // the modem: never sends a reply frame
+constexpr uint8_t kDevBoard   = 0xFF;  // the board itself, for a request from FujiNet
 
 constexpr size_t kHeader   = 6;
 constexpr size_t kFrameMax = 2304;  // the longest frame, as sent
@@ -71,9 +73,13 @@ public:
     // Called with each byte of modem data.
     std::function<void(uint8_t)> onModem;
 
-    // The disks. The link is free: call boardRequest() from here to use it, or do nothing. With
-    // `idle` false it is the disks' turn. With `idle` true nobody else has anything to send.
-    std::function<void(bool idle)> onFree;
+    // Whose turn it is on a free link, in this order: a sector to read or write, then the printer
+    // and the modem, then a mount check, when nobody else has anything to send.
+    enum class Turn { Disk, Serial, Check };
+
+    // The link is free: call boardRequest() from here to use it, or do nothing. boardSend() does
+    // not use up the turn.
+    std::function<void(Turn)> onFree;
 
     // False while a written sector is not with FujiNet yet. A guest command that can change a
     // mount waits for it.
@@ -119,6 +125,10 @@ public:
     // everything that waits.
     bool boardRequest(uint8_t device, uint8_t command, uint8_t descriptor,
                       std::span<const uint8_t> body, BoardReply done);
+
+    // For the modem, which never replies: the packet goes out now and the link stays free. False if
+    // the link is not free, so call it from onFree.
+    bool boardSend(uint8_t device, uint8_t command, std::span<const uint8_t> body);
 
     // True while a request is outstanding, or its late reply can still come.
     bool busy() const { return state_ != State::Free; }

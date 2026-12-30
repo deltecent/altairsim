@@ -4,7 +4,7 @@ Sources (read 2026-12-30, at these commits):
 - Hardware: [`deltecent/fujinet-hardware`](https://github.com/deltecent/fujinet-hardware/tree/master/S-100/FujiNet-S100-Rev0)
   `95c7f020`, folder `S-100/FujiNet-S100-Rev0` (README, `docs/s100_card.h`, `docs/s100_glue.h`, `tools/audit/bus_logic.py`).
 - Firmware: [`FujiNetWIFI/fujinet-firmware`](https://github.com/FujiNetWIFI/fujinet-firmware/tree/master/pico/s100)
-  `312685c9`, folders `pico/s100`, `pico/common`, `pico/roms`, `lib/device/rs232` and `lib/media/disk`.
+  `312685c9`, folders `pico/s100`, `pico/common`, `pico/roms`, `lib/device/rs232`, `lib/printer-emulator` and `lib/media/disk`.
 - Guest software: [`FujiNetWIFI/fujinet-dbc-clients`](https://github.com/FujiNetWIFI/fujinet-dbc-clients)
   `48fbb6fc`, folders `s100` and `common`.
 
@@ -240,9 +240,20 @@ Two 6850s, polled only. +0 and +1 are channel A, the modem. +2 and +3 are channe
 - Status: bit 0 = byte received, bit 1 = room to send, bit 5 = overrun, bit 7 = the interrupt flag. **Carrier (bit 2) and
   CTS (bit 3) are always 0**, which means asserted. Bit 7 follows the enable bits, but no interrupt reaches the bus.
 - Each direction holds 1024 bytes. The baud rate and the word format have no effect.
-- A master reset (control bits 1-0 = `11`) clears the control register. Bytes in the queues stay.
+- To FujiNet, the packet that is being filled is beside the 1024 bytes. A byte written with bit 1 = 0 is lost.
+- With no connection, the bytes wait, and bit 1 goes to 0 when the queue is full.
+- From FujiNet, a byte that comes when 1024 wait is lost, and bit 5 is set. FujiNet is not told to wait. A read of the
+  data register clears bit 5.
+- A data read with no byte waiting gives the last byte again.
+- A master reset (control bits 1-0 = `11`) clears the control register. Bytes in the queues stay, and so does bit 5.
+- RESET* does not change the 2SIO.
 - Modem: `57h` to device `50h`, up to 64 bytes, sent when 64 bytes wait or 5 ms after the last one. No reply.
+  `fujinet-pc` takes one packet as one whole modem command. Its check for `+++` is compiled out (`lib/device/rs232/modem.cpp`,
+  `#ifdef OBSOLETE`), so a guest cannot end a call.
 - Printer: `57h` to device `40h`, up to 256 bytes, sent at 256 bytes, after a line feed, or 50 ms after the last byte.
+  FujiNet replies ACK or NAK. A packet that gets NAK or no reply in 2 s is dropped, and the guest is not told.
+  FujiNet keeps the length in one byte (`lib/printer-emulator/printer_emulator.h`, `process(uint8_t linelen, ...)`). A packet
+  of 256 bytes gets ACK and prints nothing.
 
 ## 6. Boot page and power-on jump
 

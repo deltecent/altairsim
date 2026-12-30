@@ -112,6 +112,7 @@ void test_fpb();
 void test_fdcplus();
 void test_fujinet_link();
 void test_fujinet_disk();
+void test_fujinet_serial();
 void test_fujinet();
 void test_hdsk();
 void test_icom();

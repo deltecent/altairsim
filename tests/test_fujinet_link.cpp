@@ -19,6 +19,7 @@ using namespace altair;
 namespace {
 
 using Bytes = std::vector<uint8_t>;
+using Turn  = FujiLink::Turn;
 
 constexpr uint64_t kMs = FujiLink::kMs;
 
@@ -399,9 +400,11 @@ void turns() {
     int         reads = 0, checks = 0, asked = 0;
     const Bytes read  = fujibus::encode(0x31, 0x52);
     const Bytes check = fujibus::encode(0x31, 0x4E);
-    r.link.onFree = [&](bool idle) {
+    r.link.onFree = [&](Turn turn) {
+        if (turn == Turn::Serial) return;
         ++asked;
-        int& n = idle ? checks : reads;
+        const bool idle = turn == Turn::Check;
+        int&       n    = idle ? checks : reads;
         if (n == 0) return;
         --n;
         r.link.boardRequest(0x31, idle ? 0x4E : 0x52, 0, {}, [](const fujibus::Packet*) {});
@@ -459,6 +462,99 @@ void turns() {
     CHECK(asked == 0, "with no connection the disks are not asked");
 }
 
+// The printer sends a request and waits for its reply. The modem sends packets and gets no reply.
+void serialTurn() {
+    SECTION("fujinet_link: the printer and the modem");
+    const Bytes text{'H', 'I', 0xC0, 0xDB, '\n'};
+    const Bytes modem   = fujibus::encode(0x50, 0x57, 0, text);
+    const Bytes printer = fujibus::encode(0x40, 0x57, 0, text);
+    const Bytes read    = fujibus::encode(0x31, 0x52);
+    const Bytes check   = fujibus::encode(0x31, 0x4E);
+    {
+        Rig               r;
+        int               reads = 0, checks = 0, prints = 0, sends = 0;
+        std::vector<Turn> asked;
+        const auto        none = [](const fujibus::Packet*) {};
+        r.link.onFree          = [&](Turn turn) {
+            std::vector<Turn> all(asked.size() + 1, turn);
+            std::copy(asked.begin(), asked.end(), all.begin());
+            asked = std::move(all);
+            if (turn == Turn::Disk && reads > 0) {
+                --reads;
+                r.link.boardRequest(0x31, 0x52, 0, {}, none);
+            }
+            if (turn == Turn::Serial) {
+                for (; sends > 0; --sends) r.link.boardSend(0x50, 0x57, text);
+                if (prints > 0) {
+                    --prints;
+                    r.link.boardRequest(0x40, 0x57, 0, text, none);
+                }
+            }
+            if (turn == Turn::Check && checks > 0) {
+                --checks;
+                r.link.boardRequest(0x31, 0x4E, 0, {}, none);
+            }
+        };
+        const auto ack = [&](uint8_t device) { r.far(fujibus::encode(device, fujibus::kAck)); };
+
+        r.link.poll(r.now);
+        CHECK(asked == (std::vector<Turn>{Turn::Disk, Turn::Serial, Turn::Check}),
+              "the order: a sector, the 2SIO, a mount check");
+
+        reads = checks = prints = 1;
+        r.guest(kGetConfig);
+        CHECK(r.sent() == kGetConfig, "all have work, and the guest goes first");
+        r.far(kAck70);
+        r.reply();
+        r.guest(kGetConfig);
+        CHECK(r.sent() == read, "then the disk");
+        ack(0x31);
+        CHECK(r.sent() == kGetConfig, "then the guest again, before the printer");
+        r.far(kAck70);
+        r.reply();
+        CHECK(r.sent() == printer, "then the printer, with its special bytes escaped");
+        CHECK(r.link.busy() && r.sent().empty(), "which waits for its reply");
+        ack(0x40);
+        CHECK(r.sent() == check, "and last the mount check");
+        ack(0x31);
+
+        sends  = 2;
+        checks = 1;
+        Bytes three(2 * modem.size() + check.size());
+        std::copy(check.begin(), check.end(),
+                  std::copy(modem.begin(), modem.end(),
+                            std::copy(modem.begin(), modem.end(), three.begin())));
+        CHECK(r.sent() == three, "two modem packets go in one turn, and the next one follows at once");
+        ack(0x31);
+        CHECK(!r.link.busy(), "nobody waits for the modem");
+
+        // The modem does not count as a turn: the guest goes first after it.
+        sends = 1;
+        CHECK(r.sent() == modem, "a modem packet alone");
+        reads = 1;
+        r.guest(kGetConfig);
+        CHECK(r.sent() == kGetConfig, "and then the guest, before the disk");
+    }
+    {
+        Rig r;
+        CHECK(r.link.boardSend(0x50, 0x57, text), "a free link takes a modem packet");
+        CHECK(!r.link.busy(), "and is still free");
+        CHECK(r.sent() == modem, "it goes out");
+        r.guest(kGetConfig);
+        r.sent();
+        CHECK(!r.link.boardSend(0x50, 0x57, text), "a link that waits for a reply refuses it");
+        CHECK(r.sent().empty(), "and nothing goes out");
+        r.after(30'000);
+        CHECK(!r.link.boardSend(0x50, 0x57, text), "also while the late reply can come");
+        r.after(2'000);
+        CHECK(r.link.boardSend(0x50, 0x57, text), "then it is taken again");
+        r.link.setConnected(false);
+        CHECK(!r.link.boardSend(0x50, 0x57, text), "with no connection it is refused");
+        r.link.setConnected(true);
+        CHECK(r.sent().empty(), "and it does not go out later");
+    }
+}
+
 void mounts() {
     SECTION("fujinet_link: a command that can change a mount");
     int       held  = 0;
@@ -496,8 +592,8 @@ void mounts() {
 
     // The written sectors go out while the command waits, in every turn.
     int writes    = 2;
-    r.link.onFree = [&](bool idle) {
-        if (idle || writes == 0) return;
+    r.link.onFree = [&](Turn turn) {
+        if (turn != Turn::Disk || writes == 0) return;
         r.link.boardRequest(0x31, 0x57, 0, {}, [&](const fujibus::Packet*) {
             if (--writes == 0) clean = true;
         });
@@ -550,5 +646,6 @@ void test_fujinet_link() {
     connection();
     boardSide();
     turns();
+    serialTurn();
     mounts();
 }

@@ -68,7 +68,11 @@ constexpr uint8_t kCmdWrite   = 0x57;
 constexpr uint8_t kCmdPercom  = 0x4E;
 constexpr uint8_t kOneLong    = 7;     // the descriptor
 
-constexpr auto kSendWrites = std::chrono::seconds(10);  // as the FDC+ board
+constexpr uint8_t kCmdSerial = 0x57;  // to the printer and to the modem: the packet is the data
+
+constexpr auto kSendUnsent = std::chrono::seconds(10);  // as the FDC+ board
+
+std::string byteCount(size_t n) { return std::to_string(n) + (n == 1 ? " byte" : " bytes"); }
 
 }  // namespace
 
@@ -84,13 +88,21 @@ FujiNetBoard::FujiNetBoard() : stream_(std::make_unique<NullStream>()) {
                                     std::pair{&images_[1], "builtin:fuji-loader"}})
         if (!readImage(*img, name, err)) log_.push_back(err);
 
-    link_.onFree   = [this](bool idle) { askDisk(idle); };
+    link_.onFree   = [this](FujiLink::Turn turn) {
+        if (turn == FujiLink::Turn::Serial) askSerial();
+        else askDisk(turn == FujiLink::Turn::Check);
+    };
+    link_.onModem  = [this](uint8_t b) {
+        if (!sio_) return;
+        serial_.receive(b);
+        ++modemIn_;
+    };
     link_.mayMount = [this] { return !disk_.dirty(); };
     link_.onMount  = [this] { disk_.forget(); };
     newDisk();
 }
 
-FujiNetBoard::~FujiNetBoard() { sendWrites(); }
+FujiNetBoard::~FujiNetBoard() { sendUnsent(); }
 
 uint64_t FujiNetBoard::hostNs() const { return hostNs_ ? hostNs_() : steadyNs(); }
 
@@ -108,12 +120,19 @@ bool FujiNetBoard::decodes(const BusCycle& c) const {
         return memByte(c.addr, v);
     }
     if (c.type != Cycle::IoRead && c.type != Cycle::IoWrite) return false;
-    return atDisk(c) || (c.port() & 0xFC) == port_;
+    return atDisk(c) || atPipe(c) || atSerial(c);
 }
 
-// Where the pipe has the same address, the controller answers.
+// Two blocks can have the same address. The disk controller answers first, then the pipe, then the
+// 2SIO. read(), write() and ioMap() ask in this order.
 bool FujiNetBoard::atDisk(const BusCycle& c) const {
     return fdc_ && (c.port() & 0xFC) == kDiskPort;
+}
+
+bool FujiNetBoard::atPipe(const BusCycle& c) const { return (c.port() & 0xFC) == port_; }
+
+bool FujiNetBoard::atSerial(const BusCycle& c) const {
+    return sio_ && (c.port() & 0xFC) == sioPort_;
 }
 
 // PHANTOM* goes with the reads that this board answers, and with nothing else. A write to the page
@@ -179,6 +198,7 @@ uint8_t FujiNetBoard::read(const BusCycle& c) {
         return v;
     }
     if (atDisk(c)) return disk_.read(c.port() & 3, diskTime());
+    if (!atPipe(c)) return serialRead(c.port() & 3);
     switch (c.port() & 3) {
     case 0: return getc();
     case 1: return status();
@@ -189,6 +209,11 @@ uint8_t FujiNetBoard::read(const BusCycle& c) {
 
 void FujiNetBoard::write(const BusCycle& c) {
     if (atDisk(c)) return disk_.write(c.port() & 3, c.data, diskTime());
+    if (!atPipe(c)) {
+        const unsigned reg = c.port() & 3;
+        if (reg & 1) sioWrote_[reg >> 1] = true;
+        return serial_.write(static_cast<int>(reg), c.data, serialTime());
+    }
     switch (c.port() & 3) {
     case 0: putc(c.data); break;
     case 1: control(c.data); break;
@@ -440,14 +465,91 @@ void FujiNetBoard::askDisk(bool idle) {
                        std::span<const uint8_t>(body).first(n), done);
 }
 
+// ---- the 2SIO ----
+
+FujiSerial::Time FujiNetBoard::serialTime() const {
+    if (!clock_) return {};
+    return {clock_->now(), static_cast<uint64_t>(clock_->hz())};
+}
+
+uint8_t FujiNetBoard::serialRead(int reg) {
+    const auto    c      = reg & 2 ? FujiSerial::Printer : FujiSerial::Modem;
+    const bool    waits  = serial_.unread(c) > 0;
+    const uint8_t v      = serial_.read(reg);
+    if (reg & 1) {
+        if (waits) ++rxBytes_;
+        return v;
+    }
+    // A guest that sends reads the status before each byte, to see that there is room. That is
+    // work, not waiting. So is a wait for room, while FujiNet is there to make some.
+    const bool sends = sioWrote_[c] || (!(v & FujiSerial::kRoom) && link_.connected());
+    if (!waits && !sends) ++emptyPolls_;
+    sioWrote_[c] = false;
+    return v;
+}
+
+void FujiNetBoard::newSerial() {
+    for (const auto& [c, name] : {std::pair{FujiSerial::Modem, "modem"},
+                                  std::pair{FujiSerial::Printer, "printer"}})
+        if (const size_t n = serial_.waiting(c))
+            log_.push_back(std::string(name) + ": " + byteCount(n) +
+                           " lost. The cause: not sent to FujiNet");
+    serial_ = FujiSerial();
+    sioWrote_.fill(false);
+}
+
+// The link is free. The printer goes first, and FujiNet answers each of its packets. The modem
+// never answers. With `sio` off there is nothing here to send.
+void FujiNetBoard::askSerial() {
+    auto*      dc    = debugChannel();
+    const bool debug = dc && dc->on(SIO);
+
+    const std::vector<uint8_t> page = serial_.next(FujiSerial::Printer, serialTime());
+    if (!page.empty()) {
+        printing_ = page.size();
+        if (debug) dbg::line(*dc) << "printer: " << byteCount(printing_) << "\n";
+        link_.boardRequest(fujibus::kDevPrinter, kCmdSerial, 0, page,
+                           [this, debug](const fujibus::Packet* p) {
+                               const size_t n = std::exchange(printing_, 0);
+                               if (p && p->command == fujibus::kAck) return;
+                               loss_[p ? PrinterRefused : PrinterSilent].bytes += n;
+                               if (debug)
+                                   dbg::line(*debugChannel()) << "printer: " << byteCount(n)
+                                                              << (p ? ": refused\n" : ": no reply\n");
+                           });
+        return;
+    }
+
+    // Nothing makes the modem wait but a stream that takes no more. Its packets then stay in the
+    // queue, and the guest sees that the queue is full.
+    std::array<uint8_t, 1> one{};
+    if (link_.output(one) > 0) return;
+    const std::vector<uint8_t> packet = serial_.next(FujiSerial::Modem, serialTime());
+    if (packet.empty()) return;
+    if (debug) dbg::line(*dc) << "modem: " << byteCount(packet.size()) << "\n";
+    link_.boardSend(fujibus::kDevSerial, kCmdSerial, packet);
+}
+
+// ---- what the guest wrote goes home ----
+
+bool FujiNetBoard::unsent() const {
+    if (disk_.dirty() || printing_ > 0) return true;
+    std::array<uint8_t, 1> one{};
+    return sio_ && (serial_.waiting(FujiSerial::Modem) > 0 ||
+                    serial_.waiting(FujiSerial::Printer) > 0 || link_.output(one) > 0);
+}
+
 // Quit, POWER, DISCONNECT and a new CONNECT: what the guest wrote goes home first. FujiNet can be
 // gone or slow, so this wait has an end.
-void FujiNetBoard::sendWrites() {
+//
+// With no connection, a printer line or a modem command that the guest is still writing stays open.
+void FujiNetBoard::sendUnsent() {
     disk_.finishWrite();
-    const auto give = std::chrono::steady_clock::now() + kSendWrites;
-    while (disk_.dirty() && link_.connected() && std::chrono::steady_clock::now() < give) {
+    if (link_.connected()) serial_.finish();
+    const auto give = std::chrono::steady_clock::now() + kSendUnsent;
+    while (unsent() && link_.connected() && std::chrono::steady_clock::now() < give) {
         pump();
-        if (disk_.dirty()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (unsent()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     if (disk_.dirty()) disk_.linkChanged("FujiNet did not take the write in time");
 }
@@ -458,7 +560,8 @@ void FujiNetBoard::unplug() {
 }
 
 // RESET* AND POC* EMPTY THE PIPE, deselect the drive, turn the boot page on again and arm the
-// power-on jump. The connection to FujiNet stays: the ESP32-S3 is not on the bus and does not see either signal.
+// power-on jump. The 2SIO does not change. The connection to FujiNet stays: the ESP32-S3 is not on
+// the bus and does not see either signal.
 void FujiNetBoard::reset(Reset) {
     emptyPipe();
     disk_.reset(diskTime());
@@ -468,8 +571,9 @@ void FujiNetBoard::reset(Reset) {
 }
 
 void FujiNetBoard::power() {
-    sendWrites();
+    sendUnsent();
     newDisk();
+    newSerial();
     emptyPipe();
     last_     = 0x00;
     tickZero_ = hostNs();
@@ -502,6 +606,10 @@ void FujiNetBoard::pump() {
     std::array<uint8_t, 512> buf{};
     while (const size_t n = stream_->read(buf.data(), buf.size()))
         link_.receive(std::span<const uint8_t>(buf).first(n), now);
+    loss_[ModemLate].bytes += serial_.takeLost();
+    if (const size_t n = std::exchange(modemIn_, 0))
+        if (auto* dc = debugChannel(); dc && dc->on(SIO))
+            dbg::line(*dc) << "modem: " << byteCount(n) << " from FujiNet\n";
 
     if (!up && link_.connected()) {
         unplug();
@@ -562,7 +670,7 @@ bool FujiNetBoard::applyEndpoint(const std::string& endpoint, std::string& err) 
         for (const std::string& p : paths) err += pathNote(p);
         return false;
     }
-    sendWrites();
+    sendUnsent();
     unplug();
     stream_ = std::move(s);
     // Ready to talk, on an endpoint that has the pins to say it.
@@ -590,7 +698,7 @@ bool FujiNetBoard::disconnect(const std::string& unit, std::string& err) {
         err = "fujinet has no unit '" + unit + "' -- it has one, and it is called 'link'";
         return false;
     }
-    sendWrites();
+    sendUnsent();
     unplug();
     stream_      = std::make_unique<NullStream>();
     connectSpec_ = "null";
@@ -656,9 +764,44 @@ std::vector<Property> FujiNetBoard::properties() {
         x.get  = [this] { return Value::ofBool(fdc_); };
         x.set  = [this](const Value& v, std::string&) {
             if (v.b() == fdc_) return true;
-            sendWrites();
+            sendUnsent();
             newDisk();
             fdc_ = v.b();
+            return true;
+        };
+        p.push_back(std::move(x));
+    }
+    {
+        Property x;
+        x.name = "sio";
+        x.help = "SIO switch: a 2SIO answers at `sioport`. Channel A is FujiNet's modem, channel B is its printer";
+        x.kind = Kind::Bool;
+        x.get  = [this] { return Value::ofBool(sio_); };
+        x.set  = [this](const Value& v, std::string&) {
+            if (v.b() == sio_) return true;
+            sendUnsent();
+            newSerial();
+            sio_ = v.b();
+            return true;
+        };
+        p.push_back(std::move(x));
+    }
+    {
+        Property x;
+        x.name  = "sioport";
+        x.help  = "2SIO PORT switches: the first of the four 2SIO ports. A multiple of 4";
+        x.kind  = Kind::Int;
+        x.radix = 16;
+        x.min   = 0;
+        x.max   = 0xFC;
+        x.get   = [this] { return Value::ofInt(sioPort_); };
+        x.set   = [this](const Value& v, std::string& err) {
+            if (v.i() & 3) {
+                err = "the 2SIO PORT switches set A2-A7, so the 2SIO starts at a multiple of 4 "
+                      "(14, 18, ...)";
+                return false;
+            }
+            sioPort_ = static_cast<uint16_t>(v.i());
             return true;
         };
         p.push_back(std::move(x));
@@ -730,6 +873,12 @@ std::vector<std::string> FujiNetBoard::statusLines() const {
         s.push_back("drive " + std::to_string(n) + ": " + std::to_string(d.tracks) + " tracks of " +
                     std::to_string(d.sectors) + " sectors");
     }
+    if (sio_) {
+        s.push_back("modem: bytes that wait: " + std::to_string(serial_.waiting(FujiSerial::Modem)) +
+                    " for FujiNet, " + std::to_string(serial_.unread(FujiSerial::Modem)) + " for the guest");
+        s.push_back("printer: bytes that wait: " + std::to_string(serial_.waiting(FujiSerial::Printer)) +
+                    " for FujiNet");
+    }
     if (rom_ && romOff_) s.push_back("boot page: turned off by the guest, until RESET");
     if (jumpLeft_ > 0) s.push_back("power-on jump: waits for the next memory read");
     return s;
@@ -751,16 +900,25 @@ std::vector<MapEntry> FujiNetBoard::ioMap() const {
              {kDiskPort + 1, kDiskPort + 1, "sector/command", "FujiNet disk sector position / step, head, write"},
              {kDiskPort + 2, kDiskPort + 2, "data", "FujiNet disk sector data, 137 bytes"},
              {kDiskPort + 3, kDiskPort + 3, "read", "FujiNet disk, not used: reads 00"}};
-    if (fdc_ && port_ == kDiskPort) return m;  // the pipe is behind it
 
-    const auto at = [this](int n) { return static_cast<uint16_t>(port_ + n); };
-    const std::vector<MapEntry> pipe{
-        {at(0), at(0), "read/write", "FujiNet pipe data: GETC / PUTC"},
-        {at(1), at(1), "read/write", "FujiNet pipe STATUS / CONTROL"},
-        {at(2), at(2), "read", "FujiNet pipe TICK: 1 kHz counter"},
-        {at(3), at(3), "read", "FujiNet pipe, not used: reads FF"},
+    // A block that is behind another one at the same address does not answer.
+    const auto add = [&m](uint16_t base, const std::array<MapEntry, 4>& ports) {
+        if (std::any_of(m.begin(), m.end(), [base](const MapEntry& e) { return e.lo == base; })) return;
+        for (MapEntry e : ports) {
+            e.lo += base;
+            e.hi += base;
+            m.push_back(std::move(e));
+        }
     };
-    m.insert(m.end(), pipe.begin(), pipe.end());
+    add(port_, {{{0, 0, "read/write", "FujiNet pipe data: GETC / PUTC"},
+                 {1, 1, "read/write", "FujiNet pipe STATUS / CONTROL"},
+                 {2, 2, "read", "FujiNet pipe TICK: 1 kHz counter"},
+                 {3, 3, "read", "FujiNet pipe, not used: reads FF"}}});
+    if (sio_)
+        add(sioPort_, {{{0, 0, "status/control", "FujiNet 2SIO channel A, the modem"},
+                        {1, 1, "read/write", "FujiNet 2SIO channel A, the modem: data"},
+                        {2, 2, "status/control", "FujiNet 2SIO channel B, the printer"},
+                        {3, 3, "read/write", "FujiNet 2SIO channel B, the printer: data"}}});
     return m;
 }
 
@@ -780,6 +938,20 @@ std::vector<std::string> FujiNetBoard::drainLog() {
                       " did not reach the disk, from track " + std::to_string(l.track) + " sector " +
                       std::to_string(l.sector) + ". The cause: " + l.why);
     lost_.clear();
+
+    static constexpr std::array<const char*, 3> kLossText{
+        "modem: %. The cause: the guest did not read them in time",
+        "printer: %. The cause: FujiNet refused them",
+        "printer: %. The cause: FujiNet did not answer"};
+    const uint64_t now = hostNs();
+    for (size_t i = 0; i < loss_.size(); ++i) {
+        Loss& l = loss_[i];
+        if (l.bytes == 0 || now < l.sayAt) continue;
+        std::string text = kLossText[i];
+        text.replace(text.find('%'), 1, byteCount(l.bytes) + " lost");
+        out.push_back(id + ": " + text);
+        l = {0, now + kLossEvery};
+    }
     return out;
 }
 
@@ -791,7 +963,10 @@ std::vector<std::string> FujiNetBoard::drainLog() {
 // finished goes on: its place travels, and the image comes from the board that is restored.
 //
 // A sector that the guest wrote and that is not with FujiNet travels too, and is sent after the
-// RESTORE. The machine that is replaced sends its own first.
+// RESTORE. The machine that is replaced sends its own first. The bytes that wait in the 2SIO travel
+// in the same way, in both directions.
+//
+// The switches do not travel. A block that is off here takes nothing from the snapshot.
 
 void FujiNetBoard::serialize(StateWriter& w) const {
     Board::serialize(w);
@@ -806,10 +981,11 @@ void FujiNetBoard::serialize(StateWriter& w) const {
     w.u8(loading_ < 0 ? kNoImage : static_cast<uint8_t>(loading_));
     w.u32(static_cast<uint32_t>(loadAt_));
     disk_.serialize(w);
+    serial_.serialize(w);
 }
 
 void FujiNetBoard::deserialize(StateReader& r) {
-    sendWrites();
+    sendUnsent();
     Board::deserialize(r);
     emptyPipe();
     for (size_t n = r.u16(); n > 0 && r.ok(); --n) {
@@ -826,6 +1002,10 @@ void FujiNetBoard::deserialize(StateReader& r) {
     const uint8_t image = r.u8();
     const size_t  at    = r.u32();
     disk_.deserialize(r);
+    if (!fdc_) newDisk();
+    newSerial();
+    serial_.deserialize(r);
+    if (!sio_) serial_ = FujiSerial();
     // A connection that is still being made gets its time. The sectors to send wait for it.
     if (!link_.connected() && (!plugged() || saidDown_)) disk_.linkChanged();
     if (r.ok() && image != kNoImage) {

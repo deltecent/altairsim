@@ -545,6 +545,8 @@ add_library(altair_core STATIC
   src/boards/fujinet-link.cpp
   # ...its disk controller: the 88-DCDD's registers over 24 tracks in memory, no bus either.
   src/boards/fujinet-disk.cpp
+  # ...its 2SIO: two serial channels, packed for the modem and the printer.
+  src/boards/fujinet-serial.cpp
   # ...and the board itself: the pipe ports, their queues and the endpoint.
   src/boards/fujinet.cpp
   # The 88-HDSK Datakeeper hard disk -- a "controller does the work" card (Board
@@ -996,6 +998,7 @@ add_executable(altair_tests
   tests/test_fdcplus.cpp
   tests/test_fujinet_link.cpp
   tests/test_fujinet_disk.cpp
+  tests/test_fujinet_serial.cpp
   tests/test_fujinet.cpp
   tests/test_hdsk.cpp
   tests/test_icom.cpp

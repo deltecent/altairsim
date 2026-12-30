@@ -259,8 +259,8 @@ void FujiLink::poll(uint64_t now) {
     }
     if (state_ != State::Free) return;
 
-    const auto disks = [this, now](bool idle) {
-        if (onFree) onFree(idle);
+    const auto offer = [this, now](Turn turn) {
+        if (onFree) onFree(turn);
         if (boardFrame_.empty()) return false;
         guestLast_ = false;
         sendBoard(now);
@@ -268,10 +268,11 @@ void FujiLink::poll(uint64_t now) {
     };
     if (!boardFrame_.empty()) return sendBoard(now);
     if (guestCanGo() && !guestLast_) return sendGuest(now);
-    if (disks(false)) return;
+    if (offer(Turn::Disk)) return;
     if (guestCanGo()) return sendGuest(now);
     guestLast_ = false;
-    disks(true);
+    if (offer(Turn::Serial)) return;
+    offer(Turn::Check);
 }
 
 // ---- the guest ----
@@ -330,6 +331,12 @@ bool FujiLink::boardRequest(uint8_t device, uint8_t command, uint8_t descriptor,
     boardFrame_  = encode(device, command, descriptor, body);
     boardDevice_ = device;
     boardDone_   = std::move(done);
+    return true;
+}
+
+bool FujiLink::boardSend(uint8_t device, uint8_t command, std::span<const uint8_t> body) {
+    if (!connected_ || state_ != State::Free) return false;
+    send(encode(device, command, 0, body));
     return true;
 }
 

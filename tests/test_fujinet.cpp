@@ -1,11 +1,11 @@
 // The FujiNet S-100 board (docs/boards/fujinet-s100.md): the pipe, the boot page, the jump, LOAD,
-// and the disk controller on the bus and on the link.
+// and the disk controller and the 2SIO on the bus and on the link.
 //
 // THE ORACLE IS reference/FujiNet S-100.md, section 2 for the registers and LOAD, section 3 for
-// what goes over the link, and sections 1 and 6 for the boot page. The accesses are real bus
-// cycles. FujiNet is a stream that the test holds, and the host clock is a number that the test
-// moves. The rules of the link and of the disk registers have their own suites, fujinet_link and
-// fujinet_disk.
+// what goes over the link, section 5 for the 2SIO, and sections 1 and 6 for the boot page. The
+// accesses are real bus cycles. FujiNet is a stream that the test holds, and the host clock is a
+// number that the test moves. The rules of the link, of the disk registers and of the 2SIO's
+// channels have their own suites: fujinet_link, fujinet_disk and fujinet_serial.
 
 #include "boards/fujinet.h"
 #include "boards/s100-memory.h"
@@ -55,7 +55,8 @@ const Bytes kAck70{0xC0, 0x70, 0x06, 0x06, 0x00, 0x7C, 0x00, 0xC0};
 // FujiNet, as far as the board can see it. The state is outside the stream, because the board
 // owns the stream and drops it on DISCONNECT and on a redial.
 struct Far {
-    bool        up = true;
+    bool        up    = true;
+    bool        takes = true;  // room for what the board sends
     Bytes       in;   // for the board
     Bytes       got;  // from the board
     LineControl ctl;
@@ -83,7 +84,7 @@ public:
         return n;
     }
     bool       readable() const override { return !f_.in.empty(); }
-    bool       writable() const override { return true; }
+    bool       writable() const override { return f_.takes; }
     LineStatus status() const override {
         LineStatus s;
         s.carrier = f_.up;
@@ -1074,10 +1075,10 @@ void saveAndLoad() {
     SECTION("fujinet: CONFIG SAVE writes the switches and a load sets them");
     Rig r("");
     const std::pair<const char*, const char*> set[] = {
-        {"port", "54"}, {"fdc", "on"}, {"rom", "on"}, {"page", "FE00"}, {"phantom", "on"}, {"jump", "on"},
+        {"port", "54"}, {"fdc", "on"}, {"sio", "on"}, {"sioport", "1C"}, {"rom", "on"}, {"page", "FE00"}, {"phantom", "on"}, {"jump", "on"},
         {"console", "sio2"}, {"config", "builtin:fuji-loader"}, {"loader", "builtin:fuji-config"}};
     for (const auto& p : r.b->properties())
-        if (p.name == "rom" || p.name == "fdc" || p.name == "phantom" || p.name == "jump")
+        if (p.name == "rom" || p.name == "fdc" || p.name == "sio" || p.name == "phantom" || p.name == "jump")
             CHECK(!p.get().b(), (p.name + " is off at first").c_str());
     for (const auto& [name, v] : set) CHECK(setProperty(*r.b, name, v, r.err), name);
     const std::string text = saveTomlText(r.m);
@@ -1119,6 +1120,8 @@ struct Slots {
     std::vector<std::string> seen;  // "R0/33": drive 0, sector number 33
     bool                     quiet   = false;  // it takes requests and says nothing
     bool                     refuses = false;  // it refuses each write
+    Bytes                    printed;          // what its printer and its modem got
+    Bytes                    dialed;
     size_t                   parsed  = 0;
 
     explicit Slots(Far& f) : far(f) {
@@ -1147,12 +1150,13 @@ struct Slots {
     int count(const std::string& what) const {
         return static_cast<int>(std::count(seen.begin(), seen.end(), what));
     }
-    void say(const Bytes& frame) {
-        Bytes all(far.in.size() + frame.size());
-        std::copy(far.in.begin(), far.in.end(), all.begin());
-        std::copy(frame.begin(), frame.end(), all.begin() + static_cast<std::ptrdiff_t>(far.in.size()));
-        far.in = std::move(all);
+    static void add(Bytes& to, const Bytes& more) {
+        Bytes all(to.size() + more.size());
+        std::copy(to.begin(), to.end(), all.begin());
+        std::copy(more.begin(), more.end(), all.begin() + static_cast<std::ptrdiff_t>(to.size()));
+        to = std::move(all);
     }
+    void say(const Bytes& frame) { add(far.in, frame); }
     void look() {
         while (true) {
             const auto from  = far.got.begin() + static_cast<std::ptrdiff_t>(std::min(parsed, far.got.size()));
@@ -1169,6 +1173,13 @@ struct Slots {
         if (dev == 0x70) {
             seen.push_back("G" + std::to_string(cmd));
             if (!quiet) say(kAck70);
+            return;
+        }
+        if (dev == 0x40 || dev == 0x50) {
+            CHECK(cmd == 0x57 && p.at(5) == 0, "a write to the printer or the modem");
+            seen.push_back((dev == 0x40 ? "P" : "S") + std::to_string(p.size() - 6));
+            if (dev == 0x40 && !quiet) say(fujibus::encode(0x40, refuses ? 0x15 : 0x06));
+            if (dev == 0x50 || !refuses) add(dev == 0x40 ? printed : dialed, Bytes(p.begin() + 6, p.end()));
             return;
         }
         int n = 0;
@@ -1739,6 +1750,539 @@ void diskDebug() {
               has(s, "fuji0: mount check drive=0: no reply\n"), s.c_str());
 }
 
+// ---- the 2SIO ----
+
+Bytes text(const std::string& s) { return Bytes(s.begin(), s.end()); }
+
+// The board with its 2SIO on, and FujiNet's printer and modem.
+struct SioRig : Rig {
+    Slots fuji{far};
+
+    explicit SioRig(const std::string& endpoint = "far") : Rig(endpoint) {
+        CHECK(setProperty(*b, "sio", "on", err), "sio=on");
+        log();
+    }
+    void write(int port, const Bytes& s) {
+        for (const uint8_t x : s) out(port, x);
+    }
+    void print(const std::string& s) { write(0x17, text(s)); }
+    void dial(const std::string& s) { write(0x15, text(s)); }
+    // Emulated time, with turns of the board.
+    void pause(uint64_t ms) {
+        m.clock.advance(ms * 2'000);
+        pump();
+    }
+    Bytes hear() {
+        Bytes  got(2'048);
+        size_t n = 0;
+        while (n < got.size() && (in(0x14) & 1)) got[n++] = in(0x15);
+        return Bytes(got.begin(), got.begin() + static_cast<std::ptrdiff_t>(n));
+    }
+};
+
+void serialPorts() {
+    SECTION("fujinet: the 2SIO at 14, when `sio` is on");
+    Rig        r;
+    const auto answers = [&r] {
+        std::vector<int> v;
+        BusCycle         c;
+        for (int p = 0; p < 256; ++p) {
+            c.addr = static_cast<uint16_t>(p);
+            c.type = Cycle::IoRead;
+            const bool in = r.b->decodes(c);
+            c.type        = Cycle::IoWrite;
+            CHECK(r.b->decodes(c) == in, "a port that it reads is a port that it writes");
+            c.type = Cycle::MemRead;
+            CHECK(!r.b->decodes(c), "and no memory");
+            if (in) v.push_back(p);
+        }
+        return v;
+    };
+    const auto set = [&r](const char* name, const char* v) {
+        CHECK(setProperty(*r.b, name, v, r.err), name);
+    };
+    CHECK(answers() == (std::vector<int>{0xA0, 0xA1, 0xA2, 0xA3}), "off: nothing answers at 14");
+    CHECK(r.b->ioMap().size() == 4 && r.b->statusLines().size() == 1, "and SHOW does not have it");
+    set("sio", "on");
+    CHECK(answers() == (std::vector<int>{0x14, 0x15, 0x16, 0x17, 0xA0, 0xA1, 0xA2, 0xA3}), "on: 14-17");
+    CHECK(r.in(0x14) == 0x02 && r.in(0x16) == 0x02, "both channels have room, and no byte");
+    CHECK(r.in(0x15) == 0x00 && r.in(0x17) == 0x00, "a data read before the first byte is 00");
+    CHECK(r.b->ioMap().size() == 8 && r.b->ioMap()[4].lo == 0x14 && r.b->ioMap()[7].hi == 0x17,
+          "SHOW BUS IO has them");
+    r.out(0x14, 0x35);
+    CHECK(r.in(0x14) == 0x82 && r.in(0x16) == 0x02, "14 is the control register of channel A");
+    r.out(0x14, 0x03);
+    r.out(0x16, 0x35);
+    CHECK(r.in(0x14) == 0x02 && r.in(0x16) == 0x82, "and 16 is that of channel B");
+
+    set("sioport", "54");
+    CHECK(answers() == (std::vector<int>{0x54, 0x55, 0x56, 0x57, 0xA0, 0xA1, 0xA2, 0xA3}), "it moves to 54");
+    CHECK(r.in(0x56) == 0x82, "with its registers");
+    CHECK(!setProperty(*r.b, "sioport", "15", r.err) && has(r.err, "multiple of 4"),
+          "15 is refused: the switches start at A2");
+    CHECK(r.in(0x56) == 0x82, "and it does not move");
+
+    set("sioport", "A0");
+    CHECK(answers().size() == 4 && r.b->ioMap().size() == 4, "at the address of the pipe");
+    CHECK(r.in(0xA1) == kIdle && r.in(0xA3) == 0xFF, "the pipe answers");
+    const auto empty = [&r] { return has(r.b->statusLines().back(), "printer: bytes that wait: 0 "); };
+    r.out(0xA3, 'x');
+    CHECK(empty(), "and takes the writes");
+    set("sioport", "08");
+    CHECK(answers().size() == 8 && r.in(0x0A) == 0x82, "08 is free while fdc is off");
+    set("fdc", "on");
+    CHECK(answers().size() == 8 && r.b->ioMap().size() == 8, "with fdc on");
+    CHECK(r.in(0x0A) != 0x82 && r.in(0x0B) == 0x00, "the disk controller answers");
+    r.out(0x0B, 'x');
+    CHECK(empty(), "and takes the writes");
+    set("port", "08");
+    CHECK(answers().size() == 4 && r.b->ioMap().size() == 4, "all three at 08: it still does");
+    set("fdc", "off");
+    CHECK(r.in(0x0B) == 0xFF && r.b->ioMap().size() == 4, "then the pipe");
+    r.out(0x0B, 'x');
+    CHECK(empty(), "and it takes the writes");
+}
+
+void serialFrames() {
+    SECTION("fujinet: the packets of the 2SIO, byte for byte");
+    SioRig r;
+    r.fuji.quiet = true;
+    r.print("A\xC0\n");
+    r.dial("ATZ\r");
+    CHECK(r.far.got.empty(), "a port write does no host I/O");
+    r.pump(5);
+    CHECK(r.far.got == fujibus::encode(0x40, 0x57, 0, Bytes{'A', 0xC0, '\n'}), "a line: device 40, command 57");
+    r.pause(5);
+    CHECK(r.fuji.seen.size() == 1, "the modem waits for the printer's reply");
+    r.far.got.clear();
+    r.fuji.parsed = 0;
+    r.far.in = fujibus::encode(0x40, 0x06);
+    r.pump(1);
+    CHECK(r.far.got == fujibus::encode(0x50, 0x57, 0, text("ATZ\r")),
+          "a modem command: device 50, command 57");
+    r.fuji.seen.clear();
+    r.dial("ATDT");
+    r.pause(5);
+    r.dial("AT");
+    r.pause(4);
+    CHECK(r.fuji.seen == std::vector<std::string>{"S4"}, "4 ms after the last byte it can still grow");
+    r.pause(1);
+    CHECK(r.fuji.seen == (std::vector<std::string>{"S4", "S2"}), "it goes 5 ms after it, with no reply between");
+    r.print("no line feed");
+    r.pause(49);
+    CHECK(r.fuji.seen.size() == 2, "a printer line can grow for longer");
+    r.pause(1);
+    CHECK(r.fuji.seen.back() == "P12", "it goes after 50 ms");
+
+    r.fuji.say(fujibus::encode(0x40, 0x06));
+    r.pump();
+    r.fuji.seen.clear();
+    r.dial(std::string(200, 'm'));
+    r.pump(5);
+    CHECK(r.fuji.seen == (std::vector<std::string>{"S64", "S64", "S64"}), "64 bytes in a full one");
+    CHECK(r.log().empty(), "and nothing to report");
+}
+
+void serialRate() {
+    SECTION("fujinet: the pauses of the 2SIO follow the processor's crystal");
+    SioRig r;
+    r.m.clock.setHz(4'000'000);
+    r.dial("AT");
+    r.m.clock.advance(19'999);
+    r.pump();
+    CHECK(r.fuji.seen.empty(), "at 4 MHz, 5 ms is 20000 T-states");
+    r.m.clock.advance(1);
+    r.pump();
+    CHECK(r.fuji.seen.size() == 1, "and then it goes");
+}
+
+void serialModem() {
+    SECTION("fujinet: modem data goes to channel A");
+    SioRig r;
+    r.send(kGetConfig);
+    r.pump();
+    Slots::add(r.far.in, text("CONNECT\r\n"));
+    Slots::add(r.far.in, text("hello"));
+    CHECK(r.in(0x14) == 0x02, "not before the board has its turn");
+    const uint64_t rx = r.b->rxBytes();
+    r.pump();
+    CHECK(r.in(0x14) == 0x03 && r.in(0x16) == 0x02, "a byte on channel A, and none on B");
+    CHECK(r.take() == kAck70, "the reply to the guest's request is in the pipe");
+    CHECK(r.hear() == text("CONNECT\r\nhello"), "and the data around it is all there");
+    CHECK(r.b->rxBytes() - rx == kAck70.size() + 14, "each byte that the guest takes counts once");
+    (void)r.in(0x15);
+    CHECK(r.b->rxBytes() - rx == kAck70.size() + 14, "a data read with no byte does not");
+
+    r.far.in = text("not read");
+    r.pump();
+    CHECK(setProperty(*r.b, "sio", "off", r.err), "sio=off");
+    r.far.in = Bytes(3'000, 'z');
+    r.pump();
+    CHECK(setProperty(*r.b, "sio", "on", r.err), "sio=on");
+    CHECK(r.in(0x14) == 0x02, "with the 2SIO off, modem data goes nowhere");
+    CHECK(r.log().empty(), "and that is not reported");
+}
+
+void serialAndDisk() {
+    SECTION("fujinet: the printer and the modem between the sectors");
+    DiskRig r;
+    CHECK(setProperty(*r.b, "sio", "on", r.err), "sio=on");
+    r.out(0x08, 0);
+    (void)r.in(0x09);
+    r.pump(2);
+    for (const char x : std::string("line\n")) r.out(0x17, x);
+    for (const char x : std::string("ATH\r")) r.out(0x15, x);
+    r.m.clock.advance(10'000);
+    r.pump(80);
+    std::vector<std::string> want(34);
+    for (size_t i = 0; i < 32; ++i) want[i] = r.fuji.seen.at(i);
+    CHECK(std::all_of(want.begin(), want.begin() + 32, [](const auto& s) { return s[0] == 'R'; }),
+          "the sectors that the guest waits for go first");
+    CHECK(r.fuji.seen.at(32) == "P5" && r.fuji.seen.at(33) == "S4", "then the printer, then the modem");
+    CHECK(r.seek(5) && r.sector() == r.fuji.block(0, 5), "and the sectors are right");
+    CHECK(r.fuji.printed == text("line\n") && r.fuji.dialed == text("ATH\r"), "so are the bytes");
+}
+
+void serialLost() {
+    SECTION("fujinet: bytes that the 2SIO loses are reported");
+    {
+        SioRig r;
+        r.fuji.refuses = true;
+        r.print("12345\n");
+        r.pump(5);
+        CHECK(r.log() == "fuji0: printer: 6 bytes lost. The cause: FujiNet refused them\n", "refused");
+        CHECK(r.fuji.count("P6") == 1, "and it is not tried again");
+        r.print("1\n");
+        r.pump(5);
+        r.print("2\n");
+        r.pump(5);
+        CHECK(r.log().empty(), "the next line comes after a second");
+        r.after(999);
+        CHECK(r.log().empty(), "not sooner");
+        r.after(1);
+        CHECK(r.log() == "fuji0: printer: 4 bytes lost. The cause: FujiNet refused them\n", "with the count since");
+        r.after(5'000);
+        CHECK(r.log().empty(), "and once");
+        r.fuji.refuses = false;
+        r.print("ok\n");
+        r.pump(5);
+        CHECK(r.fuji.printed == text("ok\n") && r.log().empty(), "the next line prints");
+    }
+    {
+        SioRig r;
+        r.fuji.quiet = true;
+        r.print("\n");
+        r.pump();
+        r.after(1'999);
+        CHECK(r.log().empty(), "FujiNet has 2 s to answer");
+        r.after(1);
+        CHECK(r.log() == "fuji0: printer: 1 byte lost. The cause: FujiNet did not answer\n", "no reply");
+    }
+    {
+        SioRig r;
+        r.fuji.quiet = true;
+        r.print("one\n");
+        r.pump();
+        r.print("two\n");
+        r.far.up = false;
+        r.pump();
+        CHECK(has(r.log(), "printer: 4 bytes lost. The cause: FujiNet did not answer"),
+              "the connection ends: the packet that was sent is lost");
+        r.fuji.quiet = false;
+        r.fuji.printed.clear();
+        r.far.up = true;
+        r.pump(5);
+        CHECK(r.fuji.printed == text("two\n"), "the one that was not is sent when it is back");
+    }
+    {
+        SioRig r;
+        r.far.in = Bytes(1'030, 'z');
+        r.pump();
+        CHECK(r.in(0x14) == 0x23, "more than 1024 bytes: the overrun bit");
+        CHECK(r.log() == "fuji0: modem: 6 bytes lost. The cause: the guest did not read them in time\n",
+              "and a report");
+        CHECK(r.hear() == Bytes(1'024, 'z'), "1024 are kept");
+    }
+}
+
+void serialWaits() {
+    SECTION("fujinet: with no FujiNet, the 2SIO keeps the bytes");
+    SioRig r("");
+    size_t n = 0;
+    Bytes  all(5'000);
+    while (n < all.size() && (r.in(0x16) & 2)) {
+        all[n] = static_cast<uint8_t>('a' + n % 26);
+        r.out(0x17, all[n++]);
+        if (n % 100 == 0) r.pause(1);
+    }
+    CHECK(n == 1'280, "then bit 1 goes to 0, and a guest that prints waits");
+    r.pause(1'000);
+    r.after(60'000);
+    CHECK(r.in(0x16) == 0x00, "for as long as it takes");
+    r.dial("AT");
+    const auto s = r.b->statusLines();
+    CHECK(s.size() == 3 && s[1] == "modem: bytes that wait: 2 for FujiNet, 0 for the guest" &&
+              s[2] == "printer: bytes that wait: 1280 for FujiNet",
+          "SHOW has the count");
+    CHECK(r.b->connect("link", "far", r.err), "CONNECT");
+    r.pump(20);
+    CHECK(r.fuji.printed == Bytes(all.begin(), all.begin() + 1'280), "FujiNet gets all of it, in order");
+    r.dial("Z\r");
+    r.pause(5);
+    CHECK(r.fuji.dialed == text("ATZ\r") && r.fuji.count("S4") == 1,
+          "and CONNECT does not cut a command that is half written");
+    CHECK(r.in(0x16) == 0x02 && r.b->statusLines()[2] == "printer: bytes that wait: 0 for FujiNet", "there is room again");
+
+    // A connection that takes nothing. The modem has no reply to wait for.
+    r.far.takes = false;
+    n           = 0;
+    while (n < 5'000 && (r.in(0x14) & 2)) {
+        r.out(0x15, 'm');
+        if (++n % 64 == 0) r.pump();
+    }
+    CHECK(n == 1'088 + 64, "one packet goes to the link, and then the queue fills up");
+    r.fuji.dialed.clear();
+    r.far.takes = true;
+    r.pump(40);
+    CHECK(r.fuji.dialed == Bytes(1'152, 'm'), "all of it goes when there is room");
+}
+
+void serialIdle() {
+    SECTION("fujinet: a guest that waits at the 2SIO is seen to wait");
+    SioRig     r;
+    const auto polls = [&r] { return r.m.lineActivity().emptyPolls; };
+    const auto count = [&](const std::function<void()>& f) {
+        const uint64_t was = polls();
+        f();
+        return polls() - was;
+    };
+    CHECK(count([&] { for (int i = 0; i < 5; ++i) { r.in(0x14); r.in(0x16); } }) == 10,
+          "a status read that finds no byte counts, on both channels");
+    CHECK(count([&] { r.in(0x15); }) == 0, "a data read does not");
+    CHECK(count([&] { for (int i = 0; i < 50; ++i) { r.out(0x17, 'x'); r.in(0x16); } }) == 0,
+          "a status read after a data write is work");
+    CHECK(count([&] { r.out(0x17, 'x'); r.in(0x14); }) == 1, "on the same channel");
+    r.in(0x16);
+    CHECK(count([&] { r.out(0x16, 0x15); r.in(0x16); }) == 1, "and a control write is not one");
+
+    r.fuji.quiet = true;
+    while (r.in(0x16) & 2) r.out(0x17, 'x');
+    CHECK(count([&] { for (int i = 0; i < 5; ++i) r.in(0x16); }) == 0,
+          "a guest that waits for room is in the middle of printing");
+    r.far.up = false;
+    r.pump();
+    CHECK(count([&] { for (int i = 0; i < 5; ++i) r.in(0x16); }) == 5, "but with no FujiNet, it waits");
+    r.far.up = true;
+    r.fuji.quiet = false;
+    r.pump(10);
+    r.far.in = text("ab");
+    r.pump();
+    CHECK(count([&] { r.hear(); }) == 1, "a read that finds a byte does not count; the last one does");
+}
+
+void serialGoesHome() {
+    SECTION("fujinet: the last bytes for the printer and the modem go to FujiNet before the end");
+    const auto home = [](const char* how, const std::function<void(SioRig&)>& end) {
+        SioRig r;
+        r.print("first\nlast");
+        r.dial("ATH");
+        end(r);
+        CHECK(r.fuji.printed == text("first\nlast"), how);
+        CHECK(r.fuji.dialed == text("ATH"), "and the modem command");
+    };
+    home("DISCONNECT", [](SioRig& r) { CHECK(r.b->disconnect("link", r.err), "DISCONNECT"); });
+    home("CONNECT to another FujiNet", [](SioRig& r) { CHECK(r.b->connect("link", "other", r.err), "CONNECT"); });
+    home("POWER", [](SioRig& r) {
+        r.m.power();
+        CHECK(r.log().empty(), "with nothing lost");
+    });
+    home("sio=off", [](SioRig& r) { CHECK(setProperty(*r.b, "sio", "off", r.err), "sio=off"); });
+    home("the board is removed, or altairsim ends", [](SioRig& r) {
+        CHECK(r.m.remove("fuji0", r.err), r.err.c_str());
+        r.b = nullptr;
+    });
+    home("RESTORE", [](SioRig& r) {
+        SioRig      q;
+        StateWriter w;
+        q.b->serialize(w);
+        StateReader rd(w.data());
+        r.b->deserialize(rd);
+        CHECK(rd.ok(), "RESTORE");
+    });
+    {
+        // A modem command alone, and longer than one packet.
+        SioRig r;
+        r.dial(std::string(500, 'm'));
+        CHECK(r.b->disconnect("link", r.err), "DISCONNECT");
+        CHECK(r.fuji.dialed == Bytes(500, 'm'), "all of it");
+    }
+    {
+        // The last packet is with the link, and the connection takes it only later.
+        SioRig r;
+        r.far.takes = false;
+        r.dial("ATH");
+        int looks = 0;
+        r.b->setHostNs([&r, &looks] {
+            if (++looks > 40) r.far.takes = true;
+            return r.ns;
+        });
+        CHECK(r.b->disconnect("link", r.err), "DISCONNECT");
+        CHECK(r.fuji.dialed == text("ATH"), "it is waited for");
+    }
+    {
+        // The last reply is waited for, so a refusal at the end is still reported.
+        SioRig r;
+        r.fuji.refuses = true;
+        r.print("x");
+        CHECK(r.b->disconnect("link", r.err), "DISCONNECT");
+        CHECK(has(r.log(), "printer: 1 byte lost. The cause: FujiNet refused them"), "a refusal at the end");
+    }
+    {
+        SioRig r("");
+        r.print("abc");
+        r.dial("A");
+        CHECK(r.b->disconnect("link", r.err) && r.log().empty(), "with no FujiNet, DISCONNECT loses nothing");
+        r.m.power();
+        CHECK(r.log() == "fuji0: modem: 1 byte lost. The cause: not sent to FujiNet\n"
+                         "fuji0: printer: 3 bytes lost. The cause: not sent to FujiNet\n",
+              "POWER does, and it is reported");
+        CHECK(r.b->connect("link", "far", r.err), "CONNECT");
+        r.pause(100);
+        CHECK(r.fuji.seen.empty(), "nothing from before goes out");
+    }
+}
+
+void serialResets() {
+    SECTION("fujinet: RESET does not change the 2SIO, and POWER clears it");
+    SioRig r;
+    r.far.in = text("abc");
+    r.pump();
+    (void)r.in(0x15);
+    r.out(0x14, 0x95);
+    r.print("line");
+    r.m.reset(Reset::Bus);
+    CHECK(r.in(0x14) == 0x83, "the byte and the enable bit are still there");
+    r.pause(50);
+    CHECK(r.fuji.printed == text("line"), "and so is the line");
+    r.m.power();
+    CHECK(r.in(0x14) == 0x02 && r.in(0x15) == 0x00, "POWER: no byte, no enable bit, no last byte");
+    CHECK(r.b->statusLines()[0] == "FujiNet: connected", "and the connection stays");
+
+    SioRig q("");
+    q.out(0x15, 'x');
+    q.m.power();
+    const uint64_t was = q.m.lineActivity().emptyPolls;
+    (void)q.in(0x14);
+    CHECK(q.m.lineActivity().emptyPolls == was + 1, "POWER forgets that the guest wrote");
+}
+
+void serialSnapshot() {
+    SECTION("fujinet: a snapshot carries the bytes of the 2SIO");
+    SioRig r;
+    r.fuji.quiet = true;
+    r.print("sent\n");
+    r.far.in = text("abc");
+    r.pump();
+    (void)r.in(0x15);
+    r.out(0x16, 0x35);
+    r.print("next\nhalf");
+    r.dial("ATH");
+    StateWriter w;
+    r.b->serialize(w);
+    const auto into = [&w, &r](Rig& to) {
+        to.m.clock.advance(r.m.clock.now() - to.m.clock.now());
+        StateReader rd(w.data());
+        to.b->deserialize(rd);
+        CHECK(rd.ok() && rd.remaining() == 0, "it reads back, all of it");
+    };
+    {
+        SioRig q;
+        into(q);
+        CHECK(q.in(0x14) == 0x03 && q.in(0x16) == 0x82, "both control registers");
+        CHECK(q.hear() == text("bc"), "what the guest has not read");
+        q.pump(5);
+        CHECK(q.fuji.printed == text("next\n") && q.fuji.dialed.empty(),
+              "what is not sent goes out. What FujiNet has does not go again");
+        q.print("+");
+        q.dial("\r");
+        q.pause(50);
+        CHECK(q.fuji.printed == text("next\nhalf+") && q.fuji.dialed == text("ATH\r"),
+              "and what is half written goes on");
+        CHECK(q.log().empty(), "with nothing lost");
+    }
+    {
+        SioRig q("");
+        q.print("mine");
+        into(q);
+        CHECK(has(q.log(), "printer: 4 bytes lost. The cause: not sent to FujiNet"),
+              "bytes that the machine before the RESTORE could not send are reported");
+        CHECK(has(q.b->statusLines()[2], "9 for FujiNet"), "and its own are the snapshot's");
+    }
+    {
+        // Into a board with its switches off.
+        Rig   q;
+        Slots fuji(q.far);
+        q.log();
+        into(q);
+        CHECK(setProperty(*q.b, "sio", "on", q.err), "sio=on");
+        CHECK(q.log().empty(), "with sio=off there is nothing to lose");
+        q.m.clock.advance(1'000'000);
+        q.pump(5);
+        CHECK(fuji.seen.empty() && q.in(0x14) == 0x02, "and it takes nothing");
+    }
+    {
+        DiskRig d;
+        d.ready();
+        d.put(4, 0x44);
+        StateWriter dw;
+        d.b->serialize(dw);
+        Rig q("");
+        q.m.clock.advance(d.m.clock.now() - q.m.clock.now());
+        StateReader rd(dw.data());
+        q.b->deserialize(rd);
+        CHECK(rd.ok(), "a disk with a sector to send, into a board with fdc=off");
+        CHECK(q.log().empty(), "it takes nothing either, so it loses nothing");
+    }
+}
+
+void serialDebug() {
+    SECTION("fujinet: DEBUG=sio prints each packet");
+    const auto path = std::filesystem::temp_directory_path() / "altairsim-fujinet-sio-debug.txt";
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    SioRig r;
+    CHECK(dbg::setSink(dbg::Sink::File, path.string(), r.err), "the File sink opens");
+    r.print("before\n");
+    r.dial("before");
+    r.far.in = text("before");
+    r.pause(5);
+    CHECK(r.b->debugChannel() && r.b->debugChannel()->enable("sio", r.err), "DEBUG=sio");
+    r.print("abc\n");
+    r.dial("A");
+    r.far.in = text("xyz");
+    r.pause(5);
+    r.pump(5);
+    r.fuji.refuses = true;
+    r.print("ab\n");
+    r.pump(5);
+    r.fuji.quiet = true;
+    r.print("a\n");
+    r.pump();
+    r.after(2'000);
+    dbg::setSink(dbg::Sink::Stderr, "", r.err);
+    std::ifstream     f(path);
+    const std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    f.close();
+    std::filesystem::remove(path, ec);
+    std::string lines;  // without the PC that each one starts with
+    for (size_t at = 0; (at = s.find("fuji0: ", at)) != std::string::npos; ++at)
+        lines += s.substr(at + 7, s.find('\n', at) - at - 6);
+    CHECK(lines == "modem: 3 bytes from FujiNet\nprinter: 4 bytes\nmodem: 1 byte\n"
+                   "printer: 3 bytes\nprinter: 3 bytes: refused\n"
+                   "printer: 2 bytes\nprinter: 2 bytes: no reply\n",
+          s.c_str());
+}
+
 // THE WHOLE PATH AGAIN, FROM A DISK. The 8080 runs page+3, the page loads the loader, and the
 // loader reads a file from the system tracks of drive 0 into RAM at 0000 and jumps to it.
 void bootsDisk() {
@@ -1888,6 +2432,18 @@ void test_fujinet() {
     diskSnapshot();
     diskLoadByte();
     diskDebug();
+    serialPorts();
+    serialFrames();
+    serialRate();
+    serialModem();
+    serialAndDisk();
+    serialLost();
+    serialWaits();
+    serialIdle();
+    serialGoesHome();
+    serialResets();
+    serialSnapshot();
+    serialDebug();
     bootsDisk();
     dialsOut();
     realSocket();

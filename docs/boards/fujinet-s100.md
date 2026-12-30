@@ -1,7 +1,7 @@
 # FujiNet S-100 board, Rev0 (`fujinet`)
 
-**Status:** partial. The **FujiBus pipe**, the **disk controller** and the **boot page**, with its PHANTOM\* and power-on
-jump switches, are done. The 2SIO is not emulated yet. See Limitations.
+**Status:** all four blocks are emulated: the **FujiBus pipe**, the **disk controller**, the **2SIO** and the **boot page**,
+with its PHANTOM\* and power-on jump switches. Each block works with a real `fujinet-pc`. See Verification for the tests, and Limitations.
 
 ## The real hardware
 
@@ -101,14 +101,43 @@ Drives 0–7 are FujiNet's disk slots 1–8. The board asks FujiNet for the size
 | 32 | an 88-DCDD, an 8-inch drive. The 8 MB image of the FDC+ is one too, with 2048 tracks |
 | 16 | an 88-MDS, a minidisk. Its head is always loaded, and its motor stops 6.4 s after the last use |
 
+### 2SIO
+
+With `sio=on`, four more ports answer, from `14`. The first one must be a multiple of 4. To the guest they are an 88-2SIO with
+two 6850s. See [`mits-2sio.md`](mits-2sio.md) for the 6850.
+
+| Addr | OUT (write) | IN (read) |
+|---|---|---|
+| base+0 | channel A, the modem: control | status |
+| base+1 | a byte to the modem | the next byte from the modem. When there is none, the last byte again |
+| base+2 | channel B, the printer: control | status |
+| base+3 | a byte to the printer | `00`. A printer sends nothing |
+
+Status:
+
+| Bit | Meaning |
+|---|---|
+| 7 | the interrupt flag. It follows the enable bits, but no interrupt reaches the bus |
+| 5 | overrun: bytes from the modem were lost. A data read clears it |
+| 1 | there is room for a byte. A byte written while it is 0 is lost |
+| 0 | a byte is waiting |
+| other | always 0. Carrier and CTS are bits 2 and 3, and 0 means that they are on |
+
+Control: bits 1–0 = `11` is a master reset. It clears the control register, and loses no data. Bit 7 and bits 6–5 enable
+the interrupt flag. The word format and the clock divider have no effect.
+
+If two blocks have the same address, the disk controller answers first, then the pipe, then the 2SIO.
+
 ## How it is simulated
 
 - **`FujiLink`** (`src/boards/fujinet-link.*`) has the rules of the link: the frames, the checksum, one request at a time,
   and the timeouts. It has no bus and no socket in it.
 - **`FujiDisk`** (`src/boards/fujinet-disk.*`) has the registers of the disk controller, the tracks in memory, and the
   choice of the next request. It has no bus, no socket and no link in it.
-- **`FujiNetBoard`** (`src/boards/fujinet.*`) has the ports, a queue of 4096 entries in each direction, and the
-  endpoint. It carries the requests of `FujiDisk` to `FujiLink`.
+- **`FujiSerial`** (`src/boards/fujinet-serial.*`) has the registers of the 2SIO, its queues, and the packets for FujiNet. It
+  has no bus, no socket and no link in it.
+- **`FujiNetBoard`** (`src/boards/fujinet.*`) has the ports, the pipe's queue of 4096 entries in each direction, and the
+  endpoint. It carries the requests of `FujiDisk` and the packets of `FujiSerial` to `FujiLink`.
 
 A port access works on memory only. All host I/O is in `pump()`, so the board never makes the processor wait for the
 network.
@@ -123,11 +152,29 @@ Until then the guest sees no new sector. A slow FujiNet looks like a slow disk.
 - A guest command that can change a mount, such as the ones that CONFIG sends, waits until each written sector is
   with FujiNet. After its reply, the board forgets all tracks and asks for the size of each disk again.
 - `SHOW fuji0` lists each drive that has a disk. `SET fuji0 DEBUG=disk` prints each request to FujiNet.
-- At the end of altairsim, and at POWER, `DISCONNECT`, a new `CONNECT`, `fdc=off` and RESTORE, the board first sends the
-  sectors that are not with FujiNet yet. It waits at most 10 s for this.
+- The board sends what is not with FujiNet yet at the end of altairsim, and at POWER, `DISCONNECT`, a new `CONNECT`, `fdc=off`,
+  `sio=off` and RESTORE. This is the written sectors and the bytes that wait in the 2SIO. It waits at most 10 s.
 
 **The disk controller has two clocks.** What the guest can measure runs on emulated time: the sector time, the step
 time and the motor of a minidisk. Mount checks, retries and the timeouts of the link run on host time.
+
+**The 2SIO** sends what the guest writes to FujiNet in packets. Each channel holds 1024 bytes, and also the packet that is
+being filled.
+
+| Channel | A packet ends | FujiNet replies |
+|---|---|---|
+| A, modem | at 64 bytes, or after a pause of 5 ms | no |
+| B, printer | at 256 bytes, after a line feed, or after a pause of 50 ms | yes, in 2 s or less |
+
+- The pauses are emulated time. `fujinet-pc` takes each packet as one whole modem command, so the place where a packet ends
+  is important.
+- The printer goes before the modem, and both go after the guest's requests and the sectors.
+- With no FujiNet, the bytes wait. When the channel is full, status bit 1 becomes 0, and a guest that prints waits too. The board
+  sends the bytes when FujiNet connects.
+- From the modem, the channel holds 1024 bytes for the guest. More are lost, and the overrun bit is set. FujiNet is not told
+  to wait, because the disks use the same link.
+- `SHOW fuji0` gives the number of bytes that wait in each channel. `SET fuji0 DEBUG=sio` prints the size of each packet, and
+  the number of bytes that came from the modem.
 
 **The boot page.** To load CONFIG and start it, add the board with the page on, then run the page:
 
@@ -168,7 +215,8 @@ if the connection is lost, the board calls again. The first wait is 250 ms. Each
 last one, up to 4 s. `SHOW fuji0` shows if FujiNet is connected.
 
 **Idle:** a STATUS read that finds no byte counts as the guest waiting (`emptyPolls()`). It does not count after a PUTC,
-because a guest that sends reads STATUS before each byte.
+because a guest that sends reads STATUS before each byte. The status registers of the 2SIO follow the same rule. A status read
+also does not count while the channel is full and FujiNet is connected. The guest is then in the middle of printing.
 
 **Properties:**
 
@@ -177,6 +225,8 @@ because a guest that sends reads STATUS before each byte.
 | `port` | `A0` | PIPE PORT switches |
 | `connect` | `null` | none. `CONNECT` sets it |
 | `fdc` | off | FDC switch: the disk controller answers at `08` |
+| `sio` | off | SIO switch: the 2SIO answers |
+| `sioport` | `14` | 2SIO PORT switches |
 | `rom` | off | ROM switch: the boot page answers |
 | `page` | `FF00` | BOOT PAGE switches |
 | `phantom` | off | PHA switch |
@@ -189,9 +239,9 @@ because a guest that sends reads STATUS before each byte.
 ### Reset
 
 - `Reset::PowerOn` (POC\*, cold): empties the pipe and sets TICK to 0. The disk controller forgets its tracks and mounts,
-  and each head is at track 0.
-- `Reset::Bus` (RESET\*, warm): empties the pipe and deselects the drive. TICK, the tracks in memory and the mounts
-  continue.
+  and each head is at track 0. The 2SIO is cleared.
+- `Reset::Bus` (RESET\*, warm): empties the pipe and deselects the drive. TICK, the tracks in memory, the mounts and the
+  2SIO do not change.
 
 Both stop a LOAD, turn the boot page on again after a ROMOFF, and arm the power-on jump if `jump` is on. Both keep the
 connection to FujiNet.
@@ -207,6 +257,11 @@ image of the board that is restored.
 The disk registers, the position of each head, the track under the head and each sector that FujiNet does not have yet are
 saved. After RESTORE, the board sends those sectors, reads the other tracks again, and checks each mount. If the
 connection is still being made, the sectors wait for it. If there is no FujiNet, they are lost, and the board says so.
+
+The two control registers of the 2SIO and the bytes that wait in both directions are saved. A printer packet that FujiNet
+already has is not sent again.
+
+A block that is off in the board that is restored takes nothing from the snapshot.
 
 ## Quirks reproduced
 
@@ -224,10 +279,27 @@ connection is still being made, the sectors wait for it. If there is no FujiNet,
 | RESET\* deselects the drive, and keeps the tracks and the mounts | A guest after RESET finds a drive that it did not select |
 | **A write that FujiNet refuses is lost, and the guest is not told.** So is a write to a read-only image, because the firmware does not use the write-protect bit | The guest sees an error that the real board never gives |
 | **A write is lost if no sector read, step or select ends it before the drive is idle:** 1.3 s with the head unloaded, 1.6 s on a minidisk | The disk has data that the real board would not have sent |
+| A master reset of the 2SIO loses no byte, and RESET\* does not change the 2SIO | A guest that starts its console code again loses a line that it has printed |
+| **A printer packet that FujiNet refuses, or does not answer in 2 s, is lost, and the guest is not told** | The guest sees an error that the real board never gives |
+| Bytes from the modem are lost when 1024 wait | A program with no flow control works here and fails on the real board |
 
 ## Limitations and deliberate departures
 
-- **The 2SIO at `14` is missing.**
+- **Modem commands that a person types do not work with `fujinet-pc`.** Each key becomes one packet, and `fujinet-pc` takes
+  each packet as a whole command. It also prints no `OK`. This is
+  [reported to the project](https://github.com/FujiNetWIFI/fujinet-firmware/issues/1906). A program that sends a whole line at a time works.
+  `fujinet-pc` prints `CONNECT 115200` about 1 s after it dials, and `NO CARRIER` when the other end ends the call.
+- **A guest cannot end a call with `fujinet-pc`.** `+++` and `ATH` go to the other end as data. The other end must end the call.
+  After that, the guest can dial again.
+- **A printer packet of 256 bytes is lost in `fujinet-pc`.** It answers ACK and prints nothing, because it keeps the length in one
+  byte. The guest makes such a packet when it prints 256 bytes with no line feed and no pause of 50 ms. The board sends
+  the packet as the real board does.
+- **A text of more than 1024 bytes that arrives at once is lost in part**, also when the guest reads without a pause. A server that
+  sent 8000 bytes at 10 KB in a second lost none.
+- **Packets of the 2SIO are not joined.** On the real board, a packet can grow while the link is busy. Here a pause always ends
+  it.
+- **Bytes that the 2SIO loses give a message to the operator**, with the number of bytes and the cause. The board prints at
+  most one message in a second for each cause. No message appears for bytes that are lost while altairsim ends.
 - **A written sector that is lost gives a message to the operator**, with the drive, the track, the sector and the cause.
   The real board has nobody to tell. No message appears for a sector that is lost while altairsim ends.
 - **The motor of a minidisk does not stop while the board waits for FujiNet.** The real board counts that time too. With
@@ -256,7 +328,7 @@ connection is still being made, the sectors wait for it. If there is no FujiNet,
 - **`DUMP` and `EXAMINE` use up the reads of the power-on jump**, because they read the bus, as a front panel does. RESET arms
   the jump again. While it waits, a look at memory without a bus cycle gives the next byte of the jump at every
   address. `DISASM` then shows `C3` everywhere.
-- **Modem data from FujiNet is dropped**, because there is no 2SIO to give it to.
+- **With `sio=off`, modem data from FujiNet is dropped.**
 - **The real board pulls PRDY for a short time on each access.** The board here adds no wait states. No measurement
   of that time exists.
 - **GETC reads `00` before the first byte.** The sources do not give a value.
@@ -271,12 +343,13 @@ connection is still being made, the sectors wait for it. If there is no FujiNet,
 
 `tests/test_fujinet_link.cpp` tests the frames and the rules of the link against the test vectors in the reference
 file. `tests/test_fujinet_disk.cpp` tests the disk registers, the tracks in memory and the snapshot with no bus and no
-link. `tests/test_fujinet.cpp` tests the ports with bus cycles: each STATUS bit, the full queue, FLUSH and its order,
+link. `tests/test_fujinet_serial.cpp` tests the registers and the packets of the 2SIO in the same way. `tests/test_fujinet.cpp` tests the ports with bus cycles: each STATUS bit, the full queue, FLUSH and its order,
 TICK, RESET and POWER, the snapshot, and the calls after a lost connection. One test uses a real socket. The boot page
 is checked at several addresses and ports against its own 8080 code, and each LOAD against the stored image. In one
 test, an 8080 runs the page, and the test compares the RAM with the image, byte for byte. For the disk controller it
 tests each request byte for byte, reads and writes sectors through the ports, and ends the machine in each way with a
-sector not sent. An 8080 also runs page+3 and the loader, and boots an 8-inch disk and a minidisk that the test makes.
+sector not sent. For the 2SIO it tests each packet byte for byte, the messages about lost bytes, and a printer with
+no FujiNet. It also ends the machine in each way with bytes not sent. An 8080 also runs page+3 and the loader, and boots an 8-inch disk and a minidisk that the test makes.
 
 **A real `fujinet-pc`** (RS232 build for macOS, version `v1.6-660a91b92`) was tested by hand on 2026-12-30. An 8080 program
 under CP/M sent command `C4h` to device `70h` and printed the version from the reply. The text was the same as the
@@ -324,6 +397,27 @@ All three gave the same result in each test, unless the table says which disk wa
 
 A delay was then added to each reply of `fujinet-pc`. With no speed limit, CP/M started with 1 ms for each sector, and gave
 `Bad Sector` with 5 ms. At 2 MHz, it started with 5, 20 and 40 ms, the longest delay in the test. See Limitations.
+
+The 2SIO was tested by hand with the same `fujinet-pc` on the same day, on the `default` machine with `sio=on`. `PRNTEST` and
+`MDMTEST` are the test programs of the FujiNet project. The other programs were written for these tests. Each test ran
+with no speed limit and at 2 MHz, with the same results unless the table says so:
+
+| Test | Result |
+|---|---|
+| `PRNTEST` | The web page of `fujinet-pc` gave the line |
+| A text of 6400 bytes to the printer | The page had the same text, byte for byte |
+| A last line with no line feed, then altairsim ended at once | The page had the line |
+| 2048 bytes of all values to the printer | The three packets of 256 bytes were not on the page. The other bytes were right. See Limitations |
+| `MDMTEST` with a TCP echo server | `MDMTEST PASS`. The server had the 64 bytes, and then `+++ATH`. See Limitations |
+| `MDMTEST` with a port that nobody answers | `MDMTEST FAIL 3`: no echo came |
+| 8000 bytes from the server at 10 KB in a second | All of them. The server ended the call, and a second call worked |
+| 800 bytes from the server, read after 3 s | All of them |
+| 5000 bytes, read after 3 s | The first 1024, then the overrun bit. The message to the operator gave the number of the other bytes |
+| 20,000 bytes at once, read without a pause | 1040 bytes at 2 MHz, 1173 with no speed limit. The message gave the number of the other bytes |
+| CP/M from slot 1. One program reads a file, sends it to the echo server, compares it, prints it and writes it to a second file | The page, the server and the second file all had the same 12,800 bytes. `DIR` and a `PIP` copy worked after it |
+| `fujinet-pc` stopped with SIGSTOP for 1 s while the guest printed 19,200 bytes | The guest waited. The page had the whole text |
+| Stopped for 5 s | One message said that a line was lost, because its answer came too late. The page had the whole text |
+| Ended, then started again. With no speed limit, it ended before the print started | The guest waited. The new page had all that the guest printed after `fujinet-pc` ended |
 
 ## References
 
