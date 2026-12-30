@@ -435,21 +435,21 @@ void FujiNetBoard::askDisk(bool idle) {
     const std::optional<FujiDisk::Request> r = disk_.next(idle, hostNs());
     if (!r) return;
 
-    using Kind = FujiDisk::Request::Kind;
-    const Kind kind = r->kind;
+    using Ask = FujiDisk::Request::Kind;
+    const Ask kind = r->kind;
 
     // The sector number, low byte first, and for a write the data.
     std::array<uint8_t, 4 + FujiDisk::kSector> body{};
     for (unsigned i = 0; i < 4; ++i) body[i] = static_cast<uint8_t>(r->block >> (8 * i));
     std::copy(r->data.begin(), r->data.end(), body.begin() + 4);
-    const size_t  n   = kind == Kind::Geometry ? 0 : kind == Kind::Read ? 4 : body.size();
-    const uint8_t cmd = kind == Kind::Geometry ? kCmdPercom : kind == Kind::Read ? kCmdRead : kCmdWrite;
+    const size_t  n   = kind == Ask::Geometry ? 0 : kind == Ask::Read ? 4 : body.size();
+    const uint8_t cmd = kind == Ask::Geometry ? kCmdPercom : kind == Ask::Read ? kCmdRead : kCmdWrite;
 
     std::string what;
     if (auto* dc = debugChannel(); dc && dc->on(DISK)) {
-        what = (kind == Kind::Geometry ? "mount check drive=" : kind == Kind::Read ? "read drive=" : "write drive=") +
+        what = (kind == Ask::Geometry ? "mount check drive=" : kind == Ask::Read ? "read drive=" : "write drive=") +
                std::to_string(r->drive);
-        if (kind != Kind::Geometry)
+        if (kind != Ask::Geometry)
             what += " track=" + std::to_string(r->track) + " sector=" + std::to_string(r->sector);
         dbg::line(*dc) << what << "\n";
     }
@@ -458,7 +458,7 @@ void FujiNetBoard::askDisk(bool idle) {
         const bool good = p && p->command == fujibus::kAck;
         if (!good && !what.empty())
             dbg::line(*debugChannel()) << what << (p ? ": refused\n" : ": no reply\n");
-        if (good && kind == Kind::Read) rxBytes_ += p->payload.size();
+        if (good && kind == Ask::Read) rxBytes_ += p->payload.size();
         disk_.reply(good, p ? std::span<const uint8_t>(p->payload) : std::span<const uint8_t>(), hostNs());
     };
     link_.boardRequest(static_cast<uint8_t>(kDevDrive + r->drive), cmd, n ? kOneLong : 0,
