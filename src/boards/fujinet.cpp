@@ -1,6 +1,7 @@
 #include "boards/fujinet.h"
 
 #include "core/bus.h"
+#include "core/roms.h"
 #include "core/statefile.h"
 #include "core/value.h"
 #include "host/endpoint.h"
@@ -9,6 +10,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <fstream>
+#include <iterator>
 #include <span>
 #include <utility>
 
@@ -29,7 +32,31 @@ constexpr uint8_t kSignature = 0x2C;
 constexpr uint8_t kRxReady   = 0x80;
 constexpr uint8_t kTxFull    = 0x01;
 
-constexpr uint8_t kCtlFlush = 0x08;
+constexpr uint8_t kCtlFlush  = 0x08;
+constexpr uint8_t kCtlRomOff = 0x10;
+constexpr uint8_t kCtlLoad   = 0x20;  // | the image, 0-7
+
+// THE LOAD STREAM: ten header bytes, then the image. An image that holds the text FNS1 gets the
+// switches in the five bytes after it.
+constexpr size_t  kLoadHeader  = 10;
+constexpr uint8_t kLoadPhantom = 0x01;
+constexpr uint8_t kLoadNone    = 0x80;  // no such image
+constexpr char    kInfoMark[]  = {'F', 'N', 'S', '1'};
+constexpr size_t  kInfoSize    = 5;
+constexpr uint8_t kNoImage     = 0xFF;  // in a snapshot: nothing is loading
+
+// THE BOOT PAGE IS STORED FOR PAGE FF AND PIPE A0. These are the bytes that hold one of the two,
+// from roms/FUJI-BOOTPAGE/bootpage-s100.sites. The board adds the difference to each.
+constexpr uint8_t kBuiltPage = 0xFF;
+constexpr uint8_t kBuiltPipe = 0xA0;
+constexpr uint8_t kPageSites[] = {2,  5,  10, 21, 30, 39,  48,  57,  66,
+                                  75, 83, 91, 99, 106, 111, 117, 125, 131};
+constexpr uint8_t kPipeSites[] = {15, 17, 23, 26, 32, 35, 41, 44, 50,  53,  59, 62,
+                                  68, 71, 77, 79, 85, 87, 93, 95, 101, 113, 119};
+
+const std::vector<std::string> kConsoles{"2sio", "88sio", "sio2"};  // C1 C0 = 0, 1, 2
+
+constexpr int kJumpReads = 3;  // JMP and its address
 
 }  // namespace
 
@@ -37,6 +64,13 @@ void FujiNetBoard::setResolver(EndpointResolver r) { g_resolver = std::move(r); 
 
 FujiNetBoard::FujiNetBoard() : stream_(std::make_unique<NullStream>()) {
     tickZero_ = hostNs();
+    burnPage();
+    images_[0].at = 0x0100;
+    images_[1].at = 0x4C00;
+    std::string err;
+    for (const auto& [img, name] : {std::pair{&images_[0], "builtin:fuji-config"},
+                                    std::pair{&images_[1], "builtin:fuji-loader"}})
+        if (!readImage(*img, name, err)) log_.push_back(err);
 }
 
 // Out of line: ByteStream is complete here.
@@ -53,11 +87,76 @@ void FujiNetBoard::setHostNs(std::function<uint64_t()> f) {
 
 bool FujiNetBoard::decodes(const BusCycle& c) const {
     if (!enabled_) return false;
+    if (c.type == Cycle::MemRead) {
+        uint8_t v = 0;
+        return memByte(c.addr, v);
+    }
     if (c.type != Cycle::IoRead && c.type != Cycle::IoWrite) return false;
     return (c.port() & 0xFC) == port_;
 }
 
+// PHANTOM* goes with the reads that this board answers, and with nothing else. A write to the page
+// belongs to the RAM below.
+bool FujiNetBoard::assertsPhantom(const BusCycle& c) const {
+    uint8_t v = 0;
+    return enabled_ && phantom_ && c.type == Cycle::MemRead && memByte(c.addr, v);
+}
+
+// decodes(), read() and peek() all ask here, so they cannot disagree. Nothing moves: the count of
+// the jump is in snoop().
+//
+// THE JUMP DOES NOT LOOK AT THE ADDRESS. The first three memory reads after RESET* get it, wherever
+// they are, and with the boot page switched off too.
+bool FujiNetBoard::memByte(uint16_t addr, uint8_t& out) const {
+    if (jumpLeft_ > 0) {
+        const std::array<uint8_t, kJumpReads> jmp{0xC3, 0x00, static_cast<uint8_t>(page_ >> 8)};
+        out = jmp[static_cast<size_t>(kJumpReads - jumpLeft_)];
+        return true;
+    }
+    if (rom_ && !romOff_ && (addr & 0xFF00) == page_) {
+        out = boot_[addr & 0xFF];
+        return true;
+    }
+    return false;
+}
+
+bool FujiNetBoard::peek(uint16_t addr, uint8_t& out) const { return enabled_ && memByte(addr, out); }
+
+void FujiNetBoard::snoop(const BusCycle& c) {
+    if (c.type != Cycle::MemRead || jumpLeft_ == 0) return;
+    --jumpLeft_;
+    if (jumpLeft_ == 0) decodeChanged();
+}
+
+// The switch turned off takes back a jump that has not happened yet.
+void FujiNetBoard::configChanged() {
+    if (!jump_) jumpLeft_ = 0;
+    Board::configChanged();
+}
+
+void FujiNetBoard::burnPage() {
+    Image       img;
+    std::string err;
+    boot_.fill(0xFF);
+    const BuiltinRom* rom = findRom("fuji-bootpage");
+    if (!rom || !decodeRom(*rom, 0, img, err)) {
+        log_.push_back("the boot page is missing from this build. " + err);
+        return;
+    }
+    for (const auto& [a, b] : img.bytes)
+        if (a < boot_.size()) boot_[a] = b;
+    const int page = (page_ >> 8) - kBuiltPage;
+    const int pipe = port_ - kBuiltPipe;
+    for (const uint8_t at : kPageSites) boot_[at] = static_cast<uint8_t>(boot_[at] + page);
+    for (const uint8_t at : kPipeSites) boot_[at] = static_cast<uint8_t>(boot_[at] + pipe);
+}
+
 uint8_t FujiNetBoard::read(const BusCycle& c) {
+    if (c.type == Cycle::MemRead) {
+        uint8_t v = 0xFF;
+        memByte(c.addr, v);
+        return v;
+    }
     switch (c.port() & 3) {
     case 0: return getc();
     case 1: return status();
@@ -79,6 +178,7 @@ uint8_t FujiNetBoard::getc() {
         last_ = toGuest_.front();
         toGuest_.pop_front();
         ++rxBytes_;
+        topUp();
     }
     return last_;
 }
@@ -110,22 +210,130 @@ void FujiNetBoard::putc(uint8_t b) {
 }
 
 void FujiNetBoard::control(uint8_t v) {
-    if (v != kCtlFlush) return;
+    if (v == kCtlRomOff) {
+        romOff_ = true;
+        decodeChanged();
+        return;
+    }
+    if (v == kCtlFlush) mark(kFlush);
+    if ((v & 0xF8) == kCtlLoad) mark(static_cast<Entry>(kLoad | (v & 7)));
+}
+
+void FujiNetBoard::mark(Entry e) {
+    stopLoad();
     toGuest_.clear();
     if (toFuji_.size() < kQueue) {
-        toFuji_.push_back(kFlush);
-        ++flushes_;
+        toFuji_.push_back(e);
+        ++marks_;
     }
     feed();
+}
+
+// ---- LOAD ----
+
+bool FujiNetBoard::readImage(BootImage& img, const std::string& mount, std::string& err) const {
+    std::vector<uint8_t> raw;
+    if (mount.rfind("builtin:", 0) == 0) {
+        const BuiltinRom* rom = findRom(mount.substr(8));
+        if (!rom) {
+            err = "no built-in ROM named '" + mount.substr(8) + "'. SHOW ROMS lists them.";
+            return false;
+        }
+        raw.assign(rom->data, rom->data + rom->size);
+    } else {
+        const std::string file = resolvePath(mount);
+        std::ifstream     f(file, std::ios::binary);
+        if (!f) {
+            err = "cannot open '" + file + "'" + pathNote(mount);
+            return false;
+        }
+        raw = std::vector<uint8_t>((std::istreambuf_iterator<char>(f)),
+                                   std::istreambuf_iterator<char>());
+    }
+    if (raw.empty()) {
+        err = mount + ": no bytes";
+        return false;
+    }
+    if (looksLikeHex(raw) || looksLikeSrec(raw)) {
+        err = mount + ": this is a HEX or S-record file. LOAD needs a binary file";
+        return false;
+    }
+    if (img.at + raw.size() > 0x10000) {
+        err = mount + ": too long. The image loads at " + Value::ofInt(img.at).text(16) +
+              " and must end at or below FFFF";
+        return false;
+    }
+    img.mount = mount;
+    img.bytes = std::move(raw);
+    return true;
+}
+
+// The header and the switches are as they are now. A switch that moves later is for the next LOAD.
+void FujiNetBoard::startLoad(int n) {
+    const auto       which = static_cast<size_t>(n);
+    const BootImage* img   = which < images_.size() ? &images_[which] : nullptr;
+    if (img && img->bytes.empty()) img = nullptr;
+
+    const size_t  len     = img ? img->bytes.size() : 0;
+    const int     at      = img ? img->at : 0;
+    const uint8_t pipe    = static_cast<uint8_t>(port_);
+    const uint8_t page    = static_cast<uint8_t>(page_ >> 8);
+    const uint8_t phantom = phantom_ ? kLoadPhantom : 0;
+
+    const std::array<uint8_t, kLoadHeader> head{
+        static_cast<uint8_t>(len),
+        static_cast<uint8_t>(len >> 8),
+        static_cast<uint8_t>(at),
+        static_cast<uint8_t>(at >> 8),
+        static_cast<uint8_t>(at),
+        static_cast<uint8_t>(at >> 8),
+        pipe,
+        page,
+        console_,
+        static_cast<uint8_t>(phantom | (img ? 0 : kLoadNone)),
+    };
+    loading_ = n;
+    loadAt_  = 0;
+    load_    = std::vector<uint8_t>(kLoadHeader + len);
+    std::copy(head.begin(), head.end(), load_.begin());
+    if (!img) return;
+
+    const auto body = load_.begin() + static_cast<std::ptrdiff_t>(kLoadHeader);
+    std::copy(img->bytes.begin(), img->bytes.end(), body);
+    const auto found = std::search(body, load_.end(), std::begin(kInfoMark), std::end(kInfoMark));
+    // The last byte is the sectors per track of drive 0. 0 = not known: there is no controller yet.
+    const std::array<uint8_t, kInfoSize> info{pipe, page, console_, phantom, 0};
+    if (static_cast<size_t>(load_.end() - found) >= std::size(kInfoMark) + kInfoSize)
+        std::copy(info.begin(), info.end(),
+                  found + static_cast<std::ptrdiff_t>(std::size(kInfoMark)));
+}
+
+void FujiNetBoard::stopLoad() {
+    loading_ = -1;
+    load_.clear();
+    loadAt_ = 0;
+}
+
+// While an image is on its way, GETC is kept full. So a reply from FujiNet finds no room, and
+// comes after the image.
+void FujiNetBoard::topUp() {
+    if (loading_ < 0) return;
+    while (loadAt_ < load_.size() && toGuest_.size() < kQueue)
+        toGuest_.push_back(load_[loadAt_++]);
+    if (loadAt_ >= load_.size()) stopLoad();
 }
 
 void FujiNetBoard::feed() {
     while (!toFuji_.empty() && link_.guestReady()) {
         const Entry e = toFuji_.front();
         toFuji_.pop_front();
-        if (e == kFlush) {
-            --flushes_;
+        if (e > 0xFF) {
+            --marks_;
             link_.guestFlush();
+            if (e & kLoad) {
+                startLoad(e & 7);
+                topUp();
+            }
         } else {
             link_.guestByte(static_cast<uint8_t>(e));
         }
@@ -135,9 +343,9 @@ void FujiNetBoard::feed() {
 void FujiNetBoard::takeReply() {
     std::array<uint8_t, fujibus::kFrameMax> buf{};
 
-    // The guest has asked for a FLUSH that is still in the queue, behind a frame that waits for
-    // the link. A reply that comes now is older than the FLUSH.
-    if (flushes_ > 0) {
+    // The guest has asked for a FLUSH or a LOAD that is still in the queue, behind a frame that
+    // waits for the link. A reply that comes now is older than that.
+    if (marks_ > 0) {
         while (link_.guestReply(buf) > 0) {}
         return;
     }
@@ -147,15 +355,21 @@ void FujiNetBoard::takeReply() {
 }
 
 void FujiNetBoard::emptyPipe() {
+    stopLoad();
     toFuji_.clear();
-    flushes_ = 0;
+    marks_ = 0;
     toGuest_.clear();
     link_.guestFlush();
 }
 
-// RESET* AND POC* EMPTY THE PIPE. The connection to FujiNet stays: the ESP32-S3 is not on the bus
-// and does not see either signal.
-void FujiNetBoard::reset(Reset) { emptyPipe(); }
+// RESET* AND POC* EMPTY THE PIPE, turn the boot page on again and arm the power-on jump. The
+// connection to FujiNet stays: the ESP32-S3 is not on the bus and does not see either signal.
+void FujiNetBoard::reset(Reset) {
+    emptyPipe();
+    romOff_   = false;
+    jumpLeft_ = jump_ ? kJumpReads : 0;
+    decodeChanged();
+}
 
 void FujiNetBoard::power() {
     emptyPipe();
@@ -306,6 +520,7 @@ std::vector<Property> FujiNetBoard::properties() {
                 return false;
             }
             port_ = static_cast<uint16_t>(v.i());
+            burnPage();
             return true;
         };
         p.push_back(std::move(x));
@@ -319,12 +534,82 @@ std::vector<Property> FujiNetBoard::properties() {
         x.set  = [this](const Value& v, std::string& err) { return applyEndpoint(v.s(), err); };
         p.push_back(std::move(x));
     }
+    const auto onOff = [&p](const char* name, const char* help, bool& sw) {
+        Property x;
+        x.name = name;
+        x.help = help;
+        x.kind = Kind::Bool;
+        x.get  = [&sw] { return Value::ofBool(sw); };
+        x.set  = [&sw](const Value& v, std::string&) {
+            sw = v.b();
+            return true;
+        };
+        p.push_back(std::move(x));
+    };
+    onOff("rom", "ROM switch: the boot page answers memory reads", rom_);
+    {
+        Property x;
+        x.name  = "page";
+        x.help  = "BOOT PAGE switches: where the 256-byte boot page is. A multiple of 100";
+        x.kind  = Kind::Int;
+        x.radix = 16;
+        x.min   = 0;
+        x.max   = 0xFF00;
+        x.get   = [this] { return Value::ofInt(page_); };
+        x.set   = [this](const Value& v, std::string& err) {
+            if (v.i() & 0xFF) {
+                err = "the BOOT PAGE switches set A8-A15, so the page starts at a multiple of 100 "
+                      "(FF00, FE00, ...)";
+                return false;
+            }
+            page_ = static_cast<uint16_t>(v.i());
+            burnPage();
+            return true;
+        };
+        p.push_back(std::move(x));
+    }
+    onOff("phantom", "PHA switch: pull PHANTOM* while the board answers a memory read", phantom_);
+    onOff("jump", "POJ switch: after RESET, the first three memory reads give a jump to the boot page",
+          jump_);
+    {
+        Property x;
+        x.name = "console";
+        x.help = "C1 C0 switches: the console that CONFIG and the loader use. 2sio (at 10), 88sio "
+                 "(at 00) or sio2 (IMSAI SIO-2, at 02). The board itself does not use it";
+        x.kind    = Kind::Enum;
+        x.choices = kConsoles;
+        x.get     = [this] { return Value::ofStr(kConsoles[console_]); };
+        x.set     = [this](const Value& v, std::string&) {
+            for (size_t i = 0; i < kConsoles.size(); ++i)
+                if (v.s() == kConsoles[i]) console_ = static_cast<uint8_t>(i);
+            return true;
+        };
+        p.push_back(std::move(x));
+    }
+    const auto image = [this, &p](const char* name, const char* help, BootImage& img) {
+        Property x;
+        x.name = name;
+        x.help = help;
+        x.kind = Kind::Str;
+        x.get  = [&img] { return Value::ofStr(img.mount); };
+        x.set  = [this, &img](const Value& v, std::string& err) {
+            return readImage(img, v.s(), err);
+        };
+        p.push_back(std::move(x));
+    };
+    image("config", "What boot page +0 loads at 0100: builtin:<name> or a binary file", images_[0]);
+    image("loader", "What boot page +3 loads at 4C00: builtin:<name> or a binary file", images_[1]);
     return p;
 }
 
 std::vector<std::string> FujiNetBoard::statusLines() const {
-    if (!plugged()) return {"FujiNet: not connected"};
-    return {link_.connected() ? "FujiNet: connected" : "FujiNet: no answer"};
+    std::vector<std::string> s;
+    s.push_back(!plugged()           ? "FujiNet: not connected"
+                : link_.connected() ? "FujiNet: connected"
+                                    : "FujiNet: no answer");
+    if (rom_ && romOff_) s.push_back("boot page: turned off by the guest, until RESET");
+    if (jumpLeft_ > 0) s.push_back("power-on jump: waits for the next memory read");
+    return s;
 }
 
 std::vector<UnitDef> FujiNetBoard::units() const {
@@ -346,6 +631,12 @@ std::vector<MapEntry> FujiNetBoard::ioMap() const {
     };
 }
 
+std::vector<MapEntry> FujiNetBoard::memMap() const {
+    if (!rom_) return {};
+    return {{page_, static_cast<uint32_t>(page_) + 0xFF, "read",
+             "FujiNet boot page (off after ROMOFF, until RESET)"}};
+}
+
 std::vector<std::string> FujiNetBoard::drainLog() {
     std::vector<std::string> out;
     for (auto& l : log_) out.push_back(id + ": " + std::move(l));
@@ -356,7 +647,9 @@ std::vector<std::string> FujiNetBoard::drainLog() {
 // ---- SNAPSHOT and RESTORE ----
 //
 // The queues and the counter travel. A request that is with FujiNet does not, and neither does a
-// frame that the guest has only half written: the guest times out and asks again.
+// frame that the guest has only half written: the guest times out and asks again. The boot page is
+// the switches' and does not travel, but ROMOFF and the count of the jump do. A LOAD that is not
+// finished goes on: its place travels, and the image comes from the board that is restored.
 
 void FujiNetBoard::serialize(StateWriter& w) const {
     Board::serialize(w);
@@ -366,6 +659,10 @@ void FujiNetBoard::serialize(StateWriter& w) const {
     for (const uint8_t b : toGuest_) w.u8(b);
     w.u8(last_);
     w.u8(tick());
+    w.boolean(romOff_);
+    w.u8(static_cast<uint8_t>(jumpLeft_));
+    w.u8(loading_ < 0 ? kNoImage : static_cast<uint8_t>(loading_));
+    w.u32(static_cast<uint32_t>(loadAt_));
 }
 
 void FujiNetBoard::deserialize(StateReader& r) {
@@ -374,11 +671,21 @@ void FujiNetBoard::deserialize(StateReader& r) {
     for (size_t n = r.u16(); n > 0 && r.ok(); --n) {
         const Entry e = r.u16();
         toFuji_.push_back(e);
-        if (e == kFlush) ++flushes_;
+        if (e > 0xFF) ++marks_;
     }
     for (size_t n = r.u16(); n > 0 && r.ok(); --n) toGuest_.push_back(r.u8());
     last_     = r.u8();
     tickZero_ = hostNs() - r.u8() * FujiLink::kMs;
+    romOff_   = r.boolean();
+    jumpLeft_ = std::min<int>(r.u8(), kJumpReads);
+
+    const uint8_t image = r.u8();
+    const size_t  at    = r.u32();
+    if (r.ok() && image != kNoImage) {
+        startLoad(image & 7);
+        loadAt_ = std::min(at, load_.size());
+    }
+    decodeChanged();
 }
 
 }  // namespace altair

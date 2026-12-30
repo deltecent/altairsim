@@ -15,6 +15,7 @@ LICENSE                  the MIT license of altairsim.
 LICENSE-SDL3             the license of SDL3, which is built into the program.
 LICENSE-MAME-HD63484     the notice for the source of the HD63484 model's structure (MAME).
 LICENSE-MAME-VOTRAX      the notice for the source of the Votrax SC-01 data (MAME).
+LICENSE-FUJINET          the license of the FujiNet programs that are built into the program.
 examples/                machines that boot, with their media.
 hostbridge/              the host bridge utilities: source, HEX and COM.
 tools/                   scripts that show a mirror, and scripts that open LBR files.
@@ -45,7 +46,8 @@ the package as `LICENSE-SDL3`. `LICENSE-MAME-HD63484` is in the package for a si
 model of the HD63484 video controller uses the structure of the MAME model, and the MAME license
 tells you to keep its notice with that code. `LICENSE-MAME-VOTRAX` is there because the Votrax SC-01
 speech chip uses data from the MAME model: the contents of the chip's ROM and the values that
-only the chip's die shows.
+only the chip's die shows. `LICENSE-FUJINET` is the GNU General Public License. It covers three
+programs of the FujiNet project that run on the simulated machine, and it tells you where their source is.
 
 The **Developer Guide** is not in the package. It is with the source, at the address in
 [What is not in the package: the source](#what-is-not-in-the-package-the-source). You need it
