@@ -110,6 +110,8 @@ void test_mds();
 void test_northstar();
 void test_fpb();
 void test_fdcplus();
+void test_fujinet_link();
+void test_fujinet();
 void test_hdsk();
 void test_icom();
 void test_dualsd();

@@ -126,6 +126,7 @@ and within a group the boards are in **alphabetical order**.
 |---|---|
 | [`fp`](#fp) | Altair front panel: the SENSE switches at IN 0FFH |
 | [`fpb`](#fpb) | North Star FPB-A: BCD floating point arithmetic board |
+| [`fujinet`](#fujinet) | FujiNet S-100 board: the FujiBus pipe to FujiNet |
 | [`hostbridge`](#hostbridge) | Host Bridge: file transfer to the host (not a period board) |
 | [`rtc100`](#rtc100) | SciTronics RTC-100: battery-backed clock/calendar |
 | [`ss1`](#ss1) | CompuPro System Support 1: interrupts, timer, clock, serial |
@@ -1852,6 +1853,26 @@ North Star FPB-A: a hardware floating point board that adds, subtracts, multipli
 | Key | Kind | Default | Legal | Meaning |
 |---|---|---|---|---|
 | `base` | int | `0xDFF0` | `0xFF0` .. `0xFFF0` | The first address of the 16-byte block (jumpers 15..12 set A15..A12): 0FF0, 1FF0 ... FFF0. A read with A1 set is RESTART (+2, +6, +A, +E), and a read with A0 set is DATAIN (+1, +5, +9, +D). +3, +7, +B and +F are both. Default DFF0 |
+
+
+### `fujinet`
+
+FujiNet S-100 board, Rev0. Only its FujiBus pipe is emulated: four ports from BASE (default A0) that carry packets between the guest and FujiNet. PUTC/GETC at +0, STATUS/CONTROL at +1, a 1 kHz counter at +2; +3 reads FF. CONNECT the unit 'link' to a running fujinet-pc, for example socket:127.0.0.1:1995. The board calls again when the connection is lost. No interrupts
+
+**Units:** `link` (serial, CONNECT)
+
+#### Board properties
+
+| Key | Kind | Default | Legal | Meaning |
+|---|---|---|---|---|
+| `port` | int | `0xA0` | `0x0` .. `0xFC` | PIPE PORT switches: the first of the four pipe ports. A multiple of 4 |
+| `connect` | string | `null` | text | Where FujiNet is, for example socket:127.0.0.1:1995 (CONNECT sets this) |
+
+#### Unit `link` — `[board.unit.link]`
+
+| Key | Kind | Default | Legal | Meaning |
+|---|---|---|---|---|
+| `title` | string |  | text | Name of a terminal window on this unit. Empty means the unit's address |
 
 
 ### `hostbridge`

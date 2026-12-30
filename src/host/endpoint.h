@@ -61,6 +61,11 @@ std::function<std::unique_ptr<ByteStream>(const std::string&, std::string&)> reb
 bool parsePort(const std::string& s, uint16_t& out);
 bool parseHostPort(const std::string& spec, std::string& host, uint16_t& port, std::string& err);
 
+// True when the spec makes one plain call out: `socket:HOST:PORT` or `telnet:HOST:PORT`. Such a
+// line does not call again by itself, so a board that wants to stay connected opens the spec
+// again. False with a `|` tap, because opening a capture again starts its log file over.
+bool endpointDialsOut(const std::string& spec);
+
 // The spec with its grammar words in lower case: the scheme (`SOCKET:2323`, `Loopback`,
 // `IN:tape.tap`) and the `?key=value` options (`?FMT=Text`). A path, a host, a device and a
 // pty link keep their case -- they are the host's, not ours. resolveEndpoint() and

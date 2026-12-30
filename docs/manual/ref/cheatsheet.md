@@ -236,6 +236,7 @@ Type the part before the bracket.
 |---|---|
 | `fp` | Altair front panel: the SENSE switches at IN 0FFH |
 | `fpb` | North Star FPB-A: BCD floating point arithmetic board |
+| `fujinet` | FujiNet S-100 board: the FujiBus pipe to FujiNet |
 | `hostbridge` | Host Bridge: file transfer to the host (not a period board) |
 | `rtc100` | SciTronics RTC-100: battery-backed clock/calendar |
 | `ss1` | CompuPro System Support 1: interrupts, timer, clock, serial |

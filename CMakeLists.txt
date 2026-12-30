@@ -540,6 +540,11 @@ add_library(altair_core STATIC
   src/boards/farmtek-fdcplus.cpp
   # ...and drive type 5, the 1.5 MB floppy: a whole track per read, one byte every 16 us.
   src/boards/farmtek-fdcplus-hdf.cpp
+  # The FujiNet S-100 board's link to FujiNet: FujiBus packets in SLIP frames, one request at a
+  # time. It has no bus and no socket in it. See src/boards/fujinet-link.h.
+  src/boards/fujinet-link.cpp
+  # ...and the board itself: the pipe ports, their queues and the endpoint.
+  src/boards/fujinet.cpp
   # The 88-HDSK Datakeeper hard disk -- a "controller does the work" card (Board
   # directly, not HardSectorFdc): it decodes A0h-A7h and serves 256-byte sectors from
   # a linear .DSK through a command/handshake protocol. See src/boards/mits-88hdsk.h.
@@ -987,6 +992,8 @@ add_executable(altair_tests
   tests/test_northstar.cpp
   tests/test_fpb.cpp
   tests/test_fdcplus.cpp
+  tests/test_fujinet_link.cpp
+  tests/test_fujinet.cpp
   tests/test_hdsk.cpp
   tests/test_icom.cpp
   tests/test_dualsd.cpp

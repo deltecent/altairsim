@@ -179,6 +179,14 @@ bool isMirrorSink(const std::string& path) {
     return false;
 }
 
+bool endpointDialsOut(const std::string& spec) {
+    if (spec.find('|') != std::string::npos) return false;
+    const std::string s = canonicalEndpoint(spec);
+    if (!hasScheme(s, "socket:") && !hasScheme(s, "telnet:")) return false;
+    // Past the scheme's own colon, a second one is what makes it HOST:PORT.
+    return s.substr(0, s.find('?')).find(':', 7) != std::string::npos;
+}
+
 std::string canonicalEndpoint(const std::string& spec) {
     // The line (left of the first `|`) may be any endpoint. A sink right of a `|` is a
     // mirror (socket:, pty, serial:) or a log FILE -- and a file's name is never folded.

@@ -10,6 +10,7 @@
 #include "boards/mits-88c700.h"
 #include "boards/mits-88lpc.h"
 #include "boards/farmtek-fdcplus.h"
+#include "boards/fujinet.h"
 #include "boards/mits-88pio.h"
 #include "boards/mits-88sio.h"
 #include "boards/mits-frontpanel.h"
@@ -151,6 +152,8 @@ const struct {
     {"northstar", test_northstar},
     {"fpb", test_fpb},
     {"fdcplus", test_fdcplus},
+    {"fujinet_link", test_fujinet_link},
+    {"fujinet", test_fujinet},
     {"hdsk", test_hdsk},
     {"icom", test_icom},
     {"dualsd", test_dualsd},
@@ -252,6 +255,7 @@ int main(int argc, char** argv) {
     altair::FrontPanelBoard::setResolver(altair::resolveEndpoint);
     altair::Ss1Board::setResolver(altair::resolveEndpoint);
     altair::FdcPlusBoard::setResolver(altair::resolveEndpoint);
+    altair::FujiNetBoard::setResolver(altair::resolveEndpoint);
 
     // A graphics board draws into an injected Display; headless tests give it a
     // NullDisplay, so a VDM-1 renders into memory and a test reads the pixels back
