@@ -1,7 +1,7 @@
 # FujiNet S-100 board, Rev0 (`fujinet`)
 
-**Status:** partial. The **FujiBus pipe** and the **boot page**, with its PHANTOM\* and power-on jump switches, are done.
-The disk controller and the 2SIO are not emulated yet. See Limitations.
+**Status:** partial. The **FujiBus pipe**, the **disk controller** and the **boot page**, with its PHANTOM\* and power-on
+jump switches, are done. The 2SIO is not emulated yet. See Limitations.
 
 ## The real hardware
 
@@ -27,6 +27,8 @@ The boot page, CONFIG and the boot loader are three images from the FujiNet proj
 [`roms/FUJI-LOADER`](../../roms/FUJI-LOADER/README.md). Their license is GPL-3.0.
 
 ## Register reference
+
+### Pipe
 
 The pipe has four I/O ports. The first one is at `A0` and must be a multiple of 4.
 
@@ -68,7 +70,7 @@ CONTROL:
 
 Image 0 is CONFIG, at `0100`. Image 1 is the boot loader, at `4C00`. Images 2–7 do not exist. In the image, the board
 replaces the five bytes after the first text `FNS1`: header bytes 6, 7 and 8, the `01` flag, and the sectors per track
-of drive 0. The last one is always 0 here, which means not known.
+of drive 0. The last one is 0 when the board does not know the disk in drive 0. The loader needs it to start a minidisk.
 
 **The boot page** is 256 bytes at `FF00`. It answers memory reads only. A write goes to the RAM at the same address.
 
@@ -80,15 +82,52 @@ of drive 0. The last one is always 0 here, which means not known.
 The guest sends a FujiBus packet in a SLIP frame, and gets the reply the same way. The reference file has the
 format and three test vectors.
 
+### Disk controller
+
+With `fdc=on`, four more ports answer at `08`. The address is fixed. The registers are those of the 88-DCDD. See
+[`mits-dcdd.md`](mits-dcdd.md) for each bit. If the pipe is also at `08`, the disk controller answers.
+
+| Addr | OUT (write) | IN (read) |
+|---|---|---|
+| `08` | select a drive, 0–7. Bit 7 = no drive | status, each bit is 0 when true |
+| `09` | command: step, head, write | sector position: `C0` + sector × 2. Bit 0 is 0 for the one read that starts a sector |
+| `0A` | the next byte of the sector to write | the next byte of the sector |
+| `0B` | no effect | `00` |
+
+Drives 0–7 are FujiNet's disk slots 1–8. The board asks FujiNet for the size of each disk, and takes these two kinds:
+
+| Sectors per track | The drive is |
+|---|---|
+| 32 | an 88-DCDD, an 8-inch drive. The 8 MB image of the FDC+ is one too, with 2048 tracks |
+| 16 | an 88-MDS, a minidisk. Its head is always loaded, and its motor stops 6.4 s after the last use |
+
 ## How it is simulated
 
 - **`FujiLink`** (`src/boards/fujinet-link.*`) has the rules of the link: the frames, the checksum, one request at a time,
   and the timeouts. It has no bus and no socket in it.
-- **`FujiNetBoard`** (`src/boards/fujinet.*`) has the four ports, a queue of 4096 entries in each direction, and the
-  endpoint.
+- **`FujiDisk`** (`src/boards/fujinet-disk.*`) has the registers of the disk controller, the tracks in memory, and the
+  choice of the next request. It has no bus, no socket and no link in it.
+- **`FujiNetBoard`** (`src/boards/fujinet.*`) has the ports, a queue of 4096 entries in each direction, and the
+  endpoint. It carries the requests of `FujiDisk` to `FujiLink`.
 
-The board decodes I/O reads and writes at its four ports. A port access works on the queues only. All host I/O is in
-`pump()`, so the board never makes the processor wait for the network.
+A port access works on memory only. All host I/O is in `pump()`, so the board never makes the processor wait for the
+network.
+
+**The disk controller** keeps 24 tracks in memory. When the guest reads the sector position, the board asks FujiNet for
+the whole track, one sector for each request. A sector starts only after its time has passed and its data has arrived.
+Until then the guest sees no new sector. A slow FujiNet looks like a slow disk.
+
+- A sector that the guest writes goes to FujiNet after the next sector read, step or select. A write that fails is
+  tried 3 more times.
+- A guest and the disk controller take turns on the link when both have a request.
+- A guest command that can change a mount, such as the ones that CONFIG sends, waits until each written sector is
+  with FujiNet. After its reply, the board forgets all tracks and asks for the size of each disk again.
+- `SHOW fuji0` lists each drive that has a disk. `SET fuji0 DEBUG=disk` prints each request to FujiNet.
+- At the end of altairsim, and at POWER, `DISCONNECT`, a new `CONNECT`, `fdc=off` and RESTORE, the board first sends the
+  sectors that are not with FujiNet yet. It waits at most 10 s for this.
+
+**The disk controller has two clocks.** What the guest can measure runs on emulated time: the sector time, the step
+time and the motor of a minidisk. Mount checks, retries and the timeouts of the link run on host time.
 
 **The boot page.** To load CONFIG and start it, add the board with the page on, then run the page:
 
@@ -137,6 +176,7 @@ because a guest that sends reads STATUS before each byte.
 |---|---|---|
 | `port` | `A0` | PIPE PORT switches |
 | `connect` | `null` | none. `CONNECT` sets it |
+| `fdc` | off | FDC switch: the disk controller answers at `08` |
 | `rom` | off | ROM switch: the boot page answers |
 | `page` | `FF00` | BOOT PAGE switches |
 | `phantom` | off | PHA switch |
@@ -148,8 +188,10 @@ because a guest that sends reads STATUS before each byte.
 
 ### Reset
 
-- `Reset::PowerOn` (POC\*, cold): empties the pipe and sets TICK to 0.
-- `Reset::Bus` (RESET\*, warm): empties the pipe. TICK continues.
+- `Reset::PowerOn` (POC\*, cold): empties the pipe and sets TICK to 0. The disk controller forgets its tracks and mounts,
+  and each head is at track 0.
+- `Reset::Bus` (RESET\*, warm): empties the pipe and deselects the drive. TICK, the tracks in memory and the mounts
+  continue.
 
 Both stop a LOAD, turn the boot page on again after a ROMOFF, and arm the power-on jump if `jump` is on. Both keep the
 connection to FujiNet.
@@ -162,6 +204,10 @@ that the guest has only partly sent. After RESTORE, the guest gets no reply to i
 ROMOFF, the count of the power-on jump and the place in a LOAD are saved. The images are not. A LOAD continues with the
 image of the board that is restored.
 
+The disk registers, the position of each head, the track under the head and each sector that FujiNet does not have yet are
+saved. After RESTORE, the board sends those sectors, reads the other tracks again, and checks each mount. If the
+connection is still being made, the sectors wait for it. If there is no FujiNet, they are lost, and the board says so.
+
 ## Quirks reproduced
 
 | Quirk | If you get it wrong |
@@ -173,10 +219,36 @@ image of the board that is restored.
 | ROMOFF lasts until RESET\*, and moving the switches does not end it | The page covers RAM that a guest already uses |
 | The power-on jump ignores the address, and works with the boot page off | A processor that does not start at `0000` does not reach the page |
 | GETC gives the last byte again when it is empty | None known |
+| A written sector goes to FujiNet at the next sector read, step or select, and not at the 137th byte | A sector is sent before the guest has written all of it |
+| A drive that is selected becomes ready when its disk becomes known | The loader selects drive 0 and waits. It never sees a disk that was mounted late |
+| RESET\* deselects the drive, and keeps the tracks and the mounts | A guest after RESET finds a drive that it did not select |
+| **A write that FujiNet refuses is lost, and the guest is not told.** So is a write to a read-only image, because the firmware does not use the write-protect bit | The guest sees an error that the real board never gives |
+| **A write is lost if no sector read, step or select ends it before the drive is idle:** 1.3 s with the head unloaded, 1.6 s on a minidisk | The disk has data that the real board would not have sent |
 
 ## Limitations and deliberate departures
 
-- **The disk controller at `08` and the 2SIO at `14` are missing.** The boot loader starts, but it finds no disk.
+- **The 2SIO at `14` is missing.**
+- **A written sector that is lost gives a message to the operator**, with the drive, the track, the sector and the cause.
+  The real board has nobody to tell. No message appears for a sector that is lost while altairsim ends.
+- **The motor of a minidisk does not stop while the board waits for FujiNet.** The real board counts that time too. With
+  no speed limit, the motor would stop here before a slow sector arrives.
+- **The board forgets the tracks of an idle drive only after the time has passed on both clocks.** With host time alone, a
+  machine that you stop and look at would lose the track under its head.
+- **A disk with another number of sectors per track is seen at once**, when a mount check finds it. The firmware keeps the
+  old tracks. Any other change that you make at FujiNet, such as from its web page, is seen after the drive is idle, as on the
+  real board.
+- **With `fdc=off`, the board does not ask FujiNet for disks.** The real board asks, so LOAD can give the sectors per track
+  there. Here LOAD then gives 0.
+- **Status bit 5 always reads 1.** On the real board it is 0 while the processor has interrupts on. The simulated bus has
+  no PINTE line.
+- **Set `clock_hz` to 2 MHz when the disks are not on the same computer as altairsim.** The CP/M BIOS stops its wait for a
+  sector after 65,536 passes of a loop: 1.4 s at 2 MHz, but a few milliseconds with no speed limit. A FujiNet that needs
+  5 ms for each sector is then too slow, and CP/M prints `Bad Sector`. The FDC+ (`fdcplus`) has the same rule.
+- **The page stays on after the loader starts a disk with `phantom=on`.** This is a fault in the shipped loader,
+  [reported to the project](https://github.com/FujiNetWIFI/fujinet-dbc-clients/issues/10). `OUT A1 10` in the monitor gives the RAM
+  back. A 56K CP/M does not use that RAM.
+- **`08` is also the address of the 88-DCDD (`dcdd`), the 88-MDS (`mds`) and the FDC+ (`fdcplus`).** A machine can have one
+  of them, or `fdc=on`.
 - **A reply that arrives during a LOAD comes after the image.** On the real board it can arrive in the middle of the image.
   No known software sends a request and then reads an image.
 - **Start `fujinet-pc` before you run CONFIG.** A request that CONFIG sends before FujiNet is connected is
@@ -197,11 +269,14 @@ image of the board that is restored.
 
 ## Verification
 
-`tests/test_fujinet_link.cpp` tests the frames and the rules of the link against the test vectors in the reference file.
-`tests/test_fujinet.cpp` tests the ports with bus cycles: each STATUS bit, the full queue, FLUSH and its order, TICK,
-RESET and POWER, the snapshot, and the calls after a lost connection. One test uses a real socket. The boot page is
-checked at several addresses and ports against its own 8080 code, and each LOAD against the stored image. In one test,
-an 8080 runs the page, and the test compares the RAM with the image, byte for byte.
+`tests/test_fujinet_link.cpp` tests the frames and the rules of the link against the test vectors in the reference
+file. `tests/test_fujinet_disk.cpp` tests the disk registers, the tracks in memory and the snapshot with no bus and no
+link. `tests/test_fujinet.cpp` tests the ports with bus cycles: each STATUS bit, the full queue, FLUSH and its order,
+TICK, RESET and POWER, the snapshot, and the calls after a lost connection. One test uses a real socket. The boot page
+is checked at several addresses and ports against its own 8080 code, and each LOAD against the stored image. In one
+test, an 8080 runs the page, and the test compares the RAM with the image, byte for byte. For the disk controller it
+tests each request byte for byte, reads and writes sectors through the ports, and ends the machine in each way with a
+sector not sent. An 8080 also runs page+3 and the loader, and boots an 8-inch disk and a minidisk that the test makes.
 
 **A real `fujinet-pc`** (RS232 build for macOS, version `v1.6-660a91b92`) was tested by hand on 2026-12-30. An 8080 program
 under CP/M sent command `C4h` to device `70h` and printed the version from the reply. The text was the same as the
@@ -226,7 +301,29 @@ CONFIG was tested by hand with the same `fujinet-pc` on the same day, on the `de
 | `fujinet-pc` not running | The screen stayed empty for 45 s. CONFIG then showed all slots as `Empty` |
 | `fujinet-pc` stopped while CONFIG ran, then started again | A key got its screen after 15 s or 30 s. After the start, CONFIG worked again without a RESET |
 
-The disk image was not started, because the disk controller is missing.
+The disk controller was tested by hand with the same `fujinet-pc` on the same day, on the `default` machine with
+`phantom=on`, `fdc=on`, and `dsk0` and `prom0` removed. The disks were an 8-inch CP/M disk, a minidisk and the 8 MB disk.
+All three gave the same result in each test, unless the table says which disk was used:
+
+| Test | Result |
+|---|---|
+| Boot from CONFIG, then `DIR`, with no speed limit and at 2 MHz | CP/M started from slot 1 |
+| RESET, then page+3 | CP/M started. After a new start of `fujinet-pc`, the loader waits, because no slot is mounted. CONFIG's Boot mounts them |
+| `SAVE`, `PIP`, `ERA`, `REN`, then altairsim ended | The image was the same, byte for byte, as the image that `dcdd` or `mds` made with the same commands |
+| Boot again and read the files. The same image on `dcdd` or `mds` | Both read the right data |
+| altairsim ended while `fujinet-pc` was stopped with SIGSTOP for 1 s | altairsim waited, and the last sectors reached the image |
+| A second 8-inch disk in slot 2 | `DIR B:` and a `PIP` to `B:` worked |
+| Another disk put in slot 2 with CONFIG | `DIR B:` showed the new disk |
+| The 8 MB disk in slot 1 and an 8-inch disk in slot 3 | `DIR C:` showed the 8-inch disk |
+| `fujinet-pc` stopped with SIGSTOP for 0.7 s during a `TYPE`, 8-inch | The text was complete |
+| Stopped for 9 s, 8-inch | `Bdos Err On A: Bad Sector`. After SIGCONT, `Ctrl-C` and a new `TYPE` gave the complete text |
+| Ended during a `TYPE`, then started again, 8-inch | The board connected again, with no disks. RESET and CONFIG's Boot started CP/M again |
+| Slot 1 mounted read-only, then `SAVE`, 8-inch | CP/M printed no error. `fujinet-pc` refused each write, the file was not there, and altairsim printed the lost sectors |
+| BIOS write verify turned off, then `SAVE`, 8-inch | The last sector of the last track was lost when the drive became idle, and altairsim said so |
+| The page at `FF00` after a boot | Still there. The shipped loader writes ROMOFF to `A3`. With `A1` in its place, the RAM came back |
+
+A delay was then added to each reply of `fujinet-pc`. With no speed limit, CP/M started with 1 ms for each sector, and gave
+`Bad Sector` with 5 ms. At 2 MHz, it started with 5, 20 and 40 ms, the longest delay in the test. See Limitations.
 
 ## References
 

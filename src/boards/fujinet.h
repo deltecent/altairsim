@@ -6,19 +6,21 @@
 // `fujinet-pc`, a program on the host or on another computer, and the USB link between the two
 // chips is a TCP connection to it.
 //
-// TWO OF THE BOARD'S FOUR BLOCKS ARE HERE. The PIPE is four I/O ports that carry FujiBus packets
+// THREE OF THE BOARD'S FOUR BLOCKS ARE HERE. The PIPE is four I/O ports that carry FujiBus packets
 // between the guest and FujiNet. The BOOT PAGE is 256 bytes of read-only memory that starts the
 // machine, with the PHANTOM* and power-on jump switches that go with it. Its code gives LOAD, and
-// the board sends a program from its own flash through the pipe. The disk controller and the 2SIO
-// are not here yet.
+// the board sends a program from its own flash through the pipe. The DISK CONTROLLER looks like an
+// 88-DCDD at 08, and its drives are FujiNet's disk slots. The 2SIO is not here yet.
 //
-// The work is in two parts. FujiLink (boards/fujinet-link.h) has the rules of the link, and knows
-// nothing about the bus or the host. This class has the registers, the two queues behind them,
-// and the endpoint.
+// The work is in three parts. FujiLink (boards/fujinet-link.h) has the rules of the link, and
+// FujiDisk (boards/fujinet-disk.h) has the disk registers and the tracks in memory. Neither knows
+// anything about the bus or the host, or about the other. This class has the pipe's registers,
+// the two queues behind them, and the endpoint, and it carries the disks' requests to the link.
 //
-// THE BOARD NEVER HOLDS THE PROCESSOR FOR THE NETWORK. A port access works on the queues only.
+// THE BOARD NEVER HOLDS THE PROCESSOR FOR THE NETWORK. A port access works on memory only.
 // All host I/O is in pump().
 
+#include "boards/fujinet-disk.h"
 #include "boards/fujinet-link.h"
 #include "core/board.h"
 
@@ -64,9 +66,11 @@ public:
     bool connect(const std::string& unit, const std::string& ep, std::string& err) override;
     bool disconnect(const std::string& unit, std::string& err) override;
 
+    // GETC, and the sectors that arrive for the disk controller.
     uint64_t rxBytes() const override { return rxBytes_; }
     uint64_t emptyPolls() const override { return emptyPolls_; }
 
+    std::vector<std::string> debugFlags() const override { return {"disk"}; }
     std::vector<std::string> drainLog() override;
 
     void serialize(StateWriter& w) const override;
@@ -89,6 +93,15 @@ private:
     using Entry = uint16_t;
     static constexpr Entry kFlush = 0x100;
     static constexpr Entry kLoad  = 0x200;  // | the image, 0-7
+
+    enum DebugFlag : unsigned { DISK };  // in the order of debugFlags()
+
+    // Sectors that the guest wrote and that never reached the disk: one line for the operator.
+    struct Lost {
+        int         drive = 0, track = 0, sector = 0;  // the first one
+        std::string why;
+        int         count = 1;
+    };
 
     // An image that LOAD sends. The bytes are as stored.
     struct BootImage {
@@ -117,9 +130,17 @@ private:
     bool     applyEndpoint(const std::string& endpoint, std::string& err);
     bool     plugged() const { return connectSpec_ != "null"; }
 
+    bool             atDisk(const BusCycle& c) const;  // the controller's ports
+    FujiDisk::Time   diskTime() const;
+    void             newDisk();     // as after power-on
+    void             askDisk(bool idle);
+    void             sendWrites();  // every written sector goes to FujiNet now
+    void             unplug();      // the connection is gone
+
     // The switches.
     uint16_t port_    = 0xA0;
     uint16_t page_    = 0xFF00;
+    bool     fdc_     = false;
     bool     rom_     = false;
     bool     phantom_ = false;
     bool     jump_    = false;
@@ -132,6 +153,7 @@ private:
     int                      jumpLeft_ = 0;      // reads that the power-on jump still answers
 
     FujiLink link_;
+    FujiDisk disk_;
 
     std::deque<Entry>   toFuji_;
     size_t              marks_ = 0;  // how many of toFuji_ are not bytes
@@ -158,6 +180,7 @@ private:
     bool     wrote_      = false;  // PUTC since the last STATUS read
 
     std::vector<std::string> log_;
+    std::vector<Lost>        lost_;
 };
 
 }  // namespace altair

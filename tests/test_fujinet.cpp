@@ -1,13 +1,16 @@
-// The FujiNet S-100 board (docs/boards/fujinet-s100.md): the pipe, the boot page, the jump and LOAD.
+// The FujiNet S-100 board (docs/boards/fujinet-s100.md): the pipe, the boot page, the jump, LOAD,
+// and the disk controller on the bus and on the link.
 //
 // THE ORACLE IS reference/FujiNet S-100.md, section 2 for the registers and LOAD, section 3 for
 // what goes over the link, and sections 1 and 6 for the boot page. The accesses are real bus
 // cycles. FujiNet is a stream that the test holds, and the host clock is a number that the test
-// moves. The rules of the link have their own suite, fujinet_link.
+// moves. The rules of the link and of the disk registers have their own suites, fujinet_link and
+// fujinet_disk.
 
 #include "boards/fujinet.h"
 #include "boards/s100-memory.h"
 #include "config/toml.h"
+#include "core/debuglog.h"
 #include "core/machine.h"
 #include "core/roms.h"
 #include "core/statefile.h"
@@ -22,6 +25,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <iterator>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
@@ -54,6 +60,8 @@ struct Far {
     Bytes       got;  // from the board
     LineControl ctl;
     int         opened = 0;
+
+    std::function<void()> onWrite;  // the board sent something
 };
 
 class FarStream : public ByteStream {
@@ -71,6 +79,7 @@ public:
         std::copy(f_.got.begin(), f_.got.end(), all.begin());
         std::copy_n(b, n, all.begin() + static_cast<std::ptrdiff_t>(f_.got.size()));
         f_.got = std::move(all);
+        if (f_.onWrite) f_.onWrite();
         return n;
     }
     bool       readable() const override { return !f_.in.empty(); }
@@ -106,7 +115,11 @@ struct Rig {
         if (!endpoint.empty()) CHECK(b->connect("link", endpoint, err), "the link connects");
         b->pump();
     }
-    ~Rig() { FujiNetBoard::setResolver(resolveEndpoint); }
+    // The line drops, so that the board does not wait for a FujiNet that says nothing.
+    ~Rig() {
+        far.up = false;
+        FujiNetBoard::setResolver(resolveEndpoint);
+    }
     Rig(const Rig&)            = delete;
     Rig& operator=(const Rig&) = delete;
 
@@ -1061,10 +1074,10 @@ void saveAndLoad() {
     SECTION("fujinet: CONFIG SAVE writes the switches and a load sets them");
     Rig r("");
     const std::pair<const char*, const char*> set[] = {
-        {"port", "54"}, {"rom", "on"}, {"page", "FE00"}, {"phantom", "on"}, {"jump", "on"},
+        {"port", "54"}, {"fdc", "on"}, {"rom", "on"}, {"page", "FE00"}, {"phantom", "on"}, {"jump", "on"},
         {"console", "sio2"}, {"config", "builtin:fuji-loader"}, {"loader", "builtin:fuji-config"}};
     for (const auto& p : r.b->properties())
-        if (p.name == "rom" || p.name == "phantom" || p.name == "jump")
+        if (p.name == "rom" || p.name == "fdc" || p.name == "phantom" || p.name == "jump")
             CHECK(!p.get().b(), (p.name + " is off at first").c_str());
     for (const auto& [name, v] : set) CHECK(setProperty(*r.b, name, v, r.err), name);
     const std::string text = saveTomlText(r.m);
@@ -1079,6 +1092,704 @@ void saveAndLoad() {
     for (size_t i = 0; same && i < was.size(); ++i)
         same = was[i].get().text(was[i].radix) == now[i].get().text(now[i].radix);
     CHECK(same, "with every setting");
+}
+
+// ---- the disk controller ----
+
+constexpr int kSec = FujiDisk::kSector;
+
+// What is between the two ENDs of a frame, with the escapes taken out.
+Bytes unslip(const Bytes& inner) {
+    Bytes  b(inner.size());
+    size_t n = 0;
+    for (size_t i = 0; i < inner.size(); ++i)
+        b[n++] = inner[i] != 0xDB ? inner[i] : inner[++i] == 0xDC ? 0xC0 : 0xDB;
+    return Bytes(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(n));
+}
+
+// FujiNet with disks. It answers each request as it comes, and writes down what it was.
+struct Slots {
+    struct Disk {
+        int   tracks  = 77;
+        int   sectors = 32;
+        Bytes data;
+    };
+    Far&                     far;
+    std::map<int, Disk>      disks;
+    std::vector<std::string> seen;  // "R0/33": drive 0, sector number 33
+    bool                     quiet   = false;  // it takes requests and says nothing
+    bool                     refuses = false;  // it refuses each write
+    size_t                   parsed  = 0;
+
+    explicit Slots(Far& f) : far(f) {
+        far.onWrite = [this] { look(); };
+    }
+    ~Slots() { far.onWrite = nullptr; }
+    Slots(const Slots&)            = delete;
+    Slots& operator=(const Slots&) = delete;
+
+    static uint8_t pattern(size_t at) { return static_cast<uint8_t>(at * 7 + at / 137 * 3); }
+
+    void insert(int drive, int tracks, int sectors) {
+        Disk d{tracks, sectors, Bytes(static_cast<size_t>(tracks * sectors * kSec))};
+        for (size_t i = 0; i < d.data.size(); ++i) d.data[i] = pattern(i);
+        disks[drive] = std::move(d);
+    }
+    static Bytes plain(int n) {
+        Bytes b(kSec);
+        for (size_t i = 0; i < b.size(); ++i) b[i] = pattern(static_cast<size_t>(n * kSec) + i);
+        return b;
+    }
+    Bytes block(int drive, int n) {
+        const auto at = disks[drive].data.begin() + n * kSec;
+        return Bytes(at, at + kSec);
+    }
+    int count(const std::string& what) const {
+        return static_cast<int>(std::count(seen.begin(), seen.end(), what));
+    }
+    void say(const Bytes& frame) {
+        Bytes all(far.in.size() + frame.size());
+        std::copy(far.in.begin(), far.in.end(), all.begin());
+        std::copy(frame.begin(), frame.end(), all.begin() + static_cast<std::ptrdiff_t>(far.in.size()));
+        far.in = std::move(all);
+    }
+    void look() {
+        while (true) {
+            const auto from  = far.got.begin() + static_cast<std::ptrdiff_t>(std::min(parsed, far.got.size()));
+            const auto start = std::find(from, far.got.end(), 0xC0);
+            if (start == far.got.end()) return;
+            const auto end = std::find(start + 1, far.got.end(), 0xC0);
+            if (end == far.got.end()) return;
+            parsed = static_cast<size_t>(end + 1 - far.got.begin());
+            request(unslip(Bytes(start + 1, end)));
+        }
+    }
+    void request(const Bytes& p) {
+        const int dev = p.at(0), cmd = p.at(1), drive = dev - 0x31;
+        if (dev == 0x70) {
+            seen.push_back("G" + std::to_string(cmd));
+            if (!quiet) say(kAck70);
+            return;
+        }
+        int n = 0;
+        if (cmd != 0x4E) n = p.at(6) | p.at(7) << 8 | p.at(8) << 16 | p.at(9) << 24;
+        seen.push_back((cmd == 0x4E ? "M" : cmd == 0x52 ? "R" : cmd == 0x57 ? "W" : "?") +
+                       std::to_string(drive) + (cmd == 0x4E ? "" : "/" + std::to_string(n)));
+        if (quiet) return;
+        const auto at = disks.find(drive);
+        if (at == disks.end() || (cmd == 0x57 && refuses))
+            return say(fujibus::encode(static_cast<uint8_t>(dev), 0x15));
+        Disk& d = at->second;
+        Bytes body;
+        if (cmd == 0x4E) {
+            body = Bytes{static_cast<uint8_t>(d.tracks == 2048 ? 0 : d.tracks), 0, 0,
+                         static_cast<uint8_t>(d.sectors), 0, 0, 0, 137, 0, 0, 0, 0};
+        } else if (cmd == 0x52) {
+            body = block(drive, n);
+        } else {
+            CHECK(p.size() == 10 + 137, "a write has 137 bytes");
+            std::copy(p.begin() + 10, p.end(), d.data.begin() + n * kSec);
+        }
+        say(fujibus::encode(static_cast<uint8_t>(dev), 0x06, 0, body));
+    }
+};
+
+// The board with its disk controller on, and disks at FujiNet.
+struct DiskRig : Rig {
+    Slots fuji{far};
+
+    explicit DiskRig(bool insert = true) {
+        if (insert) fuji.insert(0, 77, 32);
+        CHECK(setProperty(*b, "fdc", "on", err), "fdc=on");
+        pump(60);
+        fuji.seen.clear();
+        log();
+    }
+    // Time on both clocks, with turns of the board.
+    void later(uint64_t us, int turns = 2) {
+        m.clock.advance(us * 2);  // 2 MHz
+        ns += us * 1000;
+        pump(turns);
+    }
+    // Select drive 0, and wait until the whole track is in memory.
+    void ready() {
+        out(0x08, 0);
+        (void)in(0x09);
+        pump(60);
+    }
+    // Sector position, one sector time apart, until sector true for `s`.
+    bool seek(int s) {
+        for (int i = 0; i < 200; ++i) {
+            const uint8_t v = in(0x09);
+            if (!(v & 1) && ((v >> 1) & 0x1F) == s) return true;
+            later(12'500);
+        }
+        return false;
+    }
+    Bytes sector() {
+        Bytes got(kSec);
+        for (auto& x : got) x = in(0x0A);
+        return got;
+    }
+    // Write all of sector `s`. It is not ended: that is the next sector read.
+    void put(int s, uint8_t v) {
+        CHECK(seek(s), "the sector to write comes");
+        out(0x09, 0x80);
+        for (int i = 0; i < kSec; ++i) out(0x0A, v);
+    }
+};
+
+void diskPorts() {
+    SECTION("fujinet: the disk controller at 08, when `fdc` is on");
+    {
+        Rig      r;
+        Slots    fuji(r.far);
+        BusCycle c;
+        c.type = Cycle::IoRead;
+        c.addr = 0x08;
+        fuji.insert(0, 77, 32);
+        r.pump(60);
+        CHECK(!r.b->decodes(c) && r.b->ioMap().size() == 4, "off: nothing answers at 08");
+        CHECK(fuji.seen.empty(), "and FujiNet is not asked for disks");
+
+        CHECK(setProperty(*r.b, "fdc", "on", r.err), "fdc=on");
+        int n = 0;
+        for (const Cycle t : {Cycle::IoRead, Cycle::IoWrite, Cycle::MemRead})
+            for (int p = 0; p < 256; ++p) {
+                c.type = t;
+                c.addr = static_cast<uint16_t>(p);
+                n += r.b->decodes(c);
+            }
+        CHECK(n == 16, "on: 08-0B and A0-A3, to read and to write");
+        c.type = Cycle::IoRead;
+        for (int p = 0x08; p < 0x0C; ++p) {
+            c.addr = static_cast<uint16_t>(p);
+            CHECK(r.b->decodes(c), "08-0B");
+        }
+        CHECK(r.b->ioMap().size() == 8, "SHOW BUS IO has them all");
+        CHECK(r.in(0x0B) == 0x00 && r.in(0x08) == 0xFF && r.in(0x09) == 0xFF, "no drive selected");
+        CHECK(r.in(0xA1) == kIdle, "the pipe is where it was");
+
+        CHECK(setProperty(*r.b, "port", "08", r.err), "port=08");
+        CHECK(r.in(0x09) == 0xFF && r.in(0x0B) == 0x00, "the controller answers, not the pipe");
+        r.out(0x09, kLoad | 1);
+        CHECK(r.b->ioMap().size() == 4, "and SHOW BUS IO has it once");
+        CHECK(setProperty(*r.b, "fdc", "off", r.err), "fdc=off");
+        CHECK(r.in(0x09) == kIdle && r.in(0x0B) == 0xFF, "now the pipe does, and it got no LOAD");
+    }
+    {
+        Rig   r;
+        Slots fuji(r.far);
+        fuji.insert(0, 77, 32);
+        fuji.insert(2, 35, 16);
+        CHECK(setProperty(*r.b, "fdc", "on", r.err), "fdc=on");
+        r.pump(60);
+        CHECK(fuji.seen == (std::vector<std::string>{"M0", "M1", "M2", "M3", "M4", "M5", "M6", "M7"}),
+              "every drive is checked once");
+        const auto s = r.b->statusLines();
+        CHECK(s.size() == 3 && s[1] == "drive 0: 77 tracks of 32 sectors" &&
+                  s[2] == "drive 2: 35 tracks of 16 sectors",
+              "SHOW has the drives with a disk");
+        r.out(0x08, 0);
+        CHECK(r.in(0x08) == 0xA5, "drive 0 is ready, on track 0");
+        r.out(0x08, 2);
+        CHECK(r.in(0x08) == 0xA1, "drive 2 is a minidisk: its head is loaded");
+        r.out(0x08, 1);
+        CHECK(r.in(0x08) == 0xFF, "drive 1 has no disk");
+        r.out(0x08, 0);
+        r.m.reset(Reset::Bus);
+        CHECK(r.in(0x08) == 0xFF, "RESET deselects the drive");
+        r.pump(60);
+        CHECK(fuji.seen.size() == 8 && r.b->statusLines().size() == 3, "and the mounts stay");
+        r.out(0x08, 0);
+        r.m.power();
+        CHECK(r.in(0x08) == 0xFF && r.b->statusLines().size() == 1, "POWER forgets them");
+        r.pump(60);
+        CHECK(fuji.seen.size() == 16 && r.b->statusLines().size() == 3, "and asks again");
+        CHECK(setProperty(*r.b, "fdc", "off", r.err) && r.b->statusLines().size() == 1,
+              "fdc=off: no drives");
+    }
+}
+
+void diskFrames() {
+    SECTION("fujinet: the requests of the disk controller, byte for byte");
+    Rig   r;
+    Slots fuji(r.far);
+    fuji.quiet = true;
+    CHECK(setProperty(*r.b, "fdc", "on", r.err), "fdc=on");
+    const auto next = [&r](const Bytes& answer) {
+        r.far.got.clear();
+        r.far.in = answer;
+        r.pump(1);
+        const Bytes f = r.far.got;
+        return f;
+    };
+    r.far.got.clear();
+    r.pump(1);
+    CHECK(r.far.got == (Bytes{0xC0, 0x31, 0x4E, 0x06, 0x00, 0x85, 0x00, 0xC0}),
+          "geometry: device 31, command 4E");
+    Bytes f = next(fujibus::encode(0x31, 0x06, 0, Bytes{77, 0, 0, 32, 0, 0, 0, 137, 0, 0, 0, 0}));
+    CHECK(f == fujibus::encode(0x32, 0x4E), "then drive 1");
+    for (int d = 1; d < 8; ++d) f = next(fujibus::encode(static_cast<uint8_t>(0x31 + d), 0x15));
+    CHECK(f.empty(), "and after drive 7 nothing");
+    CHECK(r.b->rxBytes() == 0, "a mount check is not a byte for the guest");
+
+    r.out(0x08, 0);
+    for (int t = 0; t < 9; ++t) {
+        r.out(0x09, 0x01);
+        r.m.clock.advance(21'000);
+    }
+    (void)r.in(0x09);
+    f = next({});
+    CHECK(f == (Bytes{0xC0, 0x31, 0x52, 0x0A, 0x00, 0xB5, 0x07, 0x20, 0x01, 0x00, 0x00, 0xC0}),
+          "a read of track 9: sector number 0120, 32 bits, low byte first");
+    Bytes data(kSec);
+    for (size_t i = 0; i < data.size(); ++i) data[i] = static_cast<uint8_t>(i + 0x80);
+    const uint64_t rx = r.b->rxBytes();
+    f = next(fujibus::encode(0x31, 0x06, 0, data));
+    CHECK(f == fujibus::encode(0x31, 0x52, 7, Bytes{0x21, 0x01, 0, 0}), "then the next sector");
+    CHECK(r.b->rxBytes() - rx == 137, "a sector counts as bytes for the guest");
+    f = next(fujibus::encode(0x31, 0x15));
+    CHECK(r.b->rxBytes() - rx == 137, "a refused one does not");
+
+    // The guest writes sector 0 of the track. The write goes between two reads.
+    r.m.clock.advance(21'000);
+    (void)r.in(0x09);
+    CHECK(r.in(0x09) == 0xC0, "sector 0");
+    r.out(0x09, 0x80);
+    Bytes w(4 + kSec);
+    w[0] = 0x20;
+    w[1] = 0x01;
+    for (size_t i = 4; i < w.size(); ++i) {
+        w[i] = static_cast<uint8_t>(0xBE + i);  // with C0 and DB in it
+        r.out(0x0A, w[i]);
+    }
+    (void)r.in(0x09);
+    f = next({});
+    CHECK(f == fujibus::encode(0x31, 0x57, 7, w), "a write: the sector number, then 137 bytes");
+}
+
+void diskSectors() {
+    SECTION("fujinet: a guest reads and writes sectors");
+    DiskRig r;
+    r.fuji.insert(1, 35, 16);
+    r.out(0x08, 0);
+    CHECK(r.seek(5) && r.sector() == r.fuji.block(0, 5), "sector 5 of track 0");
+    CHECK((r.in(0x08) & 0x80) != 0, "and no more data");
+    for (int t = 0; t < 3; ++t) {
+        r.out(0x09, 0x01);
+        r.later(11'000);
+    }
+    CHECK(r.seek(31) && r.sector() == r.fuji.block(0, 3 * 32 + 31), "sector 31 of track 3");
+
+    r.put(7, 0xC0);
+    r.later(6'000);
+    CHECK(r.fuji.count("W0/103") == 0, "a write goes out only when it has ended");
+    (void)r.in(0x09);
+    r.pump();
+    CHECK(r.fuji.count("W0/103") == 1 && r.fuji.block(0, 103) == Bytes(kSec, 0xC0),
+          "FujiNet has the sector");
+    CHECK(r.fuji.block(0, 102)[0] == Slots::pattern(102 * kSec) &&
+              r.fuji.block(0, 104)[0] == Slots::pattern(104 * kSec),
+          "and its neighbours are as they were");
+    CHECK(r.seek(7) && r.sector() == Bytes(kSec, 0xC0), "the guest reads it back");
+    CHECK(r.log().empty(), "with nothing to report");
+}
+
+void diskMounts() {
+    SECTION("fujinet: a mount through the pipe waits for the disk controller");
+    DiskRig r;
+    r.ready();
+    r.put(4, 0x44);
+    r.fuji.quiet = true;
+    r.put(6, 0x66);
+    r.put(8, 0x88);
+    (void)r.in(0x09);
+    const Bytes mount = fujibus::encode(0x70, 0xF8);
+    r.pump();
+    r.send(mount);
+    r.pump();
+    CHECK(r.fuji.seen.back() == "W0/4", "the mount command waits while the write is out");
+    r.fuji.quiet = false;
+    r.fuji.say(fujibus::encode(0x31, 0x06));
+    r.fuji.insert(0, 35, 16);  // what it mounts
+    r.pump(60);
+    const auto& seen = r.fuji.seen;
+    const auto  sent = [&seen](const char* s) { return std::find(seen.begin(), seen.end(), s); };
+    CHECK(r.fuji.count("G248") == 1 && sent("W0/6") < sent("G248") && sent("W0/8") < sent("G248"),
+          "then it goes out, after every sector that the guest wrote");
+    CHECK(r.take() == kAck70, "and the guest has its reply");
+    CHECK(r.fuji.count("M0") >= 1 && r.b->statusLines()[1] == "drive 0: 35 tracks of 16 sectors",
+          "every mount is checked again: the new disk is seen");
+    CHECK(r.seek(9) && r.sector() == r.fuji.block(0, 9), "and read");
+}
+
+void diskLost() {
+    SECTION("fujinet: a written sector that does not reach the disk is reported");
+    {
+        DiskRig r;
+        r.fuji.refuses = true;
+        r.ready();
+        r.put(4, 0x44);
+        (void)r.in(0x09);
+        r.pump(20);
+        CHECK(r.fuji.count("W0/4") == 4, "a refused write is tried 3 more times");
+        CHECK(r.log() == "fuji0: drive 0: 1 written sector did not reach the disk, from track 0 sector "
+                         "4. The cause: FujiNet refused the write\n",
+              "then the operator is told");
+        CHECK(r.log().empty(), "once");
+    }
+    {
+        DiskRig r;
+        r.ready();
+        r.fuji.quiet = true;
+        for (const int s : {2, 3, 6}) {
+            r.put(s, 0x22);
+            (void)r.in(0x09);
+        }
+        r.log();
+        r.far.up = false;
+        r.pump();
+        const std::string l = r.log();
+        CHECK(has(l, "drive 0: 3 written sectors did not reach the disk, from track 0 sector 2") &&
+                  has(l, "connection"),
+              l.c_str());
+        CHECK(r.in(0x08) == 0xFF && r.b->statusLines().size() == 1, "no FujiNet, no drives");
+        r.fuji.quiet = false;
+        r.far.up     = true;
+        r.pump(60);
+        CHECK(r.in(0x08) == 0xA5, "FujiNet is back, and so is the drive");
+        CHECK(r.seek(2) && r.sector() == r.fuji.block(0, 2), "with what the disk has");
+    }
+    {
+        DiskRig r;
+        r.fuji.insert(1, 77, 32);
+        r.later(1'100'000);
+        r.out(0x08, 1);
+        r.pump(20);
+        r.ready();
+        r.fuji.refuses = true;
+        r.put(4, 0x44);
+        (void)r.in(0x09);
+        r.pump(20);
+        r.fuji.quiet = true;
+        r.put(5, 0x55);
+        r.out(0x08, 1);
+        CHECK((r.in(0x08) & 0x08) == 0, "drive 1 is ready");
+        r.fuji.quiet = false;
+        r.fuji.say(fujibus::encode(0x31, 0x15));
+        r.fuji.refuses = false;
+        (void)r.in(0x09);
+        r.pump(60);
+        r.fuji.quiet = true;
+        r.put(6, 0x66);
+        r.out(0x08, 0);
+        r.put(7, 0x77);
+        r.out(0x08, 0x80);
+        r.log();
+        r.far.up = false;
+        r.pump();
+        const std::string l = r.log();
+        CHECK(has(l, "drive 0: 1 written sector did") && has(l, "drive 1: 1 written sector did"),
+              l.c_str());
+    }
+    {
+        // Two causes in one report: refused, then no connection.
+        DiskRig r;
+        r.ready();
+        r.fuji.refuses = true;
+        r.put(4, 0x44);
+        (void)r.in(0x09);
+        r.pump(20);
+        r.fuji.quiet = true;
+        r.put(5, 0x55);
+        (void)r.in(0x09);
+        r.pump();
+        r.far.up = false;
+        r.pump();
+        const std::string l = r.log();
+        CHECK(has(l, "refused the write") && has(l, "connection to FujiNet ended"), l.c_str());
+    }
+}
+
+void diskIdle() {
+    SECTION("fujinet: the board forgets the tracks of a drive that is not used");
+    DiskRig r;
+    r.ready();
+    r.fuji.insert(0, 77, 32);
+    r.fuji.disks[0].data = Bytes(r.fuji.disks[0].data.size(), 0x99);  // changed at FujiNet
+    r.later(1'000'000);
+    CHECK(r.seek(3) && r.sector() == Slots::plain(3), "after 1 s the track is still in memory");
+    r.pump();
+    r.later(1'400'000);
+    CHECK(r.seek(3) && r.sector() == Bytes(kSec, 0x99), "after 1.4 s it is read again");
+}
+
+void diskGoesHome() {
+    SECTION("fujinet: the last write goes to FujiNet before the end");
+    const auto home = [](const char* how, const std::function<void(DiskRig&)>& end) {
+        DiskRig r;
+        r.out(0x08, 0);
+        r.put(4, 0x44);  // the guest does not end it
+        const size_t reads = static_cast<size_t>(
+            std::count_if(r.fuji.seen.begin(), r.fuji.seen.end(), [](const auto& s) { return s[0] == 'R'; }));
+        end(r);
+        CHECK(r.fuji.block(0, 4) == Bytes(kSec, 0x44), how);
+        const size_t now = static_cast<size_t>(
+            std::count_if(r.fuji.seen.begin(), r.fuji.seen.end(), [](const auto& s) { return s[0] == 'R'; }));
+        CHECK(now == reads, "with no reads that nobody waits for");
+    };
+    home("DISCONNECT", [](DiskRig& r) {
+        CHECK(r.b->disconnect("link", r.err), "DISCONNECT");
+        CHECK(r.b->statusLines().size() == 1 && r.in(0x08) == 0xFF, "and the drives are gone");
+    });
+    home("CONNECT to another FujiNet", [](DiskRig& r) {
+        CHECK(r.b->connect("link", "other", r.err), "CONNECT");
+        CHECK(r.b->statusLines().size() == 1, "whose disks are not known yet");
+    });
+    home("POWER", [](DiskRig& r) { r.m.power(); });
+    home("fdc=off", [](DiskRig& r) { CHECK(setProperty(*r.b, "fdc", "off", r.err), "fdc=off"); });
+    home("the board is removed, or altairsim ends", [](DiskRig& r) {
+        CHECK(r.m.remove("fuji0", r.err), r.err.c_str());
+        r.b = nullptr;
+    });
+    home("RESTORE", [](DiskRig& r) {
+        DiskRig     q;
+        StateWriter w;
+        q.b->serialize(w);
+        StateReader rd(w.data());
+        r.b->deserialize(rd);
+        CHECK(rd.ok(), "RESTORE");
+    });
+}
+
+void diskSnapshot() {
+    SECTION("fujinet: a snapshot carries the sector in use and the unsent ones");
+    const auto copy = [](DiskRig& from, DiskRig& to) {
+        StateWriter w;
+        from.b->serialize(w);
+        to.m.clock.advance(from.m.clock.now() - to.m.clock.now());
+        StateReader rd(w.data());
+        to.b->deserialize(rd);
+        CHECK(rd.ok() && rd.remaining() == 0, "it reads back, all of it");
+        to.fuji.seen.clear();
+    };
+    {
+        DiskRig r;
+        r.out(0x08, 0);
+        r.out(0x09, 0x04);
+        r.out(0x09, 0x01);
+        r.later(11'000);
+        CHECK(r.seek(6), "sector 6 of track 1");
+        Bytes got(kSec);
+        for (size_t i = 0; i < 50; ++i) got[i] = r.in(0x0A);
+        const uint8_t status = r.in(0x08);
+
+        DiskRig q;
+        copy(r, q);
+        CHECK(q.in(0x08) == status, "status");
+        for (size_t i = 50; i < got.size(); ++i) got[i] = q.in(0x0A);
+        CHECK(got == r.fuji.block(0, 32 + 6), "the rest of the sector is there");
+        CHECK(q.seek(8) && q.sector() == q.fuji.block(0, 32 + 8), "and the head is on track 1");
+        q.pump(60);
+        CHECK(q.fuji.count("R0/38") == 0 && q.fuji.count("M0") == 1,
+              "the track is not read again, and the mount is checked");
+        q.out(0x09, 0x02);
+        CHECK((q.in(0x08) & 0x42) == 0x02, "one step out is track 0");
+    }
+    {
+        // A step that has not ended, and a minidisk.
+        DiskRig r(false);
+        r.fuji.insert(3, 35, 16);
+        r.out(0x08, 3);
+        r.later(1'000'000, 60);
+        r.out(0x09, 0x01);
+        r.later(20'000);
+        DiskRig q(false);
+        q.fuji.insert(3, 35, 16);
+        copy(r, q);
+        CHECK((q.in(0x08) & 0x02) != 0, "the head still moves");
+        q.later(20'000);
+        CHECK((q.in(0x08) & 0x02) != 0, "20 ms later too");
+        q.later(11'000);
+        CHECK((q.in(0x08) & 0x02) == 0, "and stops 50 ms after the step");
+        CHECK(q.seek(15) && q.sector() == q.fuji.block(3, 31), "track 1 of a minidisk");
+    }
+    {
+        // One write is with FujiNet, one waits, and one is not ended.
+        DiskRig r;
+        r.ready();
+        r.fuji.quiet = true;
+        for (const int s : {2, 3, 6}) r.put(s, static_cast<uint8_t>(0x20 + s));
+        CHECK(r.fuji.count("W0/2") == 1 && r.fuji.count("W0/3") == 0, "2 is out, 3 waits");
+
+        DiskRig q;
+        copy(r, q);
+        q.pump(10);
+        CHECK(q.fuji.block(0, 2) == Bytes(kSec, 0x22) && q.fuji.block(0, 3) == Bytes(kSec, 0x23),
+              "both are sent after the RESTORE");
+        CHECK(q.fuji.count("W0/6") == 0, "6 is still being written");
+        (void)q.in(0x09);
+        q.pump(10);
+        CHECK(q.fuji.block(0, 6) == Bytes(kSec, 0x26), "and goes when it ends");
+
+        // The same into a machine whose connection is not made yet.
+        DiskRig p;
+        p.far.up = false;
+        CHECK(p.b->connect("link", "far", p.err), "CONNECT, with no answer yet");
+        copy(r, p);
+        p.pump(5);
+        CHECK(p.fuji.seen.empty() && p.log().empty(), "the sectors wait");
+        p.far.up = true;
+        p.pump(20);
+        CHECK(p.fuji.block(0, 2) == Bytes(kSec, 0x22) && p.fuji.block(0, 3) == Bytes(kSec, 0x23),
+              "and go when FujiNet answers");
+
+        // The same, and then POWER before it is.
+        DiskRig e;
+        e.far.up = false;
+        CHECK(e.b->connect("link", "far", e.err), "CONNECT, with no answer yet");
+        copy(r, e);
+        e.m.power();
+        CHECK(has(e.log(), "3 written sectors did not reach the disk"), "POWER: they are lost, and it says so");
+
+        // And into one with no FujiNet.
+        DiskRig n;
+        CHECK(n.b->disconnect("link", n.err), "DISCONNECT");
+        copy(r, n);
+        CHECK(n.in(0x08) == 0xFF, "there is no drive");
+        CHECK(has(n.log(), "drive 0: 3 written sectors did not reach the disk"), "and it says so");
+
+        // What is asked for in vain is given up when the board says that nobody answers.
+        Rig d("socket:127.0.0.1:1995");
+        CHECK(setProperty(*d.b, "fdc", "on", d.err), "fdc=on");
+        d.far.up = false;
+        CHECK(d.b->connect("link", "socket:127.0.0.1:1995", d.err), "CONNECT");
+        d.m.clock.advance(r.m.clock.now() - d.m.clock.now());
+        StateWriter w;
+        r.b->serialize(w);
+        StateReader rd(w.data());
+        d.b->deserialize(rd);
+        CHECK(d.in(0x08) != 0xFF, "the call has its time to be answered");
+        d.after(250);
+        CHECK(d.in(0x08) == 0xFF && has(d.log(), "3 written sectors"), "then the drive is gone");
+        d.b->deserialize(*std::make_unique<StateReader>(w.data()));
+        CHECK(d.in(0x08) == 0xFF, "and a RESTORE does not bring it back");
+
+        StateReader cut(w.data().data(), w.data().size() - 5);
+        q.b->deserialize(cut);
+        CHECK(!cut.ok(), "a snapshot that is cut short is an error, not a crash");
+    }
+}
+
+void diskLoadByte() {
+    SECTION("fujinet: LOAD gives the sectors per track of drive 0");
+    for (const int sectors : {0, 16, 32}) {
+        DiskRig r(false);
+        r.fuji.insert(1, 35, 16);
+        if (sectors) r.fuji.insert(0, sectors == 16 ? 35 : 77, sectors);
+        r.later(1'100'000, 60);
+        r.out(0x08, 0);  // it was empty at the first check
+        r.pump(60);
+        r.out(0xA1, kLoad | 1);
+        CHECK(bodyOf(r.take()) == stored("fuji-loader", kLoaderInfo,
+                                         {0xA0, 0xFF, 0x00, 0x00, static_cast<uint8_t>(sectors)}),
+              std::to_string(sectors).c_str());
+        if (!sectors) continue;
+        r.fuji.disks.erase(0);
+        r.later(1'100'000);
+        r.out(0x08, 0);
+        r.pump(60);
+        r.out(0xA1, kLoad | 1);
+        CHECK(bodyOf(r.take())[kLoaderInfo + 4] == 0, "0 again when the disk is gone");
+    }
+}
+
+void diskDebug() {
+    SECTION("fujinet: DEBUG=disk prints each request");
+    const auto path = std::filesystem::temp_directory_path() / "altairsim-fujinet-debug.txt";
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    DiskRig r;
+    CHECK(dbg::setSink(dbg::Sink::File, path.string(), r.err), "the File sink opens");
+    r.out(0x08, 0);
+    (void)r.in(0x09);
+    r.pump(1);
+    r.pump(1);
+    CHECK(r.b->debugChannel() && r.b->debugChannel()->enable("disk", r.err), "DEBUG=disk");
+    r.pump(40);
+    r.put(2, 1);
+    r.fuji.refuses = true;
+    (void)r.in(0x09);
+    r.pump(20);
+    r.ns += 2'000 * kMs;
+    r.fuji.quiet = true;
+    r.pump();
+    r.after(2'100);
+    dbg::setSink(dbg::Sink::Stderr, "", r.err);
+    std::ifstream     f(path);
+    const std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    f.close();
+    std::filesystem::remove(path, ec);
+    CHECK(has(s, "fuji0: read drive=0 track=0 sector=31\n"), s.c_str());
+    CHECK(!has(s, "sector=0\n"), "nothing before it was on");
+    CHECK(has(s, "fuji0: write drive=0 track=0 sector=2\n") &&
+              has(s, "fuji0: write drive=0 track=0 sector=2: refused\n"), s.c_str());
+    CHECK(has(s, "fuji0: mount check drive=0\n") &&
+              has(s, "fuji0: mount check drive=0: no reply\n"), s.c_str());
+}
+
+// THE WHOLE PATH AGAIN, FROM A DISK. The 8080 runs page+3, the page loads the loader, and the
+// loader reads a file from the system tracks of drive 0 into RAM at 0000 and jumps to it.
+void bootsDisk() {
+    SECTION("fujinet: the 8080 boots drive 0 with the boot page and the loader");
+    for (const int sectors : {32, 16}) {
+        MemRig r;
+        Slots  fuji(r.far);
+        const int tracks = sectors == 16 ? 35 : 77;
+        fuji.insert(0, tracks, sectors);
+
+        // A sector: the track + 80, the size of the file, 128 bytes, FF, their sum. The even
+        // sectors of a track come first in the file, and then the odd ones.
+        const int size = 2 * sectors * 128 + 5 * 128;  // into the third track
+        Bytes     file(static_cast<size_t>(size));
+        for (size_t i = 0; i < file.size(); ++i) file[i] = static_cast<uint8_t>(i * 13 + i / 128 * 5);
+        for (int n = 0; n < size / 128; ++n) {
+            const int  track = n / sectors, k = n % sectors, half = sectors / 2;
+            const int  s  = k < half ? 2 * k : 2 * (k - half) + 1;
+            const auto at = fuji.disks[0].data.begin() + (track * sectors + s) * kSec;
+            at[0]         = static_cast<uint8_t>(0x80 + track);
+            at[1]         = static_cast<uint8_t>(size);
+            at[2]         = static_cast<uint8_t>(size >> 8);
+            uint8_t sum   = 0;
+            for (int i = 0; i < 128; ++i) {
+                at[3 + i] = file[static_cast<size_t>(n * 128 + i)];
+                sum       = static_cast<uint8_t>(sum + at[3 + i]);
+            }
+            at[131] = 0xFF;
+            at[132] = sum;
+        }
+
+        CHECK(r.m.add("8080", "cpu0", r.err) != nullptr, "a processor");
+        for (const char* sw : {"fdc", "rom", "phantom"}) r.set(sw, "on");
+        CHECK(r.b->connect("link", "far", r.err), "CONNECT");
+        r.m.reset(Reset::Bus);
+        r.pump(60);
+        r.m.cpu()->setPc(0xFF03);
+        long steps = 0;
+        while (r.m.cpu()->pc() != 0x0000 && steps < 3'000'000) {
+            const uint32_t t = r.m.master()->step(r.m.bus).tStates;
+            r.m.clock.advance(t);
+            r.ns += t * 500;
+            if (++steps % 200 == 0) r.b->pump();
+        }
+        CHECK(r.m.cpu()->pc() == 0x0000, "the loader jumps to 0000");
+        Bytes got(file.size());
+        for (size_t i = 0; i < got.size(); ++i) got[i] = r.rd(static_cast<int>(i));
+        CHECK(got == file, "and the whole file is there");
+        CHECK(r.rd(size) == 0x5A, "with nothing after it");
+        CHECK(r.in(0x08) == 0xFF, "the drive is not selected any more");
+    }
 }
 
 void dialsOut() {
@@ -1167,6 +1878,17 @@ void test_fujinet() {
     loadSnapshot();
     bootsConfig();
     saveAndLoad();
+    diskPorts();
+    diskFrames();
+    diskSectors();
+    diskMounts();
+    diskLost();
+    diskIdle();
+    diskGoesHome();
+    diskSnapshot();
+    diskLoadByte();
+    diskDebug();
+    bootsDisk();
     dialsOut();
     realSocket();
 }

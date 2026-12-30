@@ -392,6 +392,153 @@ void boardSide() {
     CHECK(!r.link.boardRequest(0x31, 0x52, 0x07, block, done), "with no connection it is refused");
 }
 
+// The disks use the link from onFree, one request each time that they are asked.
+void turns() {
+    SECTION("fujinet_link: the guest and the disks take turns");
+    Rig         r;
+    int         reads = 0, checks = 0, asked = 0;
+    const Bytes read  = fujibus::encode(0x31, 0x52);
+    const Bytes check = fujibus::encode(0x31, 0x4E);
+    r.link.onFree = [&](bool idle) {
+        ++asked;
+        int& n = idle ? checks : reads;
+        if (n == 0) return;
+        --n;
+        r.link.boardRequest(0x31, idle ? 0x4E : 0x52, 0, {}, [](const fujibus::Packet*) {});
+    };
+    const auto diskReply = [&] { r.far(fujibus::encode(0x31, fujibus::kAck)); };
+
+    reads = 3;
+    r.guest(kGetConfig);
+    CHECK(r.sent() == kGetConfig, "the guest goes first when it did not have the last turn");
+    CHECK(asked == 0, "and the disks are not asked");
+    r.far(kAck70);
+    r.reply();
+    r.guest(kGetConfig);
+    CHECK(r.sent() == read, "then a disk");
+    r.guest(kGetConfig);
+    CHECK(r.sent().empty(), "one request at a time");
+    diskReply();
+    CHECK(r.sent() == kGetConfig, "then the guest");
+    r.far(kAck70);
+    CHECK(r.sent() == read, "a disk goes while the guest has not read its reply");
+    diskReply();
+    CHECK(r.sent() == read, "and again, when the guest has nothing to send");
+    diskReply();
+    r.reply();
+
+    checks = 1;
+    r.guest(kGetConfig);
+    CHECK(r.sent() == kGetConfig && checks == 1, "a mount check waits for the guest");
+    r.far(kAck70);
+    r.reply();
+    r.guest(kGetConfig);
+    CHECK(r.sent() == kGetConfig && checks == 1, "also when the guest had the last turn");
+    r.far(kAck70);
+    CHECK(r.sent() == check, "and goes when nobody else has work");
+    diskReply();
+    r.reply();
+
+    // The guest had the last turn, and then nobody had work: the turns start again.
+    r.guest(kGetConfig);
+    r.sent();
+    r.far(kAck70);
+    r.reply();
+    r.link.poll(r.now);
+    reads = 1;
+    r.guest(kGetConfig);
+    CHECK(r.sent() == kGetConfig, "after a pause the guest goes first again");
+    r.far(kAck70);
+    CHECK(r.sent() == read, "and then the disk");
+    diskReply();
+    r.reply();
+
+    r.link.setConnected(false);
+    asked = 0;
+    r.link.poll(r.now);
+    CHECK(asked == 0, "with no connection the disks are not asked");
+}
+
+void mounts() {
+    SECTION("fujinet_link: a command that can change a mount");
+    int       held  = 0;
+    const int kMask = 0x100;
+    for (int c = 0; c < kMask; ++c) {
+        Rig  r;
+        bool clean      = false;
+        r.link.mayMount = [&] { return clean; };
+        const Bytes f   = fujibus::encode(0x70, static_cast<uint8_t>(c));
+        r.guest(f);
+        if (!r.sent().empty()) continue;
+        ++held;
+        CHECK(fujibus::changesMount(static_cast<uint8_t>(c)), "only a mount command waits");
+        clean = true;
+        CHECK(r.sent() == f, "and goes when every sector is written");
+    }
+    CHECK(held == 10, "ten commands wait");
+    for (const int c : {0xF8, 0xE9, 0xD7, 0xE7, 0xD8, 0xF1, 0xE2, 0xE6, 0xD6, 0xD9})
+        CHECK(fujibus::changesMount(static_cast<uint8_t>(c)), "each of the ten");
+
+    Rig  r;
+    bool clean = true;
+    int  told  = 0;
+    r.link.mayMount = [&] { return clean; };
+    r.link.onMount  = [&] { ++told; };
+    const Bytes mount = fujibus::encode(0x70, 0xF8);
+    const Bytes other = fujibus::encode(0x71, 0xF8);
+
+    clean = false;
+    r.guest(other);
+    CHECK(r.sent() == other, "the same number to another device does not wait");
+    r.far(fujibus::encode(0x71, fujibus::kAck));
+    CHECK(told == 0, "and changes no mount");
+    r.reply();
+
+    // The written sectors go out while the command waits, in every turn.
+    int writes    = 2;
+    r.link.onFree = [&](bool idle) {
+        if (idle || writes == 0) return;
+        r.link.boardRequest(0x31, 0x57, 0, {}, [&](const fujibus::Packet*) {
+            if (--writes == 0) clean = true;
+        });
+    };
+    r.guest(mount);
+    CHECK(r.sent() == fujibus::encode(0x31, 0x57), "the first sector");
+    r.far(fujibus::encode(0x31, fujibus::kAck));
+    CHECK(r.sent() == fujibus::encode(0x31, 0x57), "the second sector");
+    r.far(fujibus::encode(0x31, fujibus::kAck));
+    CHECK(r.sent() == mount, "then the mount");
+    CHECK(told == 0, "nothing has changed before the reply");
+    r.far(kAck70);
+    CHECK(told == 1, "the reply tells the disks");
+    CHECK(r.reply() == kAck70, "and goes to the guest");
+
+    r.guest(mount);
+    r.sent();
+    r.far(fujibus::encode(0x70, fujibus::kNak));
+    CHECK(told == 2, "a NAK does too");
+    r.reply();
+
+    r.guest(mount);
+    r.sent();
+    r.link.guestFlush();
+    r.far(kAck70);
+    CHECK(told == 3 && r.reply().empty(), "and a reply that a FLUSH drops");
+
+    r.guest(kGetConfig);
+    r.sent();
+    r.far(kAck70);
+    CHECK(told == 3, "another command to the same device does not");
+    r.reply();
+
+    clean = false;
+    r.guest(mount);
+    CHECK(r.sent().empty() && !r.link.guestReady(), "it waits");
+    r.link.setConnected(false);
+    r.link.poll(r.now);
+    CHECK(r.link.guestReady(), "and a lost connection drops it");
+}
+
 }  // namespace
 
 void test_fujinet_link() {
@@ -402,4 +549,6 @@ void test_fujinet_link() {
     farRequests();
     connection();
     boardSide();
+    turns();
+    mounts();
 }

@@ -11,6 +11,8 @@
 //   - ONE request is outstanding at a time. Its reply is known by the device number alone, so a
 //     late reply looks the same as the reply to the next request. That is why a timeout is
 //     followed by a second wait that drops one reply before anything else is sent.
+//   - The guest and the disks take turns when both have work.
+//   - A guest command that can change a mount waits until every written sector is with FujiNet.
 //   - Bytes from FujiNet that are not in a valid frame are modem data.
 //
 // Times are in nanoseconds, from any clock that does not go back.
@@ -33,6 +35,7 @@ constexpr uint8_t kEnd = 0xC0;  // starts and ends a frame
 constexpr uint8_t kAck = 0x06;
 constexpr uint8_t kNak = 0x15;
 
+constexpr uint8_t kDevFuji   = 0x70;  // FujiNet itself: hosts, slots, mounts
 constexpr uint8_t kDevSerial = 0x50;  // the modem: never sends a reply frame
 constexpr uint8_t kDevBoard  = 0xFF;  // the board itself, for a request from FujiNet
 
@@ -47,6 +50,9 @@ struct Packet {
 
 // Decode the bytes BETWEEN the two ENDs of a frame. Empty when they are not a valid packet.
 std::optional<Packet> decode(std::span<const uint8_t> inner);
+
+// True for a command to kDevFuji that can put another disk in a drive, or take one out.
+bool changesMount(uint8_t command);
 
 // Build a whole frame. `body` is everything after the first descriptor.
 std::vector<uint8_t> encode(uint8_t device, uint8_t command, uint8_t descriptor = 0,
@@ -64,6 +70,17 @@ public:
 
     // Called with each byte of modem data.
     std::function<void(uint8_t)> onModem;
+
+    // The disks. The link is free: call boardRequest() from here to use it, or do nothing. With
+    // `idle` false it is the disks' turn. With `idle` true nobody else has anything to send.
+    std::function<void(bool idle)> onFree;
+
+    // False while a written sector is not with FujiNet yet. A guest command that can change a
+    // mount waits for it.
+    std::function<bool()> mayMount;
+
+    // FujiNet has answered such a command, with ACK or NAK: any disk can be another one now.
+    std::function<void()> onMount;
 
     // ---- the far end ----
 
@@ -98,8 +115,8 @@ public:
     // The reply, or nullptr for a timeout or a lost connection.
     using BoardReply = std::function<void(const fujibus::Packet*)>;
 
-    // False if there is no connection, or if an earlier one is not finished. It goes before the
-    // guest's next request.
+    // False if there is no connection, or if an earlier one is not finished. It goes before
+    // everything that waits.
     bool boardRequest(uint8_t device, uint8_t command, uint8_t descriptor,
                       std::span<const uint8_t> body, BoardReply done);
 
@@ -111,6 +128,9 @@ private:
     enum class Owner { Guest, Board };
 
     void send(std::span<const uint8_t> frame);
+    void sendBoard(uint64_t now);
+    void sendGuest(uint64_t now);
+    bool guestCanGo() const;
     void await(Owner owner, uint8_t device, uint64_t deadline);
     bool frameIn();    // an END closed the bytes in rx_; false = they are not a frame
     void releaseRx();  // they were modem data after all
@@ -123,6 +143,8 @@ private:
     uint8_t  device_    = 0;
     uint64_t deadline_  = 0;
     bool     discard_   = false;  // FLUSH came while the guest's request was outstanding
+    bool     mounting_  = false;  // the guest's request can change a mount
+    bool     guestLast_ = false;  // the guest had the last turn
 
     std::deque<uint8_t> out_;
 
@@ -138,6 +160,7 @@ private:
     std::array<uint8_t, fujibus::kFrameMax> tx_{};
     std::vector<uint8_t>                    guestFrame_;
     uint8_t                                 guestDevice_ = 0;
+    bool                                    guestMounts_ = false;
 
     std::vector<uint8_t> reply_;  // for the guest, as a frame
     size_t               replyAt_ = 0;

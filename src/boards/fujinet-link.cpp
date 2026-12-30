@@ -73,6 +73,14 @@ std::optional<Packet> decode(std::span<const uint8_t> inner) {
     return p;
 }
 
+bool changesMount(uint8_t command) {
+    // Mount and unmount an image, mount all, new disk, copy file, write the device slots, set a
+    // device's path, unmount a host, and the two that choose what FujiNet starts from.
+    constexpr std::array<uint8_t, 10> kCommands{0xF8, 0xE9, 0xD7, 0xE7, 0xD8,
+                                                0xF1, 0xE2, 0xE6, 0xD6, 0xD9};
+    return std::find(kCommands.begin(), kCommands.end(), command) != kCommands.end();
+}
+
 std::vector<uint8_t> encode(uint8_t device, uint8_t command, uint8_t descriptor,
                             std::span<const uint8_t> body) {
     const size_t         n = kHeader + body.size();
@@ -196,6 +204,7 @@ bool FujiLink::frameIn() {
         std::copy(inner.begin(), inner.end(), reply_.begin() + 1);
         replyAt_ = 0;
     }
+    if (owner_ == Owner::Guest && mounting_ && onMount) onMount();
     return true;
 }
 
@@ -205,6 +214,28 @@ void FujiLink::await(Owner owner, uint8_t device, uint64_t deadline) {
     device_   = device;
     deadline_ = deadline;
     discard_  = false;
+}
+
+void FujiLink::sendBoard(uint64_t now) {
+    send(boardFrame_);
+    boardFrame_.clear();
+    await(Owner::Board, boardDevice_, now + kBoardTimeout);
+}
+
+void FujiLink::sendGuest(uint64_t now) {
+    send(guestFrame_);
+    guestFrame_.clear();
+    guestLast_ = true;
+    if (guestDevice_ == kDevSerial) return;
+    await(Owner::Guest, guestDevice_, now + kGuestTimeout);
+    mounting_ = guestMounts_;
+}
+
+// The last reply must be read first, and every written sector must be with FujiNet before a disk
+// can change.
+bool FujiLink::guestCanGo() const {
+    if (guestFrame_.empty() || !reply_.empty()) return false;
+    return !guestMounts_ || !mayMount || mayMount();
 }
 
 void FujiLink::poll(uint64_t now) {
@@ -228,15 +259,19 @@ void FujiLink::poll(uint64_t now) {
     }
     if (state_ != State::Free) return;
 
-    if (!boardFrame_.empty()) {
-        send(boardFrame_);
-        boardFrame_.clear();
-        await(Owner::Board, boardDevice_, now + kBoardTimeout);
-    } else if (!guestFrame_.empty() && reply_.empty()) {
-        send(guestFrame_);
-        guestFrame_.clear();
-        if (guestDevice_ != kDevSerial) await(Owner::Guest, guestDevice_, now + kGuestTimeout);
-    }
+    const auto disks = [this, now](bool idle) {
+        if (onFree) onFree(idle);
+        if (boardFrame_.empty()) return false;
+        guestLast_ = false;
+        sendBoard(now);
+        return true;
+    };
+    if (!boardFrame_.empty()) return sendBoard(now);
+    if (guestCanGo() && !guestLast_) return sendGuest(now);
+    if (disks(false)) return;
+    if (guestCanGo()) return sendGuest(now);
+    guestLast_ = false;
+    disks(true);
 }
 
 // ---- the guest ----
@@ -260,6 +295,7 @@ bool FujiLink::guestByte(uint8_t b) {
     const std::span<const uint8_t> inner(tx_.data(), txLen_);
     if (const std::optional<Packet> p = decode(inner)) {
         guestDevice_ = p->device;
+        guestMounts_ = p->device == kDevFuji && changesMount(p->command);
         guestFrame_.assign(txLen_ + 2, kEnd);
         std::copy(inner.begin(), inner.end(), guestFrame_.begin() + 1);
     }

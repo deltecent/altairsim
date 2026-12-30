@@ -153,6 +153,7 @@ const struct {
     {"fpb", test_fpb},
     {"fdcplus", test_fdcplus},
     {"fujinet_link", test_fujinet_link},
+    {"fujinet_disk", test_fujinet_disk},
     {"fujinet", test_fujinet},
     {"hdsk", test_hdsk},
     {"icom", test_icom},

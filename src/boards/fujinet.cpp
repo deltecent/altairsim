@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iterator>
 #include <span>
+#include <thread>
 #include <utility>
 
 namespace altair {
@@ -58,6 +59,17 @@ const std::vector<std::string> kConsoles{"2sio", "88sio", "sio2"};  // C1 C0 = 0
 
 constexpr int kJumpReads = 3;  // JMP and its address
 
+constexpr uint16_t kDiskPort = 0x08;  // fixed: the board has no switches for it
+
+// A drive is a FujiBus device of its own, and a sector number is one 32-bit value.
+constexpr uint8_t kDevDrive   = 0x31;  // + the drive
+constexpr uint8_t kCmdRead    = 0x52;
+constexpr uint8_t kCmdWrite   = 0x57;
+constexpr uint8_t kCmdPercom  = 0x4E;
+constexpr uint8_t kOneLong    = 7;     // the descriptor
+
+constexpr auto kSendWrites = std::chrono::seconds(10);  // as the FDC+ board
+
 }  // namespace
 
 void FujiNetBoard::setResolver(EndpointResolver r) { g_resolver = std::move(r); }
@@ -71,10 +83,14 @@ FujiNetBoard::FujiNetBoard() : stream_(std::make_unique<NullStream>()) {
     for (const auto& [img, name] : {std::pair{&images_[0], "builtin:fuji-config"},
                                     std::pair{&images_[1], "builtin:fuji-loader"}})
         if (!readImage(*img, name, err)) log_.push_back(err);
+
+    link_.onFree   = [this](bool idle) { askDisk(idle); };
+    link_.mayMount = [this] { return !disk_.dirty(); };
+    link_.onMount  = [this] { disk_.forget(); };
+    newDisk();
 }
 
-// Out of line: ByteStream is complete here.
-FujiNetBoard::~FujiNetBoard() = default;
+FujiNetBoard::~FujiNetBoard() { sendWrites(); }
 
 uint64_t FujiNetBoard::hostNs() const { return hostNs_ ? hostNs_() : steadyNs(); }
 
@@ -92,7 +108,12 @@ bool FujiNetBoard::decodes(const BusCycle& c) const {
         return memByte(c.addr, v);
     }
     if (c.type != Cycle::IoRead && c.type != Cycle::IoWrite) return false;
-    return (c.port() & 0xFC) == port_;
+    return atDisk(c) || (c.port() & 0xFC) == port_;
+}
+
+// Where the pipe has the same address, the controller answers.
+bool FujiNetBoard::atDisk(const BusCycle& c) const {
+    return fdc_ && (c.port() & 0xFC) == kDiskPort;
 }
 
 // PHANTOM* goes with the reads that this board answers, and with nothing else. A write to the page
@@ -157,6 +178,7 @@ uint8_t FujiNetBoard::read(const BusCycle& c) {
         memByte(c.addr, v);
         return v;
     }
+    if (atDisk(c)) return disk_.read(c.port() & 3, diskTime());
     switch (c.port() & 3) {
     case 0: return getc();
     case 1: return status();
@@ -166,6 +188,7 @@ uint8_t FujiNetBoard::read(const BusCycle& c) {
 }
 
 void FujiNetBoard::write(const BusCycle& c) {
+    if (atDisk(c)) return disk_.write(c.port() & 3, c.data, diskTime());
     switch (c.port() & 3) {
     case 0: putc(c.data); break;
     case 1: control(c.data); break;
@@ -301,8 +324,10 @@ void FujiNetBoard::startLoad(int n) {
     const auto body = load_.begin() + static_cast<std::ptrdiff_t>(kLoadHeader);
     std::copy(img->bytes.begin(), img->bytes.end(), body);
     const auto found = std::search(body, load_.end(), std::begin(kInfoMark), std::end(kInfoMark));
-    // The last byte is the sectors per track of drive 0. 0 = not known: there is no controller yet.
-    const std::array<uint8_t, kInfoSize> info{pipe, page, console_, phantom, 0};
+    // The last byte is the sectors per track of drive 0, or 0 when its disk is not known.
+    const FujiDisk::Drive& d0  = disk_.drive(0);
+    const uint8_t          spt = d0.mount == FujiDisk::Mount::Disk ? static_cast<uint8_t>(d0.sectors) : 0;
+    const std::array<uint8_t, kInfoSize> info{pipe, page, console_, phantom, spt};
     if (static_cast<size_t>(load_.end() - found) >= std::size(kInfoMark) + kInfoSize)
         std::copy(info.begin(), info.end(),
                   found + static_cast<std::ptrdiff_t>(std::size(kInfoMark)));
@@ -362,16 +387,89 @@ void FujiNetBoard::emptyPipe() {
     link_.guestFlush();
 }
 
-// RESET* AND POC* EMPTY THE PIPE, turn the boot page on again and arm the power-on jump. The
-// connection to FujiNet stays: the ESP32-S3 is not on the bus and does not see either signal.
+// ---- the disk controller ----
+
+FujiDisk::Time FujiNetBoard::diskTime() const {
+    if (!clock_) return {};
+    return {clock_->now(), static_cast<uint64_t>(clock_->hz())};
+}
+
+void FujiNetBoard::newDisk() {
+    disk_        = FujiDisk();
+    disk_.onLost = [this](int drive, int track, int sector, const char* why) {
+        if (!lost_.empty() && lost_.back().drive == drive && lost_.back().why == why)
+            ++lost_.back().count;
+        else
+            lost_.push_back({drive, track, sector, why});
+    };
+}
+
+// The link is free. One request goes out, and the next one waits for its reply.
+void FujiNetBoard::askDisk(bool idle) {
+    if (!fdc_) return;
+    const std::optional<FujiDisk::Request> r = disk_.next(idle, hostNs());
+    if (!r) return;
+
+    using Kind = FujiDisk::Request::Kind;
+    const Kind kind = r->kind;
+
+    // The sector number, low byte first, and for a write the data.
+    std::array<uint8_t, 4 + FujiDisk::kSector> body{};
+    for (unsigned i = 0; i < 4; ++i) body[i] = static_cast<uint8_t>(r->block >> (8 * i));
+    std::copy(r->data.begin(), r->data.end(), body.begin() + 4);
+    const size_t  n   = kind == Kind::Geometry ? 0 : kind == Kind::Read ? 4 : body.size();
+    const uint8_t cmd = kind == Kind::Geometry ? kCmdPercom : kind == Kind::Read ? kCmdRead : kCmdWrite;
+
+    std::string what;
+    if (auto* dc = debugChannel(); dc && dc->on(DISK)) {
+        what = (kind == Kind::Geometry ? "mount check drive=" : kind == Kind::Read ? "read drive=" : "write drive=") +
+               std::to_string(r->drive);
+        if (kind != Kind::Geometry)
+            what += " track=" + std::to_string(r->track) + " sector=" + std::to_string(r->sector);
+        dbg::line(*dc) << what << "\n";
+    }
+
+    const auto done = [this, kind, what](const fujibus::Packet* p) {
+        const bool good = p && p->command == fujibus::kAck;
+        if (!good && !what.empty())
+            dbg::line(*debugChannel()) << what << (p ? ": refused\n" : ": no reply\n");
+        if (good && kind == Kind::Read) rxBytes_ += p->payload.size();
+        disk_.reply(good, p ? std::span<const uint8_t>(p->payload) : std::span<const uint8_t>(), hostNs());
+    };
+    link_.boardRequest(static_cast<uint8_t>(kDevDrive + r->drive), cmd, n ? kOneLong : 0,
+                       std::span<const uint8_t>(body).first(n), done);
+}
+
+// Quit, POWER, DISCONNECT and a new CONNECT: what the guest wrote goes home first. FujiNet can be
+// gone or slow, so this wait has an end.
+void FujiNetBoard::sendWrites() {
+    disk_.finishWrite();
+    const auto give = std::chrono::steady_clock::now() + kSendWrites;
+    while (disk_.dirty() && link_.connected() && std::chrono::steady_clock::now() < give) {
+        pump();
+        if (disk_.dirty()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (disk_.dirty()) disk_.linkChanged("FujiNet did not take the write in time");
+}
+
+void FujiNetBoard::unplug() {
+    link_.setConnected(false);
+    disk_.linkChanged();
+}
+
+// RESET* AND POC* EMPTY THE PIPE, deselect the drive, turn the boot page on again and arm the
+// power-on jump. The connection to FujiNet stays: the ESP32-S3 is not on the bus and does not see either signal.
 void FujiNetBoard::reset(Reset) {
     emptyPipe();
+    disk_.reset(diskTime());
     romOff_   = false;
     jumpLeft_ = jump_ ? kJumpReads : 0;
     decodeChanged();
 }
 
 void FujiNetBoard::power() {
+    sendWrites();
+    newDisk();
     emptyPipe();
     last_     = 0x00;
     tickZero_ = hostNs();
@@ -381,6 +479,7 @@ void FujiNetBoard::power() {
 
 void FujiNetBoard::pump() {
     const uint64_t now = hostNs();
+    disk_.pass(diskTime(), now);
     if (!plugged()) {
         // There is nobody to ask. The link drops the guest's requests, so the queue never fills
         // up and a guest that waits for room does not wait forever.
@@ -405,7 +504,7 @@ void FujiNetBoard::pump() {
         link_.receive(std::span<const uint8_t>(buf).first(n), now);
 
     if (!up && link_.connected()) {
-        link_.setConnected(false);
+        unplug();
         backoff_  = kRedialMin;
         nextDial_ = now + backoff_;
         saidDown_ = true;
@@ -441,6 +540,7 @@ void FujiNetBoard::redial(uint64_t now) {
     auto        s = openEndpoint(
         g_resolver, connectSpec_, [this](const std::string& p) { return resolvePath(p); }, err);
     if (!saidDown_) {
+        disk_.linkChanged();  // a restored machine has disks until now
         log_.push_back("no answer from FujiNet at " + connectSpec_ +
                        (s ? "" : " (" + err + ")") + ". The board calls again until it answers");
         saidDown_ = true;
@@ -462,7 +562,8 @@ bool FujiNetBoard::applyEndpoint(const std::string& endpoint, std::string& err) 
         for (const std::string& p : paths) err += pathNote(p);
         return false;
     }
-    link_.setConnected(false);
+    sendWrites();
+    unplug();
     stream_ = std::move(s);
     // Ready to talk, on an endpoint that has the pins to say it.
     LineControl ctl;
@@ -489,7 +590,8 @@ bool FujiNetBoard::disconnect(const std::string& unit, std::string& err) {
         err = "fujinet has no unit '" + unit + "' -- it has one, and it is called 'link'";
         return false;
     }
-    link_.setConnected(false);
+    sendWrites();
+    unplug();
     stream_      = std::make_unique<NullStream>();
     connectSpec_ = "null";
     dials_       = false;
@@ -546,6 +648,21 @@ std::vector<Property> FujiNetBoard::properties() {
         };
         p.push_back(std::move(x));
     };
+    {
+        Property x;
+        x.name = "fdc";
+        x.help = "FDC switch: the disk controller answers at 08. Drives 0-7 are FujiNet's disk slots 1-8";
+        x.kind = Kind::Bool;
+        x.get  = [this] { return Value::ofBool(fdc_); };
+        x.set  = [this](const Value& v, std::string&) {
+            if (v.b() == fdc_) return true;
+            sendWrites();
+            newDisk();
+            fdc_ = v.b();
+            return true;
+        };
+        p.push_back(std::move(x));
+    }
     onOff("rom", "ROM switch: the boot page answers memory reads", rom_);
     {
         Property x;
@@ -607,6 +724,12 @@ std::vector<std::string> FujiNetBoard::statusLines() const {
     s.push_back(!plugged()           ? "FujiNet: not connected"
                 : link_.connected() ? "FujiNet: connected"
                                     : "FujiNet: no answer");
+    for (int n = 0; n < FujiDisk::kDrives; ++n) {
+        const FujiDisk::Drive& d = disk_.drive(n);
+        if (d.mount != FujiDisk::Mount::Disk) continue;
+        s.push_back("drive " + std::to_string(n) + ": " + std::to_string(d.tracks) + " tracks of " +
+                    std::to_string(d.sectors) + " sectors");
+    }
     if (rom_ && romOff_) s.push_back("boot page: turned off by the guest, until RESET");
     if (jumpLeft_ > 0) s.push_back("power-on jump: waits for the next memory read");
     return s;
@@ -622,13 +745,23 @@ std::vector<UnitDef> FujiNetBoard::units() const {
 }
 
 std::vector<MapEntry> FujiNetBoard::ioMap() const {
+    std::vector<MapEntry> m;
+    if (fdc_)
+        m = {{kDiskPort, kDiskPort, "status/select", "FujiNet disk status / drive select"},
+             {kDiskPort + 1, kDiskPort + 1, "sector/command", "FujiNet disk sector position / step, head, write"},
+             {kDiskPort + 2, kDiskPort + 2, "data", "FujiNet disk sector data, 137 bytes"},
+             {kDiskPort + 3, kDiskPort + 3, "read", "FujiNet disk, not used: reads 00"}};
+    if (fdc_ && port_ == kDiskPort) return m;  // the pipe is behind it
+
     const auto at = [this](int n) { return static_cast<uint16_t>(port_ + n); };
-    return {
+    const std::vector<MapEntry> pipe{
         {at(0), at(0), "read/write", "FujiNet pipe data: GETC / PUTC"},
         {at(1), at(1), "read/write", "FujiNet pipe STATUS / CONTROL"},
         {at(2), at(2), "read", "FujiNet pipe TICK: 1 kHz counter"},
         {at(3), at(3), "read", "FujiNet pipe, not used: reads FF"},
     };
+    m.insert(m.end(), pipe.begin(), pipe.end());
+    return m;
 }
 
 std::vector<MapEntry> FujiNetBoard::memMap() const {
@@ -641,6 +774,12 @@ std::vector<std::string> FujiNetBoard::drainLog() {
     std::vector<std::string> out;
     for (auto& l : log_) out.push_back(id + ": " + std::move(l));
     log_.clear();
+    for (const Lost& l : lost_)
+        out.push_back(id + ": drive " + std::to_string(l.drive) + ": " + std::to_string(l.count) +
+                      (l.count == 1 ? " written sector" : " written sectors") +
+                      " did not reach the disk, from track " + std::to_string(l.track) + " sector " +
+                      std::to_string(l.sector) + ". The cause: " + l.why);
+    lost_.clear();
     return out;
 }
 
@@ -650,6 +789,9 @@ std::vector<std::string> FujiNetBoard::drainLog() {
 // frame that the guest has only half written: the guest times out and asks again. The boot page is
 // the switches' and does not travel, but ROMOFF and the count of the jump do. A LOAD that is not
 // finished goes on: its place travels, and the image comes from the board that is restored.
+//
+// A sector that the guest wrote and that is not with FujiNet travels too, and is sent after the
+// RESTORE. The machine that is replaced sends its own first.
 
 void FujiNetBoard::serialize(StateWriter& w) const {
     Board::serialize(w);
@@ -663,9 +805,11 @@ void FujiNetBoard::serialize(StateWriter& w) const {
     w.u8(static_cast<uint8_t>(jumpLeft_));
     w.u8(loading_ < 0 ? kNoImage : static_cast<uint8_t>(loading_));
     w.u32(static_cast<uint32_t>(loadAt_));
+    disk_.serialize(w);
 }
 
 void FujiNetBoard::deserialize(StateReader& r) {
+    sendWrites();
     Board::deserialize(r);
     emptyPipe();
     for (size_t n = r.u16(); n > 0 && r.ok(); --n) {
@@ -681,6 +825,9 @@ void FujiNetBoard::deserialize(StateReader& r) {
 
     const uint8_t image = r.u8();
     const size_t  at    = r.u32();
+    disk_.deserialize(r);
+    // A connection that is still being made gets its time. The sectors to send wait for it.
+    if (!link_.connected() && (!plugged() || saidDown_)) disk_.linkChanged();
     if (r.ok() && image != kNoImage) {
         startLoad(image & 7);
         loadAt_ = std::min(at, load_.size());

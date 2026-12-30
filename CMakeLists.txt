@@ -543,6 +543,8 @@ add_library(altair_core STATIC
   # The FujiNet S-100 board's link to FujiNet: FujiBus packets in SLIP frames, one request at a
   # time. It has no bus and no socket in it. See src/boards/fujinet-link.h.
   src/boards/fujinet-link.cpp
+  # ...its disk controller: the 88-DCDD's registers over 24 tracks in memory, no bus either.
+  src/boards/fujinet-disk.cpp
   # ...and the board itself: the pipe ports, their queues and the endpoint.
   src/boards/fujinet.cpp
   # The 88-HDSK Datakeeper hard disk -- a "controller does the work" card (Board
@@ -993,6 +995,7 @@ add_executable(altair_tests
   tests/test_fpb.cpp
   tests/test_fdcplus.cpp
   tests/test_fujinet_link.cpp
+  tests/test_fujinet_disk.cpp
   tests/test_fujinet.cpp
   tests/test_hdsk.cpp
   tests/test_icom.cpp

@@ -126,7 +126,7 @@ and within a group the boards are in **alphabetical order**.
 |---|---|
 | [`fp`](#fp) | Altair front panel: the SENSE switches at IN 0FFH |
 | [`fpb`](#fpb) | North Star FPB-A: BCD floating point arithmetic board |
-| [`fujinet`](#fujinet) | FujiNet S-100 board: the FujiBus pipe and the boot page |
+| [`fujinet`](#fujinet) | FujiNet S-100 board: pipe, disk controller and boot page |
 | [`hostbridge`](#hostbridge) | Host Bridge: file transfer to the host (not a period board) |
 | [`rtc100`](#rtc100) | SciTronics RTC-100: battery-backed clock/calendar |
 | [`ss1`](#ss1) | CompuPro System Support 1: interrupts, timer, clock, serial |
@@ -1857,7 +1857,7 @@ North Star FPB-A: a hardware floating point board that adds, subtracts, multipli
 
 ### `fujinet`
 
-FujiNet S-100 board, Rev0: the FujiBus pipe and the boot page. The pipe is four ports from BASE (default A0) that carry packets between the guest and FujiNet: PUTC/GETC at +0, STATUS/CONTROL at +1, a 1 kHz counter at +2; +3 reads FF. CONNECT the unit 'link' to a running fujinet-pc, for example socket:127.0.0.1:1995. The board calls again when the connection is lost. With rom=on, 256 bytes at `page` (default FF00) start the machine: RUN FF00 loads FujiNet's CONFIG program through the pipe, and RUN FF03 loads the disk boot loader. phantom=on takes RAM off the bus while the board answers a memory read, and jump=on starts the boot page after RESET. The disk controller and the 2SIO are not emulated yet. No interrupts
+FujiNet S-100 board, Rev0: the FujiBus pipe, the disk controller and the boot page. The pipe is four ports from BASE (default A0) that carry packets between the guest and FujiNet: PUTC/GETC at +0, STATUS/CONTROL at +1, a 1 kHz counter at +2; +3 reads FF. CONNECT the unit 'link' to a running fujinet-pc, for example socket:127.0.0.1:1995. The board calls again when the connection is lost. With fdc=on, an 88-DCDD compatible disk controller answers at 08-0B, and its drives 0-7 are FujiNet's disk slots 1-8. With rom=on, 256 bytes at `page` (default FF00) start the machine: RUN FF00 loads FujiNet's CONFIG program through the pipe, and RUN FF03 loads the disk boot loader. phantom=on takes RAM off the bus while the board answers a memory read, and jump=on starts the boot page after RESET. The 2SIO is not emulated yet. No interrupts
 
 **Units:** `link` (serial, CONNECT)
 
@@ -1867,6 +1867,7 @@ FujiNet S-100 board, Rev0: the FujiBus pipe and the boot page. The pipe is four 
 |---|---|---|---|---|
 | `port` | int | `0xA0` | `0x0` .. `0xFC` | PIPE PORT switches: the first of the four pipe ports. A multiple of 4 |
 | `connect` | string | `null` | text | Where FujiNet is, for example socket:127.0.0.1:1995 (CONNECT sets this) |
+| `fdc` | bool | `false` | `true` \| `false` | FDC switch: the disk controller answers at 08. Drives 0-7 are FujiNet's disk slots 1-8 |
 | `rom` | bool | `false` | `true` \| `false` | ROM switch: the boot page answers memory reads |
 | `page` | int | `0xFF00` | `0x0` .. `0xFF00` | BOOT PAGE switches: where the 256-byte boot page is. A multiple of 100 |
 | `phantom` | bool | `false` | `true` \| `false` | PHA switch: pull PHANTOM* while the board answers a memory read |
