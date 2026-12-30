@@ -57,6 +57,9 @@ every bus cycle, such as `tarbell`, gains less.
   `create` had the same fault.
 - **A `SYMBOLS LOAD` that is refused does not change the symbols.** Before, a relocatable `M80`
   listing gave the error, but `REPLACE` had already removed your symbols.
+- **`CONFIG SAVE` keeps a symbol file that only changes symbols.** Before, it left out a file
+  whose names were all in the table already. If you loaded `v1.sym` and then `v2.sym` with the same
+  names, the saved machine loaded only `v1.sym`, and `START` went back to its old address.
 - **Under `--mcp`, a reply has the `id` that the client sent, with every digit** (issue #1072).
   Before, `1766893778123456` came back as `1.76689e+15`, and a cancel for one request could stop the
   `run` of another.

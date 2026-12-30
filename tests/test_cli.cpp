@@ -4116,6 +4116,17 @@ void test_achieved_hz() {
         mon.exec("EXAMINE OTHER", e2);
         CHECK(e2.str().find("0200") != std::string::npos, "the merged-in OTHER resolves to 0200");
 
+        // A file that only moves names we already have is in the saved machine too. Without
+        // it, the saved file loads back with START at its old address.
+        const std::string moved = (dir / "moved.SYM").generic_string();
+        {
+            std::ofstream f(moved, std::ios::binary);
+            f << "0300 START\r\n\x1a";
+        }
+        mon.exec("SYMBOLS LOAD " + moved, o);
+        CHECK(saveTomlText(mm).find("SYMBOLS LOAD \\\"" + moved) != std::string::npos,
+              "CONFIG SAVE names a symbol file that only redefined names");
+
         // REPLACE clears first: after it, LOOP (from the .PRN) is gone.
         std::ostringstream s3;
         mon.exec("SYMBOLS LOAD " + sym + " REPLACE", s3);
