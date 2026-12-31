@@ -35,6 +35,18 @@ computer, which is not in the package. No real board exists yet, so nobody has c
 - The boot page, CONFIG and the boot loader are three new ROMs from the FujiNet project. Their license
   is GPL-3.0, and its text is in the package.
 
+**New: `SAVE` writes 8080 source that `ASM` can assemble** (issue #1083). The source gives the same bytes
+as memory. For example, `SAVE altmon.asm F800-FBFF ENTRY=F800,F81F` follows the jumps and calls from the
+two addresses. It writes the bytes that it reaches as instructions, and all other bytes as `DB`.
+
+- `SAVE` prints the `DB` ranges and each `PCHL`, which it cannot follow. If a `DB` range is code, add
+  its address to `ENTRY=` and save again. The Debugger guide has the steps.
+- Loaded symbols become labels. With a processor that is not an 8080, add `CPU=8080`.
+- **A name that ends in `.ASM` now selects this format.** Before, `SAVE x.asm` wrote a flat binary. For
+  a flat binary, add `FORMAT=BIN`.
+- `SAVE` gives an error for a word after the range that it does not know. Before, it ignored the word.
+  **A `SAVE` command that worked before can be refused now.**
+
 **The PolyMorphic double-density controller, `polydd`, has the three straps of the real board** (issue
 #1069). The defaults give the same board as before.
 

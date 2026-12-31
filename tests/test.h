@@ -30,6 +30,7 @@ void test_paths();
 void test_hex();
 void test_srec();
 void test_symbols();
+void test_asmsource();
 void test_media();
 void test_tnfs();
 void test_cardimg();

@@ -326,6 +326,7 @@ add_library(altair_core STATIC
   src/core/statefile.cpp
   src/core/hex.cpp
   src/core/symbols.cpp
+  src/core/asmsource.cpp
   src/core/paths.cpp
   src/core/bus.cpp
   src/core/busclock.cpp
@@ -889,6 +890,7 @@ add_executable(altair_tests
   tests/test_hex.cpp
   tests/test_srec.cpp
   tests/test_symbols.cpp
+  tests/test_asmsource.cpp
   tests/test_media.cpp
   tests/test_tnfs.cpp
   tests/test_cardimg.cpp
@@ -1305,6 +1307,16 @@ add_test(NAME acceptance-ss1-math
                  -DBIN=${CMAKE_CURRENT_BINARY_DIR}
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/acceptance/ss1-math.cmake)
 set_tests_properties(acceptance-ss1-math PROPERTIES LABELS acceptance TIMEOUT 180)
+
+# SAVE FORMAT=ASM: the source it writes, assembled by the CP/M disk's own ASM, is the same
+# program again (issue #1083).
+add_test(NAME acceptance-save-asm
+         COMMAND ${CMAKE_COMMAND}
+                 -DSIM=$<TARGET_FILE:altairsim>
+                 -DSRC=${CMAKE_CURRENT_SOURCE_DIR}
+                 -DBIN=${CMAKE_CURRENT_BINARY_DIR}
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/acceptance/save-asm.cmake)
+set_tests_properties(acceptance-save-asm PROPERTIES LABELS acceptance TIMEOUT 150)
 
 # ---------------------------------------------------------------------------
 # THE SSM IO-4: the shipped example machine boots the SSM 8080 monitor on a real IO-4

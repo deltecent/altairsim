@@ -111,7 +111,7 @@ Type the part before the bracket.
 | `RES[ET]` | Reset the machine, keeping RAM (RESET CPU resets just the processor). | `RESET [CPU]` |
 | `REST[ORE]` | Load machine state back from a snapshot. | `RESTORE <file>` |
 | `R[UN]` | Start or resume the machine, optionally at an address. | `RUN [addr] [UNTIL "text"] [TIMEOUT=<seconds>]` |
-| `SA[VE]` | Write a range of memory out to a file. | `SAVE <file> <range> [FORMAT=BIN\|HEX\|OCTAL\|PRN]` |
+| `SA[VE]` | Write a range of memory out to a file. | `SAVE <file> <range> [FORMAT=BIN\|HEX\|OCTAL\|PRN\|ASM] [ENTRY=<addr>,...] [CPU=8080]` |
 | `SEA[RCH]` | Find bytes or a string in a range of memory. | `SEARCH <range> <bytes...>\|"str"` |
 | `SE[T]` | Change a property of a board, the console, display, a register, the bus, or the machine. | `SET <id>[:<u>]\|CONSOLE\|DISPLAY\|TERMINAL\|MACHINE\|REG\|BUS <k>=<v>` |
 | `SH[OW]` | Display the state of a board, the bus, or the machine. | `SHOW <id>[:<unit>]\|BOARDS\|BOARD <type> [UNITS]\|MACHINES\|MACHINE [<name>]\|BUS [MAP\|IO\|IRQ\|CONTENTION]\|ROMS\|MOUNTS\|PATHS\|CONSOLE\|DISPLAY\|TERMINAL\|JOYSTICKS\|SERIAL\|DEBUG\|SYMBOLS\|CLOCK\|VERSION` |
