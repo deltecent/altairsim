@@ -208,8 +208,49 @@ line or curve) and A × B (a filled area) are the logical pixel positions the co
 visited, clipped and suppressed ones included. PAINT's formula (exact only for a rectangle,
 Table 3 note 2) is applied with its painted pixels and spans. In interleaved mode every
 retrace cycle is free, as in single access mode. A command's end is fixed when it starts, so a
-timing register written while it runs changes the next command, not that one. The raster
-counter (`r80`) still reads 0.
+timing register written while it runs changes the next command, not that one.
+
+### The raster counter and a new start address
+
+`r80` (RCR) is the number of the raster that the scan is on. A guest reads it to find the end of a
+frame, because the chip has no vertical sync flag and no vertical sync interrupt. RCR counts in
+emulated time, at both settings of `draw_rate`. A raster has the same length here as in *Drawing
+time*. A guest that waits for a raster and then draws finds the two in step.
+
+- RCR counts from 0 to `VC` − 1, and starts again at 0. At 1024x768 a raster is 42 T-states of a
+  2 MHz processor, and a frame is 33,852.
+- Raster 0 is the first raster after the VSYNC pulse. The first displayed raster is `VDS` + 1. In
+  the tables above, that is 33, 23 and 29.
+- RCR is read-only, and its bits 15–12 are always 0.
+- The high byte and the low byte are two reads, and the count can change between them. A guest reads
+  the high byte again to find this.
+- A chip that is not started (`OMR` STR = 0) reads 0. The manual gives no value, so this is a
+  choice of the model.
+
+**The start address.** The chip takes `SAR1` once a frame, as raster `VDS` begins. That is the last
+raster before the display. A guest that writes `SAR1` later sees the old buffer for one more frame.
+If the guest draws on that buffer at once, the picture tears, here and on the board. A chip that is
+not started takes `SAR1` at once.
+
+The manual does not say when the chip takes `SAR1`. The model follows three versions of `czdbwin`, a
+CADzilla test program, that ran on board B, a real board, at 1024x768. The table gives the rasters of
+their `SAR1` writes. These come from this simulator. For the other two versions, the released program
+was patched to wait as they did.
+
+| Version | `SAR1` written at raster | On board B |
+|---|---|---|
+| released (`cz88gfx` 1.8) | 804 to 11 | no tearing |
+| patched during the test | 2 to 22 | no tearing |
+| first | 29 to 39 | the picture tore in every frame |
+
+The chip takes `SAR1` between about raster 22 and raster 29. Raster `VDS` is 28 at 1024x768.
+
+**What is not measured:**
+
+- 640x480 and 800x600 use the rules that were measured at 1024x768.
+- `SAR0`, `SAR2`, `SAR3`, the memory widths and `DCR` act at once.
+- An 8-bit guest writes `SAR1` as four bytes. If the chip takes the address between two of them, it
+  takes a mix of the old address and the new one.
 
 ## Sources
 
@@ -258,7 +299,7 @@ the SR bits. `r04` OMR — bit 15 M/S, **14 STR** (start), 13 ACP, 12 WSS, 11–
 7 RAM, **6–4 GAI** (words per display cycle: 000 = 1, 001 = 2, 010 = 4, 011 = 8), 3–2 ACM,
 1–0 RSM. `r06` DCR — bit 15 DSP, **14 SE1** (base screen shown), 13–12 SE0 (upper: 1x
 enabled, 11 shown), 11–10 SE2 (lower), 9–8 SE3 (window), 7–0 ATR. Timing RAM `r80`–`r9F`:
-`r84` HDR (HDS `<<8` | HDW, both in memory cycles, value = cycles − 1), `r88` VDR (VDS `<<8` |
+`r80` RCR (the raster counter, read-only), `r84` HDR (HDS `<<8` | HDW, both in memory cycles, value = cycles − 1), `r88` VDR (VDS `<<8` |
 VSW), `r8A`/`r8C`/`r8E` SP1/SP0/SP2 (rasters of the base/upper/lower screens), `r92` HWR,
 `r94`/`r96` VWS/VWW. Display-control RAM `rC0`–`rEF`: per screen *n* (0 upper, 1 base, 2 lower,
 3 window) `rC2+8n` MWR (bit 15 CHR, 11–0 memory width in words), `rC4+8n`/`rC6+8n` SAR (start
@@ -312,6 +353,10 @@ more words until ABT (see *How faithful*).
   remainder carried so no fraction is lost however often a guest polls), syncs before any
   change of rate (MODE `AMODE`, `mode`), and arms **one** Clock deadline at the command's end
   (`arm`), so an interrupt on CED lands on time with the CPU halted and no bus cycle.
+- **The start address**: `Hd63484::advance` takes `SAR1` when the time passes the start of raster
+  `VDS`, and marks the picture as changed. While a new `SAR1` waits (`startWaiting`), `pump()` calls
+  `sync` first, so the new buffer shows with no port access from the guest. At the monitor prompt no
+  emulated time passes, so a new `SAR1` shows only after the machine runs again.
 - **`pump()`**: the three gates every video board here uses — did either chip change anything
   (a drawing, a register, a LUT entry, an overlay word that shows)? does the host want a
   frame? — then the board builds the **monitor's** frame in two steps, as the hardware does.
@@ -345,7 +390,8 @@ more words until ABT (see *How faithful*).
 - **Snapshot**: both chips — registers, FIFOs, a command in flight, the drawing state, the
   pattern RAM, **the whole frame memory** (no memory board holds it), the silence after an
   AREA stop, PAINT seeds not yet read, and the LUT — plus the board's own MODE register and
-  **overlay SRAM**, since nothing else holds them either. A snapshot from before format 12
+  **overlay SRAM**, since nothing else holds them either. The start address on the screen is saved
+  apart from `SAR1`, and RCR continues from the same raster. A snapshot from before format 14
   does not restore this board: it starts at power-on.
 
 ### Reset
@@ -377,6 +423,7 @@ more words until ABT (see *How faithful*).
 | A DRD "goes into an indefinite wait state after the last transfer" — CED never sets; ABT ends it (manual 6.5) | a driver waiting on CED after a DRD hangs on real silicon and would not here |
 | A read that does not fit the 8-word read FIFO (RPTN *n* > 8, RD or RPR onto a full FIFO) **waits for room** (RD-1), and the commands behind it wait in the write FIFO; CED sets when its last word is in | an RPTN of the whole pattern RAM returns half of it, and the command after it runs early |
 | **RWP is one register**; DN rides in its high word, so rewriting Pr0C to change screens keeps RWPL (5.10.2.8) | a driver that selects the screen after setting the address transfers to address 0 |
+| RPR gives back **every bit** written to Pr06, Pr0C and Pr0D, although Figure 5.25 marks some of them "always 0" (measured on a real board with `czdiag`). The bits are 11-8 and 3-0 of Pr06, 13-8 of Pr0C, and 3-0 of Pr0D. They have no effect on a drawing or an address. After a command moves RWP, the model leaves the bits of Pr0C and Pr0D as written. Nobody has measured this on a board | a test program that writes a pattern and reads it back reports a bad chip |
 | ELPS's *a* and *b* are **not the semi-axes**: they are the ratio *a* : *b* = dX² : dY² of the squared semi-axes, dX the X one (ELPS-2/3: 9 : 4 with dX = 9 is dY = 6). An arc's radius is CP's own distance from the center; RARC/REARC give both the center and Pe relative to CP | an ellipse comes out the wrong shape, or an arc round the wrong center |
 | A curve is drawn **in order** from its start — CCW, or CW when C = 1 — so the pattern runs along it and AREA 001/101 stop where it crosses; CRCL/ELPS start at (A + r, B), go once round, and leave CP at the center; arcs leave CP at Pe, **undrawn** (CRCL-1, AARC-1). Which pixels: the nearest to the curve in each column where it runs mostly horizontally and each row where it runs mostly vertically, so a circle is 8-way symmetric and C changes the order, never the pixels. The manual gives no rule for detecting Pe; an arc ends where Pe's ray crosses it, so a Pe slightly off the curve still ends it | a dashed circle's dashes run backwards, or an EOR-drawn circle leaves its start pixel lit |
 | PAINT's edge is EDG (E = 0) or everything but EDG (E = 1) — and **also any pixel already in CL0 or CL1** (PAINT-1), compared at each pixel's own field. It paints 4-connected spans left to right from CP's line and leaves CP just past the last span (Figure C34-4). Its pattern is anchored at CP, and the pointer is left as PAINT found it | a fill color that matches the background paints nothing; a pattern fill shows seams between spans |
@@ -399,9 +446,10 @@ more words until ABT (see *How faithful*).
 
 - **Drawing time is Table 3's, and nothing finer.** At `draw_rate=real` a command takes its
   data-sheet time in the memory cycles the display leaves free (*Drawing time*, above, lists
-  what that model assumes); at `full`, the default, it takes none. Either way the raster
-  counter reads 0, and there is no DTACK and no wait state on a register access, so a guest
-  that syncs to the raster to avoid flicker sees an unmoving beam.
+  what that model assumes); at `full`, the default, it takes none. Either way there is no DTACK
+  and no wait state on a register access.
+- **The host shows whole frames.** A guest that draws on the buffer on the screen can show a half-drawn
+  picture. The place where a real picture splits depends on the raster, and is not modeled.
 - **Every command executes.** DRD/DWT/DMOD run only in the manual's "under program control"
   mode (no DMAC on the board). An undefined opcode sets **CER** and is dropped alone, so the
   words after it are read as commands.
@@ -437,7 +485,7 @@ more words until ABT (see *How faithful*).
 ## Verification
 
 `tests/test_bt453.cpp` drives the DAC through Tables 1–2 of its data sheet.
-`tests/test_hd63484.cpp` (61 sections) drives the ACRTC through its two locations: reset state,
+`tests/test_hd63484.cpp` (65 sections) drives the ACRTC through its two locations: reset state,
 8-bit register access, FIFO/status transitions, every worked example the manual gives (WPR-2,
 RPR-2, WPTN-2, RPTN-2, ORG-3, CLR-3/4, ALINE-2, ARCT-2, AFRCT-1, DRD/DWT-2), the operation,
 color and area modes (a stop with no ARD, the words dropped after it until ABT, the silence
@@ -450,7 +498,8 @@ screen, at the low 16 bits). Its
 command (WFE, then WFR at 8 words), RD's word and a DWT's per-word cost, ABT and turning timing
 off mid-command, the free-cycle rules on a small frame counted by hand (display priority,
 drawing priority, static RAM, interleaved, a command wrapping whole frames, a stopped chip), and
-a snapshot taken mid-command.
+a snapshot taken mid-command. The **raster counter** section reads RCR through a frame, and the
+**start address** section checks the 2CLK at which a new `SAR1` shows.
 `tests/test_cadzilla.cpp` proves the board: the one-8-port-block decode (both directions on
 the ACRTC's RS=0/RS=1 pair at `+0`/`+2` and the Bt453 at `+4`..`+7`, write-only on MODE at
 `+1`, nothing at `+3`, the 16-bit high byte an 8-bit host never uses), the MODE register's five fields decoding independently into
@@ -480,7 +529,16 @@ own CED bit is still pending. Its **drawing-time** sections prove `draw_rate` se
 and from a machine file (and saved back), the T-state length of a DOT and a CLR at 1024x768
 single and 640x480 interleaved, an `AMODE` change mid-command, a guest polling every T-state
 losing no time, the same T-states at `clock_hz = 0`, 2 MHz and (doubled) 4 MHz, the CED
-interrupt raised by the deadline alone, and a restored board re-arming its command's end.
+interrupt raised by the deadline alone, and a restored board re-arming its command's end. Its
+**raster** sections read RCR through the ports for a whole frame in each mode, at `clock_hz = 0` and
+2 MHz and at both draw rates. They also continue the count from a snapshot. They write `SAR1` at
+rasters 780, 805, 10 and 21 (in time) and at 29 and 38 (a frame late).
+
+Three programs from the CADzilla repository also ran in the simulator. `czdiag` passes all 30
+of its tests at 1024x768, at both draw rates. Its CLOCK stage also passes at 640x480 and 800x600, and
+finds the pixel clock of each mode. `czdbwin` and `dbwin` print `Raster counter:
+running`, and in 64 flips neither draws on the buffer on the screen. `czdbwin` with the wait of its
+first version, which tore on board B, also tears here.
 
 No period software exists for this board; the register table above is what a program would
 load, and `machines/cadzilla.toml`'s header walks the default 1024x768 case from the monitor
