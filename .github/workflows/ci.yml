@@ -66,6 +66,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0            # need the base commit present to diff against it
+          filter: blob:none         # ...but not every old version of every file (see build)
 
       - id: pick
         shell: bash
@@ -187,9 +188,15 @@ jobs:
       # tag is reachable -- so every CI artifact reported a bare short sha instead of
       # v0.1.0-N-gsha. Both are traceable; only one is legible in a bug report, and these
       # are the binaries handed to people to try (tools/fetch-ci-binaries.sh pulls them).
+      #
+      # `blob:none` LEAVES OUT THE OLD FILE VERSIONS, NOT THE HISTORY. Every commit, tree and tag
+      # still arrives, which is all `git describe` and the two scope scripts read. The old
+      # versions of the PDFs and disk images are most of the repository: a clone fetched 722 MB
+      # with them and 31 MB without. A diff that needs an old file version fetches that one.
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          filter: blob:none
 
       # The compiler cache. Installs the sccache binary; SCCACHE_DIR is where it keeps objects
       # (set here because the runner context is not available in job-level env), and the
@@ -280,6 +287,7 @@ jobs:
           }
 
       - name: Build
+        id: build
         run: cmake --build build --config Release --parallel
 
       # What the cache actually did this run. A near-100% hit rate on a warm run is the
@@ -289,11 +297,14 @@ jobs:
         run: sccache --show-stats
 
       # Stop the server so every object is on disk, then save. Saved after the build, not at
-      # the end of the job, so a red test still leaves the next push a warm cache.
+      # the end of the job, so a red test still leaves the next push a warm cache. A red build
+      # saves too: the files that did compile are not compiled again by the push that fixes it.
       - name: Stop sccache
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
         run: sccache --stop-server
 
       - name: Save the compiler cache
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
         uses: actions/cache/save@v4
         with:
           path: ${{ env.SCCACHE_DIR }}
@@ -314,10 +325,12 @@ jobs:
       # so the line reads the same everywhere. serial-hw self-skips (exit 77); disk-gated tests
       # are not registered without the (non-git) CP/M images.
       #
-      # IN PARALLEL. One at a time the suite took 130s on Linux and 152s on macOS, while its
-      # longest test (`unit`) takes 18-36s. Every acceptance script works in its own scratch
-      # folder under the build tree, so the tests do not share files. A test that fails only
-      # when run beside others has a real bug, and gets it fixed -- never RUN_SERIAL to hide it.
+      # IN PARALLEL. One at a time the suite took 130s on Linux and 152s on macOS. The step can be
+      # no shorter than its longest test, and that was `unit`: all 66s of it on macOS, all 52s on
+      # Windows. CMakeLists.txt now gives its slowest suites a test each. Every acceptance script
+      # works in its own scratch folder under the build tree, so the tests do not share files. A
+      # test that fails only when run beside others has a real bug, and gets it fixed -- never
+      # RUN_SERIAL to hide it.
       #
       # NOT ON A BUILD-ONLY RUN (see the scope job): the PR run passed this suite on this
       # platform with the same files, and it holds the binary.

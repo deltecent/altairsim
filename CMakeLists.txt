@@ -1019,7 +1019,15 @@ target_link_libraries(altair_tests PRIVATE altair_core)
 # test_vdb8024.cpp); `ctest` runs `unit` from the build tree, so give it the source root
 # to resolve those paths -- the same trick as altair_cputest's ALTAIR_CPU_TEST_DIR.
 target_compile_definitions(altair_tests PRIVATE ALTAIR_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-add_test(NAME unit COMMAND altair_tests)
+
+# THE SLOWEST SUITES ARE TESTS OF THEIR OWN, so `ctest -j` runs them beside the rest. As one test,
+# `unit` was the whole length of a parallel run on macOS and Windows. `unit` takes every suite that
+# is not in this list, so a new suite runs with no edit here and none can be left out.
+set(ALTAIR_UNIT_ALONE mcp telnet sol)
+add_test(NAME unit COMMAND altair_tests --except ${ALTAIR_UNIT_ALONE})
+foreach(suite IN LISTS ALTAIR_UNIT_ALONE)
+  add_test(NAME unit-${suite} COMMAND altair_tests ${suite})
+endforeach()
 
 # ---------------------------------------------------------------------------
 # The serial-line hardware gate. TWO REAL PORTS, A NULL MODEM BETWEEN THEM.

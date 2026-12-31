@@ -75,7 +75,7 @@ any other PR.
 ## Local test cadence
 
 Run the unit suites for what you changed, then commit. `altair_tests <names>` runs only the named
-suites. With no names it runs the full suite, as `ctest` does. A mistyped name is a hard error.
+suites. With no names it runs the full suite. A mistyped name is a hard error.
 
 A full local run is optional. CI runs `-LE slow` on every push. You choose the suites, and your
 choice can be wrong, so CI is the backstop. Run the full `ctest` for a wide change, or for release
@@ -185,6 +185,12 @@ ctest --test-dir build -LE slow -j 8   # unit + acceptance, in parallel. Under a
 ctest --test-dir build              # ...plus 8080EXM, the full exerciser.
 ctest --test-dir build -L hw        # a real null-modem cable, and a real TNFS server.
 ```
+
+The unit suites are all in one program, `altair_tests`, but `ctest` runs it as several tests. The
+slowest suites, in `ALTAIR_UNIT_ALONE` in `CMakeLists.txt`, are each a test of their own, such as
+`unit-mcp`. The test `unit` runs all the others with `altair_tests --except <names>`, so it includes
+a new suite with no change to the list. If one suite makes `unit` much longer than the other tests,
+add its name to the list.
 
 The acceptance tests are not unit tests. They **boot period software on the whole machine
 through the real CLI** and check what lands on the terminal — 4K and 8K BASIC off a cassette,

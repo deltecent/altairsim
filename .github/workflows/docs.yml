@@ -56,10 +56,14 @@ on:
 permissions:
   contents: write
 
-# Two pushes to master in quick succession must not both try to commit a PDF.
+# Two pushes to master in quick succession must not both try to commit a PDF, so they share one
+# queue. A PR has a queue of its own: GitHub keeps only ONE waiting run in a queue and cancels it
+# when a newer one arrives, so in a shared queue a PR could cancel the run that commits master's
+# PDFs. A newer push to a PR cancels the older run, as in ci.yml; a master run is never cancelled
+# once it has started.
 concurrency:
-  group: docs-pdf
-  cancel-in-progress: false
+  group: docs-pdf-${{ github.event.pull_request.number || 'master' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pdfs:
