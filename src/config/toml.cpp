@@ -1099,6 +1099,23 @@ static void writeHostTable(std::ostream& f, const char* table, const std::vector
     }
 }
 
+// The file a `SYMBOLS LOAD <file>` startup line names, or "" for any other line. A file name in
+// quotes can hold spaces, so it ends at the closing quote.
+static std::string symbolFileOf(const std::string& line) {
+    std::istringstream in(line);
+    std::string cmd, sub, file;
+    if (!(in >> cmd >> sub >> std::ws)) return "";
+    for (char& c : cmd) c = (char)std::toupper((unsigned char)c);
+    if (cmd.size() < 2 || !std::string("SYMBOLS").starts_with(cmd)) return "";
+    if (in.peek() == '"') {
+        in.get();
+        std::getline(in, file, '"');
+    } else {
+        in >> file;
+    }
+    return file;
+}
+
 bool saveToml(const std::string& path, Machine& m, std::string& err,
               const SaveConsoleHolds& holds) {
     // Build the text FIRST: a refused save must not have truncated the file already there.
@@ -1145,17 +1162,21 @@ std::string saveTomlText(Machine& m, std::string* err, const SaveConsoleHolds& h
     // board and no property, so CONFIG SAVE cannot round-trip it through the properties()
     // walk the way it does a ROM mount -- instead it re-emits the FILENAME as a SYMBOLS LOAD
     // startup command (DESIGN.md 10.3.2: round-trip the name, not the parsed table). A file
-    // already named by a SYMBOLS line in `startup` is left to that line, so it is not doubled.
+    // already named by a SYMBOLS line in `startup` is left to that line, so it is not doubled --
+    // unless that line runs before a file that was loaded earlier. The last file loaded gives a
+    // name its value, so the file is then written again, in its place in the load order.
     std::vector<std::string> lines = m.startup;
+    size_t next = 0;  // the first startup line that runs after every file placed so far
     for (const std::string& file : m.syms.loadOrder) {
-        bool already = false;
-        for (const std::string& s : m.startup) {
-            bool isSym = s.size() >= 7 &&
-                         (s[0] == 'S' || s[0] == 's') && (s[1] == 'Y' || s[1] == 'y') &&
-                         (s[2] == 'M' || s[2] == 'm');
-            if (isSym && s.find(file) != std::string::npos) { already = true; break; }
+        size_t after = 0;  // one past the last startup line that loads this file; 0 is none
+        for (size_t i = 0; i < m.startup.size(); ++i)
+            if (symbolFileOf(m.startup[i]) == file) after = i + 1;
+        if (after > next) {
+            next = after;
+            continue;
         }
-        if (!already) lines.push_back("SYMBOLS LOAD \"" + file + "\"");
+        lines.push_back("SYMBOLS LOAD \"" + file + "\"");
+        next = m.startup.size();  // the rest must follow this one, so no startup line will do
     }
     if (!lines.empty()) {
         f << "startup  = [\n";

@@ -163,6 +163,15 @@ std::string sourceToken(const std::string& line, size_t& from, bool stripColons 
     return tok;
 }
 
+// Record a load in loadOrder. A file that only redefines names counts: its values are the ones
+// in use. A file loaded again moves to the end, because CONFIG SAVE replays the list in order.
+void remember(const std::string& source, bool replace, const SymbolTable::LoadStats& st,
+              SymbolTable& t) {
+    if (st.added == 0 && st.redefined == 0 && !replace) return;
+    std::erase(t.loadOrder, source);
+    t.loadOrder.push_back(source);
+}
+
 // One M80 listing line. Machine field to index 31, address at index 2-5, its relocation mark
 // at index 6, source from index 32. Returns false only to refuse the file.
 bool m80Line(const std::string& line, int lineNo, const std::string& source, SymbolTable& t,
@@ -244,7 +253,7 @@ bool loadPrn(std::span<const uint8_t> raw, const std::string& source, SymbolTabl
         built.put(label, value, /*isAddr=*/!isConst, source, st);
     }
 
-    if (st.added > 0 || replace) built.loadOrder.push_back(source);
+    remember(source, replace, st, built);
     t = std::move(built);
     return true;
 }
@@ -279,7 +288,7 @@ bool loadSym(std::span<const uint8_t> raw, const std::string& source, SymbolTabl
         k += 2;
     }
 
-    if (st.added > 0 || replace) t.loadOrder.push_back(source);
+    remember(source, replace, st, t);
     return true;
 }
 

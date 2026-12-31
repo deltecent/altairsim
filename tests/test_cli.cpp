@@ -4116,6 +4116,49 @@ void test_achieved_hz() {
         mon.exec("EXAMINE OTHER", e2);
         CHECK(e2.str().find("0200") != std::string::npos, "the merged-in OTHER resolves to 0200");
 
+        // A file that only moves names we already have is in the saved machine too. Without
+        // it, the saved file loads back with START at its old address.
+        const std::string moved = (dir / "moved.SYM").generic_string();
+        {
+            std::ofstream f(moved, std::ios::binary);
+            f << "0300 START\r\n\x1a";
+        }
+        mon.exec("SYMBOLS LOAD " + moved, o);
+        CHECK(saveTomlText(mm).find("SYMBOLS LOAD \\\"" + moved) != std::string::npos,
+              "CONFIG SAVE names a symbol file that only redefined names");
+
+        // CONFIG SAVE and a file that `startup` names too: the saved list must load the files in
+        // the order they were loaded here, and must not take one name for a part of another.
+        {
+            auto symbolLines = [](Machine& saved) {
+                std::istringstream in(saveTomlText(saved));
+                std::string all, row;
+                while (std::getline(in, row))
+                    if (row.find("SYMBOLS LOAD") != std::string::npos) all += row + "\n";
+                return all;
+            };
+            auto quoted = [](const std::string& path) {
+                return "  \"SYMBOLS LOAD \\\"" + path + "\\\"\",\n";
+            };
+            Machine m3;
+            Monitor mon3(m3);
+            mon3.exec("STARTUP ADD SYMBOLS LOAD \"" + sym + "\"", o);
+            mon3.exec("SYMBOLS LOAD " + sym, o);
+            CHECK(symbolLines(m3) == quoted(sym), "a file that startup loads is not doubled");
+            mon3.exec("SYMBOLS LOAD " + moved, o);
+            CHECK(symbolLines(m3) == quoted(sym) + quoted(moved), "a later file follows startup");
+            mon3.exec("SYMBOLS LOAD " + sym, o);
+            CHECK(symbolLines(m3) == quoted(sym) + quoted(moved) + quoted(sym),
+                  "a startup file loaded again after another is saved after it");
+
+            Machine m4;
+            Monitor mon4(m4);
+            mon4.exec("STARTUP ADD SYMBOLS LOAD " + moved + ".old", o);
+            mon4.exec("SYMBOLS LOAD " + moved, o);
+            CHECK(symbolLines(m4).find(quoted(moved)) != std::string::npos,
+                  "a file whose name is part of a startup file's name is saved");
+        }
+
         // REPLACE clears first: after it, LOOP (from the .PRN) is gone.
         std::ostringstream s3;
         mon.exec("SYMBOLS LOAD " + sym + " REPLACE", s3);

@@ -262,4 +262,31 @@ void test_symbols() {
         CHECK(t.size() == 1 && t.loadOrder.size() == 1, "REPLACE cleared the table and the sources");
         CHECK(!t.lookup("START", v), "the merged symbols are gone");
     }
+
+    // ---- loadOrder names each file once, the newest last, for CONFIG SAVE to replay ----
+    {
+        using Files = std::vector<std::string>;
+        for (auto* loader : {loadPrn, loadSym}) {
+            const bool        isSym = loader == loadSym;
+            const std::string one   = isSym ? "0100 START\r\n" : prn("0100", "00", "START:\tNOP");
+            const std::string two   = isSym ? "0200 START\r\n" : prn("0200", "00", "START:\tNOP");
+            const std::string kind  = isSym ? ".SYM: " : ".PRN: ";
+            SymbolTable       t;
+            std::string       err;
+            auto load = [&](const std::string& text, const char* file) {
+                SymbolTable::LoadStats st;
+                loader(sv(text), file, t, /*replace=*/false, st, err);
+            };
+            load(one, "one");
+            load(two, "two");
+            CHECK(t.loadOrder == Files({"one", "two"}),
+                  (kind + "a file that only redefines names is remembered").c_str());
+            load(one, "one");
+            CHECK(t.loadOrder == Files({"two", "one"}),
+                  (kind + "a file loaded again is remembered once, as the newest").c_str());
+            load("", "empty");
+            CHECK(t.loadOrder == Files({"two", "one"}),
+                  (kind + "a file with no symbols is not remembered").c_str());
+        }
+    }
 }
