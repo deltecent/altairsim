@@ -59,7 +59,9 @@ every bus cycle, such as `tarbell`, gains less.
   listing gave the error, but `REPLACE` had already removed your symbols.
 - **`CONFIG SAVE` keeps a symbol file that only changes symbols.** Before, it left out a file
   whose names were all in the table already. If you loaded `v1.sym` and then `v2.sym` with the same
-  names, the saved machine loaded only `v1.sym`, and `START` went back to its old address.
+  names, the saved machine loaded only `v1.sym`, and `START` went back to its old address. The saved
+  machine also loads the files in the same order as you did, and no longer leaves out `v2.sym` when
+  `startup` loads `myv2.sym`.
 - **Under `--mcp`, a reply has the `id` that the client sent, with every digit** (issue #1072).
   Before, `1766893778123456` came back as `1.76689e+15`, and a cancel for one request could stop the
   `run` of another.
