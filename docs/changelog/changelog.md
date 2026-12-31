@@ -65,6 +65,8 @@ passes its raster counter test and measures the pixel clock.
 - The board takes a new start address once a frame, immediately before the picture starts, as the real
   chip does. Before, the new address showed at once. A program that changes buffers too late now
   tears here too.
+- `RPR` gives back every bit written to `Pr06`, `Pr0C` and `Pr0D`, as the real chip does (issue
+  #1090). Before, the bits that the chip does not use read 0, and `CZDIAG` reported a failure.
 - A snapshot from an earlier version does not restore the `cadzilla` board. The board starts as at
   power-on, and the monitor says so.
 

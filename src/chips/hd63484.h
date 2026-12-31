@@ -507,6 +507,11 @@ private:
     int16_t  xmin_ = 0, ymin_ = 0, xmax_ = 0, ymax_ = 0;
     uint32_t rwp_ = 0;              // ONE register; DN rides in its high word (manual 5.10.2.8)
     uint8_t  rwpDn_ = 0;
+    // The bits of Pr06, Pr0C and Pr0D that select nothing. Figure 5.25 marks some of them
+    // "always 0", but a real chip gives back every bit written (CZDIAG on board B). Kept as
+    // written; whether a command that moves RWP changes those of Pr0C/Pr0D is not measured.
+    static constexpr uint16_t kSpare06 = 0x0F0F, kSpare0C = 0x3F00, kSpare0D = 0x000F;
+    uint16_t spare06_ = 0, spare0C_ = 0, spare0D_ = 0;
     uint32_t orgDpa_ = 0;           // ORG: the origin's word address...
     uint8_t  orgDpd_ = 0;           // ...and dot address
     uint8_t  orgDn_ = 0;            // ...on which screen

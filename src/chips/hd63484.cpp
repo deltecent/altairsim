@@ -98,6 +98,7 @@ void Hd63484::power() {
     xmin_ = ymin_ = xmax_ = ymax_ = 0;
     rwp_   = 0;
     rwpDn_ = 0;
+    spare06_ = spare0C_ = spare0D_ = 0;
     orgDpa_ = 0;
     orgDpd_ = 0;
     orgDn_  = 0;
@@ -457,6 +458,7 @@ void Hd63484::execute() {
             break;
         case 0x06:
             psy_ = (uint8_t)(d >> 12); psx_ = (uint8_t)((d >> 4) & 0xF);
+            spare06_ = d & kSpare06;
             break;
         case 0x07:
             pey_ = (uint8_t)(d >> 12); pzy_ = (uint8_t)((d >> 8) & 0xF);
@@ -469,9 +471,11 @@ void Hd63484::execute() {
         case 0x0C:                             // RWP high: DN and the top 8 address bits
             rwpDn_ = (uint8_t)(d >> 14);
             rwp_   = (rwp_ & 0x00FFF) | ((uint32_t)(d & 0xFF) << 12);
+            spare0C_ = d & kSpare0C;
             break;
         case 0x0D:                             // RWP low: the bottom 12 address bits
             rwp_ = (rwp_ & 0xFF000) | (uint32_t)(d >> 4);
+            spare0D_ = d & kSpare0D;
             break;
         default:                               // Pr0E/0F undefined, Pr10-13 read-only
             commandError();
@@ -484,20 +488,6 @@ void Hd63484::execute() {
         uint16_t v = 0;
         bool     ok = true;
         switch (op & 0x1F) {
-        case 0x00: v = cl0_; break;
-        case 0x01: v = cl1_; break;
-        case 0x02: v = ccmp_; break;
-        case 0x03: v = edg_; break;
-        case 0x04: v = mask_; break;
-        case 0x05: v = (uint16_t)((ppy_ << 12) | (pzcy_ << 8) | (ppx_ << 4) | pzcx_); break;
-        case 0x06: v = (uint16_t)((psy_ << 12) | (psx_ << 4)); break;
-        case 0x07: v = (uint16_t)((pey_ << 12) | (pzy_ << 8) | (pex_ << 4) | pzx_); break;
-        case 0x08: v = (uint16_t)xmin_; break;
-        case 0x09: v = (uint16_t)ymin_; break;
-        case 0x0A: v = (uint16_t)xmax_; break;
-        case 0x0B: v = (uint16_t)ymax_; break;
-        case 0x0C: v = (uint16_t)((rwpDn_ << 14) | ((rwp() >> 12) & 0xFF)); break;
-        case 0x0D: v = (uint16_t)((rwp() & 0xFFF) << 4); break;
         case 0x10: case 0x11: {                // DP: where CP is, physically
             uint32_t addr = 0;
             int      shift = 0;
@@ -507,9 +497,12 @@ void Hd63484::execute() {
                          : (uint16_t)((orgDn_ << 14) | ((addr >> 12) & 0xFF));
             break;
         }
-        case 0x12: v = (uint16_t)cpx_; break;
-        case 0x13: v = (uint16_t)cpy_; break;
-        default: ok = false; break;
+        case 0x0E: case 0x0F:                  // undefined
+        case 0x14: case 0x15: case 0x16: case 0x17: case 0x18: case 0x19:
+        case 0x1A: case 0x1B: case 0x1C: case 0x1D: case 0x1E: case 0x1F:
+            ok = false;
+            break;
+        default: v = param((uint8_t)(op & 0x1F)); break;
         }
         if (!ok) {
             commandError();
@@ -1595,14 +1588,14 @@ uint16_t Hd63484::param(uint8_t rn) const {
     case 0x03: return edg_;
     case 0x04: return mask_;
     case 0x05: return (uint16_t)((ppy_ << 12) | (pzcy_ << 8) | (ppx_ << 4) | pzcx_);
-    case 0x06: return (uint16_t)((psy_ << 12) | (psx_ << 4));
+    case 0x06: return (uint16_t)((psy_ << 12) | (psx_ << 4) | spare06_);
     case 0x07: return (uint16_t)((pey_ << 12) | (pzy_ << 8) | (pex_ << 4) | pzx_);
     case 0x08: return (uint16_t)xmin_;
     case 0x09: return (uint16_t)ymin_;
     case 0x0A: return (uint16_t)xmax_;
     case 0x0B: return (uint16_t)ymax_;
-    case 0x0C: return (uint16_t)((rwpDn_ << 14) | ((rwp() >> 12) & 0xFF));
-    case 0x0D: return (uint16_t)((rwp() & 0xFFF) << 4);
+    case 0x0C: return (uint16_t)((rwpDn_ << 14) | ((rwp() >> 12) & 0xFF) | spare0C_);
+    case 0x0D: return (uint16_t)(((rwp() & 0xFFF) << 4) | spare0D_);
     case 0x12: return (uint16_t)cpx_;
     case 0x13: return (uint16_t)cpy_;
     default: return 0;
@@ -1667,6 +1660,7 @@ void Hd63484::serialize(StateWriter& w) const {
     w.u8(pendingSr_);
     w.boolean(silenced_);
     w.u32(shownSar1_);
+    w.u16(spare06_); w.u16(spare0C_); w.u16(spare0D_);
 }
 
 void Hd63484::deserialize(StateReader& r) {
@@ -1726,6 +1720,9 @@ void Hd63484::deserialize(StateReader& r) {
     pendingSr_ = r.u8();
     silenced_ = r.boolean();
     shownSar1_ = r.u32() & 0xFFFFF;
+    spare06_ = r.u16() & kSpare06;
+    spare0C_ = r.u16() & kSpare0C;
+    spare0D_ = r.u16() & kSpare0D;
     timelineStale_ = true;
     if (wfifoN_ < 0 || wfifoN_ > kFifoBytes) wfifoN_ = 0;
     if (rfifoN_ < 0 || rfifoN_ > kFifoBytes) rfifoN_ = 0;

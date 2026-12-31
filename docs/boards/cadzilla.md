@@ -423,6 +423,7 @@ more words until ABT (see *How faithful*).
 | A DRD "goes into an indefinite wait state after the last transfer" — CED never sets; ABT ends it (manual 6.5) | a driver waiting on CED after a DRD hangs on real silicon and would not here |
 | A read that does not fit the 8-word read FIFO (RPTN *n* > 8, RD or RPR onto a full FIFO) **waits for room** (RD-1), and the commands behind it wait in the write FIFO; CED sets when its last word is in | an RPTN of the whole pattern RAM returns half of it, and the command after it runs early |
 | **RWP is one register**; DN rides in its high word, so rewriting Pr0C to change screens keeps RWPL (5.10.2.8) | a driver that selects the screen after setting the address transfers to address 0 |
+| RPR gives back **every bit** written to Pr06, Pr0C and Pr0D, although Figure 5.25 marks some of them "always 0" (measured on a real board with `czdiag`). The bits are 11-8 and 3-0 of Pr06, 13-8 of Pr0C, and 3-0 of Pr0D. They have no effect on a drawing or an address. After a command moves RWP, the model leaves the bits of Pr0C and Pr0D as written. Nobody has measured this on a board | a test program that writes a pattern and reads it back reports a bad chip |
 | ELPS's *a* and *b* are **not the semi-axes**: they are the ratio *a* : *b* = dX² : dY² of the squared semi-axes, dX the X one (ELPS-2/3: 9 : 4 with dX = 9 is dY = 6). An arc's radius is CP's own distance from the center; RARC/REARC give both the center and Pe relative to CP | an ellipse comes out the wrong shape, or an arc round the wrong center |
 | A curve is drawn **in order** from its start — CCW, or CW when C = 1 — so the pattern runs along it and AREA 001/101 stop where it crosses; CRCL/ELPS start at (A + r, B), go once round, and leave CP at the center; arcs leave CP at Pe, **undrawn** (CRCL-1, AARC-1). Which pixels: the nearest to the curve in each column where it runs mostly horizontally and each row where it runs mostly vertically, so a circle is 8-way symmetric and C changes the order, never the pixels. The manual gives no rule for detecting Pe; an arc ends where Pe's ray crosses it, so a Pe slightly off the curve still ends it | a dashed circle's dashes run backwards, or an EOR-drawn circle leaves its start pixel lit |
 | PAINT's edge is EDG (E = 0) or everything but EDG (E = 1) — and **also any pixel already in CL0 or CL1** (PAINT-1), compared at each pixel's own field. It paints 4-connected spans left to right from CP's line and leaves CP just past the last span (Figure C34-4). Its pattern is anchored at CP, and the pointer is left as PAINT found it | a fill color that matches the background paints nothing; a pattern fill shows seams between spans |
@@ -484,7 +485,7 @@ more words until ABT (see *How faithful*).
 ## Verification
 
 `tests/test_bt453.cpp` drives the DAC through Tables 1–2 of its data sheet.
-`tests/test_hd63484.cpp` (63 sections) drives the ACRTC through its two locations: reset state,
+`tests/test_hd63484.cpp` (65 sections) drives the ACRTC through its two locations: reset state,
 8-bit register access, FIFO/status transitions, every worked example the manual gives (WPR-2,
 RPR-2, WPTN-2, RPTN-2, ORG-3, CLR-3/4, ALINE-2, ARCT-2, AFRCT-1, DRD/DWT-2), the operation,
 color and area modes (a stop with no ARD, the words dropped after it until ABT, the silence
@@ -533,8 +534,9 @@ interrupt raised by the deadline alone, and a restored board re-arming its comma
 2 MHz and at both draw rates. They also continue the count from a snapshot. They write `SAR1` at
 rasters 780, 805, 10 and 21 (in time) and at 29 and 38 (a frame late).
 
-Three programs from the CADzilla repository also ran in the simulator. `czdiag` passes its CLOCK stage
-in the three modes, and finds the pixel clock of each. `czdbwin` and `dbwin` print `Raster counter:
+Three programs from the CADzilla repository also ran in the simulator. `czdiag` passes all 30
+of its tests at 1024x768, at both draw rates. Its CLOCK stage also passes at 640x480 and 800x600, and
+finds the pixel clock of each mode. `czdbwin` and `dbwin` print `Raster counter:
 running`, and in 64 flips neither draws on the buffer on the screen. `czdbwin` with the wait of its
 first version, which tore on board B, also tears here.
 

@@ -164,6 +164,60 @@ void test_hd63484() {
         CHECK((g.sr() & 0x80) != 0, "writing a read-only parameter register is a command error");
     }
 
+    SECTION("HD63484 -- RPR gives back every bit written to Pr06, Pr0C and Pr0D (the real chip)");
+    {
+        // Pr06 bits 11-8 and 3-0, Pr0C bits 13-8 and Pr0D bits 3-0 select nothing.
+        Rig  g;
+        auto rpr = [](Rig& x, int rn) {
+            x.cmd((uint16_t)(0x0C00 | rn));
+            return x.readWord();
+        };
+        for (int rn : {0x06, 0x0C, 0x0D}) {
+            bool ok = true;
+            for (int b = 0; b < 16; ++b) {
+                const uint16_t one = (uint16_t)(1u << b), rest = (uint16_t)~one;
+                g.cmd((uint16_t)(0x0800 | rn), {one});
+                ok = ok && rpr(g, rn) == one;
+                g.cmd((uint16_t)(0x0800 | rn), {rest});
+                ok = ok && rpr(g, rn) == rest;
+            }
+            CHECK(ok, "each bit reads back alone, set and clear");
+        }
+
+        // A word written through RWP lands at the same address, with those bits set or clear.
+        g.cmd(0x080C, {0x3F00});
+        g.cmd(0x080D, {0x056F});
+        g.cmd(0x4800, {0xBEEF});                  // WT
+        CHECK(g.c.vram()[0x56] == 0xBEEF, "the spare bits are no part of RWP: the word is at $56");
+        CHECK(rpr(g, 0x0C) == 0x3F00 && rpr(g, 0x0D) == 0x057F, "RWP moved on to $57, the spare bits stay");
+
+        g.cmd(0x0806, {0x5A3C});
+        StateWriter w;
+        g.c.serialize(w);
+        Rig         h;
+        StateReader r(w.data());
+        h.c.deserialize(r);
+        CHECK(r.ok() && rpr(h, 0x06) == 0x5A3C && rpr(h, 0x0C) == 0x3F00 && rpr(h, 0x0D) == 0x057F,
+              "a snapshot keeps them");
+        h.c.power();
+        CHECK(h.c.param(0x06) == 0 && h.c.param(0x0C) == 0 && h.c.param(0x0D) == 0, "power-on clears them");
+    }
+
+    SECTION("HD63484 -- a dashed line does not see the spare bits of Pr06");
+    {
+        auto draw = [](uint16_t pr06) {
+            Rig g;
+            g.screen4bpp();
+            g.cmd(0x1800, {2, 0x0F35, 0x0F35});
+            g.cmd(0x0806, {pr06});
+            g.cmd(0x8000, {0, 0});
+            g.cmd(0x8800, {30, 0});               // ALINE
+            return g.picture();
+        };
+        CHECK(draw(0x0030) == draw(0x0F3F), "the same pixels");
+        CHECK(draw(0x0030) != draw(0x0000), "and PSX itself does move the dashes");
+    }
+
     SECTION("HD63484 -- WPTN/RPTN: the manual's example, $2314 $5713 at pattern address $B");
     {
         Rig g;
