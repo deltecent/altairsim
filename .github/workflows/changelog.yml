@@ -45,6 +45,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0            # need the base commit present to diff against it
+          filter: blob:none         # the diff reads file names only (ci.yml says more)
 
       - shell: bash
         env:

@@ -299,7 +299,14 @@ int main(int argc, char** argv) {
 
     const int kCount = static_cast<int>(sizeof(kTests) / sizeof(kTests[0]));
 
-    // Collect selectors, and handle --list up front.
+    // Collect selectors, and handle --list up front. `--except` as the first word turns the names
+    // after it round: run every suite but those.
+    const bool except = argc > 1 && nameEq(argv[1], "--except");
+    const int  first  = except ? 2 : 1;
+    if (except && argc == 2) {
+        std::fprintf(stderr, "error: --except needs a test name (try --list)\n");
+        return 2;
+    }
     bool haveSelectors = false;
     for (int i = 1; i < argc; ++i) {
         const char* arg = argv[i];
@@ -318,7 +325,7 @@ int main(int argc, char** argv) {
     } else {
         // Named selectors: an unknown name is a hard error, so a typo can't run
         // zero tests and print "0 failed" (which would read as a pass).
-        for (int i = 1; i < argc; ++i) {
+        for (int i = first; i < argc; ++i) {
             bool matched = false;
             for (int t = 0; t < kCount; ++t) {
                 if (nameEq(argv[i], kTests[t].name)) { matched = true; break; }
@@ -332,10 +339,10 @@ int main(int argc, char** argv) {
         // Run matching rows in table order, each under a header.
         for (int t = 0; t < kCount; ++t) {
             bool selected = false;
-            for (int i = 1; i < argc; ++i) {
+            for (int i = first; i < argc; ++i) {
                 if (nameEq(argv[i], kTests[t].name)) { selected = true; break; }
             }
-            if (!selected) continue;
+            if (selected == except) continue;
             std::printf("== %s ==\n", kTests[t].name);
             kTests[t].fn();
         }
