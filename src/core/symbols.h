@@ -46,6 +46,7 @@ struct SymbolTable {
     struct Sym {
         uint32_t value = 0;
         bool isAddr = false;    // a program label (feeds byAddr); false for an EQU
+        bool isConst = false;   // a listing SAID it is a constant. Both false: a .SYM name
         std::string source;     // the file it came from -- SHOW SYMBOLS names it
     };
 
@@ -83,9 +84,10 @@ struct SymbolTable {
     std::string operandName(uint32_t value) const;
 
     // Merge one symbol, maintaining byAddr and counting a redefinition. `isAddr` decides
-    // whether it also enters the reverse map. Not usually called directly -- loadPrn/loadSym do.
+    // whether it also enters the reverse map; `isConst` is for a listing's EQU or SET. Not
+    // usually called directly -- loadPrn/loadSym do.
     struct LoadStats;
-    void put(const std::string& name, uint32_t value, bool isAddr,
+    void put(const std::string& name, uint32_t value, bool isAddr, bool isConst,
              const std::string& source, LoadStats& st);
 
     // What a load did, for the one-line operator summary.

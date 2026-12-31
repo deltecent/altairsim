@@ -93,7 +93,7 @@ std::string SymbolTable::operandName(uint32_t value) const {
     return "";
 }
 
-void SymbolTable::put(const std::string& rawName, uint32_t value, bool isAddr,
+void SymbolTable::put(const std::string& rawName, uint32_t value, bool isAddr, bool isConst,
                       const std::string& source, LoadStats& st) {
     std::string name = upcase(rawName);
     if (name.empty()) return;
@@ -113,7 +113,7 @@ void SymbolTable::put(const std::string& rawName, uint32_t value, bool isAddr,
         st.added++;
     }
 
-    byName[name] = Sym{value, isAddr, source};
+    byName[name] = Sym{value, isAddr, isConst, source};
     if (isAddr) byAddr.insert({value, name});
 }
 
@@ -200,7 +200,7 @@ bool m80Line(const std::string& line, int lineNo, const std::string& source, Sym
     }
 
     while (first.back() == ':') first.pop_back();
-    if (!first.empty()) t.put(first, value, /*isAddr=*/isLabel && !isAssign, source, st);
+    if (!first.empty()) t.put(first, value, /*isAddr=*/!isAssign, /*isConst=*/isAssign, source, st);
     return true;
 }
 
@@ -250,7 +250,7 @@ bool loadPrn(std::span<const uint8_t> raw, const std::string& source, SymbolTabl
         // apart, so it feeds name->value ONLY -- never the reverse map (else 0015 renders
         // as some FWRITE).
         bool isConst = line.size() > 6 && (line[6] == '=' || line[6] == '#');
-        built.put(label, value, /*isAddr=*/!isConst, source, st);
+        built.put(label, value, /*isAddr=*/!isConst, isConst, source, st);
     }
 
     remember(source, replace, st, built);
@@ -284,7 +284,7 @@ bool loadSym(std::span<const uint8_t> raw, const std::string& source, SymbolTabl
         // A value token is hex; if it is not, this is a header/garbage token -- skip one and
         // resync rather than pairing a name with the wrong number.
         if (!hexToken(tok[k], value)) { ++k; continue; }
-        t.put(tok[k + 1], value, /*isAddr=*/false, source, st);
+        t.put(tok[k + 1], value, /*isAddr=*/false, /*isConst=*/false, source, st);
         k += 2;
     }
 

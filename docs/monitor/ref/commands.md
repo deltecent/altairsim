@@ -517,7 +517,7 @@ SET REG IX=8000  ; Z80 only
 ### SAVE — `SA[VE]`
 
 ```
-SAVE <file> <range> [FORMAT=BIN|HEX|OCTAL|PRN]
+SAVE <file> <range> [FORMAT=BIN|HEX|OCTAL|PRN|ASM] [ENTRY=<addr>,...] [CPU=8080]
 ```
 Memory to a file, through the bus -- so what you get is what the CPU would
 read, ROM included. The range is what to save; a byte nobody drives reads FF.
@@ -525,8 +525,9 @@ read, ROM included. The range is what to save; a byte nobody drives reads FF.
 THE NAME DECIDES THE FORMAT, and this is the other half of LOAD's rule rather
 than the same one: LOAD can open the file and see what it IS, and SAVE cannot
 -- the file does not exist yet. So a name ending .HEX writes Intel HEX, .OCT an
-octal listing, .PRN (or .LST) a disassembly listing, and anything else a flat
-binary. FORMAT= says it outright when the name would guess wrong, and wins.
+octal listing, .PRN (or .LST) a disassembly listing, .ASM 8080 source, and
+anything else a flat binary. FORMAT= says it outright when the name would guess
+wrong, and wins.
 
 OCTAL and PRN are LISTINGS, not load formats: OCTAL is split-octal addresses
 and octal bytes, the way the MITS manuals and front panel showed memory; PRN
@@ -535,12 +536,26 @@ is the DISASM listing -- address, object bytes, mnemonic and any SYMBOLS labels
 PRN uses the console base, so a console in hex gives a listing in hex.
 LOAD does not read either back: BIN and HEX round-trip, OCTAL and PRN do not.
 
+ASM is source that Digital Research ASM assembles to the same bytes. SAVE
+follows the jumps and calls from the ENTRY= addresses, or from the start of the
+range. It writes the bytes that it reaches as instructions, and all other bytes
+as DB. It then prints the DB ranges, and each PCHL, which it cannot follow. If a
+DB range is code, add its address to ENTRY= and save again.
+
+The source is for the 8080 only. With another CPU, or no CPU, add CPU=8080.
+SYMBOLS names become labels. An LXI operand is always a number, because it can
+be an address or a count.
+
+To keep new names, put them in the .ASM file, assemble it, SYMBOLS LOAD the .PRN
+from ASM, and SAVE again. SAVE writes a new file: your comments are not in it.
+
 ```
-SAVE out.hex 0-FFF             ; Intel HEX, by its name
-SAVE out.bin F800-FFFF         ; a flat binary, by its name
-SAVE out.oct 100-1FF           ; an octal listing, by its name
-SAVE out.prn 100-1FF           ; a disassembly listing, by its name
-SAVE out.dat 0-FFF FORMAT=HEX  ; hex, though it is not called .hex
+SAVE out.hex 0-FFF                  ; Intel HEX, by its name
+SAVE out.bin F800-FFFF              ; a flat binary, by its name
+SAVE out.oct 100-1FF                ; an octal listing, by its name
+SAVE out.prn 100-1FF                ; a disassembly listing, by its name
+SAVE out.asm 100-1FF ENTRY=100,180  ; 8080 source, by its name
+SAVE out.dat 0-FFF FORMAT=HEX       ; hex, though it is not called .hex
 ```
 
 

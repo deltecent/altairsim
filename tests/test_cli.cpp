@@ -3972,8 +3972,8 @@ void test_achieved_hz() {
               "...and FORMAT=OCTAL overrides a name that is not .oct");
         std::ostringstream d5;
         mon.exec("SAVE " + dat + " 200-201 FORMAT=DECIMAL", d5);
-        CHECK(d5.str().find("BIN, HEX, OCTAL or PRN") != std::string::npos,
-              "...and an unknown FORMAT names all four, PRN included");
+        CHECK(d5.str().find("BIN, HEX, OCTAL, PRN or ASM") != std::string::npos,
+              "...and an unknown FORMAT names all five");
 
         // PRN is the fourth, WRITE-ONLY format (issue #176): a .PRN or .LST name picks
         // it, FORMAT=PRN overrides, and the file is the DISASM listing -- address,
@@ -4010,6 +4010,81 @@ void test_achieved_hz() {
         mc.exec("SAVE " + dat + " 0-1 FORMAT=PRN", d8);
         CHECK(d8.str().find("no CPU") != std::string::npos,
               "a .PRN with no CPU to disassemble is refused, not written empty");
+
+        // ASM is source, 8080 only (issue #1083, DESIGN.md 10.3.3). 0100 is CALL 0106 / RET,
+        // then data, then the RET at 0106. test_asmsource.cpp checks the text itself.
+        {
+            const uint8_t code[] = {0xCD, 0x06, 0x01, 0xC9, 0x08, 0xE9, 0xC9};
+            for (uint16_t i = 0; i < sizeof code; ++i) mm.bus.memWrite((uint16_t)(0x0100 + i), code[i]);
+            const std::string asmf = (dir / "img.asm").generic_string();
+            auto save = [](Monitor& to, const std::string& args) {
+                std::ostringstream said;
+                to.exec("SAVE " + args, said);
+                return said.str();
+            };
+            auto slurp = [](const std::string& path) {
+                std::ifstream in(path, std::ios::binary);
+                return std::string(std::istreambuf_iterator<char>(in), {});
+            };
+
+            std::string r = save(mon, asmf + " 100-106");
+            CHECK(r.find("(asm)") != std::string::npos, "a .ASM name saves source");
+            CHECK(r.find("5 of 7 bytes are code. DB: 0104-0105") != std::string::npos,
+                  "...traced from the start of the range, and the DB range is printed");
+            CHECK(slurp(asmf).find("L0100:\tCALL\tL0106\r\n") != std::string::npos,
+                  "...and the file is source with CR LF line ends");
+            r = save(mon, asmf + " 100-106 ENTRY=100,105");
+            CHECK(r.find("6 of 7 bytes are code. DB: 0104\n") != std::string::npos,
+                  "ENTRY= takes a list, and a one-byte DB range prints once");
+            CHECK(r.find("PCHL at 0105 was not followed.\n") != std::string::npos,
+                  "...and the PCHL is reported");
+            r = save(mon, asmf + " 100-106 ENTRY=100,104");
+            CHECK(r.find("undocumented opcode: 0104") != std::string::npos,
+                  "...and so is an undocumented opcode");
+            r = save(mon, dat + " 100-106 FORMAT=ASM cpu=8080 entry=100");
+            CHECK(r.find("(asm)") != std::string::npos, "FORMAT=ASM overrides the name, in any case");
+            r = save(mon, asmf + " 100-106 FORMAT=BIN");
+            CHECK(r.find("(bin)") != std::string::npos && slurp(asmf).size() == 7,
+                  "...and FORMAT=BIN overrides .ASM");
+
+            // Each refusal comes before the file is opened, so the 7 bytes are still there.
+            struct { const char* args; const char* why; } bad[] = {
+                {" 100-106 ENTRY=107", "ENTRY 0107 is not in 0100-0106"},
+                {" 100-106 ENTRY=FF", "ENTRY 00FF is not in 0100-0106"},
+                {" 100-106 ENTRY=100,", "ENTRY= has an address missing"},
+                {" 100-106 ENTRY=", "ENTRY= has an address missing"},
+                {" 100-106 ENTRY=100, 105", "ENTRY= has an address missing"},
+                {" 100-106 ENTRY=NOSUCH", "not a number"},
+                {" 100-106 ENTRY 105", "SAVE does not know 'ENTRY'"},
+                {" 100-106 CPU=Z80", "CPU=Z80?"},
+                {" 100-106 FORMAT=HEX ENTRY=100", "ENTRY= is for source"},
+                {" 100-106 CPU=8080 FORMAT=PRN", "CPU= is for source"},
+            };
+            for (const auto& b : bad) {
+                r = save(mon, asmf + b.args);
+                CHECK(r.find(b.why) != std::string::npos && r.find("saved") == std::string::npos,
+                      ("SAVE x.asm" + std::string(b.args) + " is refused: " + r).c_str());
+                CHECK(slurp(asmf).size() == 7, "...and the file is not touched");
+            }
+
+            r = save(mc, asmf + " 0-1");
+            CHECK(r.find("no CPU") != std::string::npos && r.find("add CPU=8080") != std::string::npos,
+                  "with no CPU, it is refused, and the message says what to add");
+            CHECK(slurp(asmf).size() == 7, "...and the file is not touched");
+            r = save(mc, asmf + " 0-1 CPU=8080");
+            CHECK(r.find("(asm)") != std::string::npos, "...and CPU=8080 is enough");
+
+            for (const char* cpuType : {"z80", "8085"}) {
+                Machine other;
+                Monitor mo(other);
+                std::ostringstream added;
+                mo.exec("BOARDS ADD " + std::string(cpuType) + " cpu0", added);
+                r = save(mo, asmf + " 0-1");
+                CHECK(r.find("SAVE writes source for the 8080 only") != std::string::npos &&
+                          r.find("add CPU=8080") != std::string::npos,
+                      (std::string(cpuType) + " is refused: " + added.str() + r).c_str());
+            }
+        }
 
         // A start record is reported, and LOAD leaves the PC alone. The message said
         // "(no CPU yet)" on every machine, a CPU or not (#996).

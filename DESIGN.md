@@ -1362,11 +1362,13 @@ MEMORY
                                     means PUT IT HERE for both: on a HEX file it moves
                                     the image so its FIRST DATA RECORD lands there,
                                     wrapping modulo 64K. ROM is the burner (10.2).
-  SAVE <file> <range> [FORMAT=BIN|HEX]
-                                    The NAME decides -- .HEX writes Intel HEX, anything
-                                    else writes a flat binary -- because SAVE cannot
-                                    sniff a file that does not exist yet. FORMAT=
-                                    overrides.
+  SAVE <file> <range> [FORMAT=BIN|HEX|OCTAL|PRN|ASM] [ENTRY=<addr>,...] [CPU=8080]
+                                    The NAME decides -- .HEX writes Intel HEX, .OCT and
+                                    .PRN write listings, .ASM writes 8080 source
+                                    (10.3.3), anything else writes a flat binary --
+                                    because SAVE cannot sniff a file that does not exist
+                                    yet. FORMAT= overrides. ENTRY= and CPU= are for ASM
+                                    only. A word it does not know is refused.
   DUMP [<addr>|<range>] [WIDTH=16]  hex + ASCII. A bare <addr> runs to the END OF ITS
                                     PAGE (D 0001 -> 0001-00FF); bare DUMP continues
                                     from there. Page-aligned in and out, so the rows
@@ -1740,6 +1742,48 @@ to absolute addresses, and the linkers write the file after they link.
 lines of its listing have the same layout as those of an absolute `MAC` listing. The loader has
 nothing to refuse on, so it accepts both files. The documents tell the user to load the linker's
 `.SYM` instead.
+
+### 10.3.3 Source from memory — `SAVE FORMAT=ASM`
+
+**The contract is the bytes.** `SAVE x.asm` writes source that Digital Research `ASM` assembles to
+the bytes that are in memory. A wrong guess about what is code makes the source harder to read. It
+never makes the bytes wrong. `tests/acceptance/save-asm.cmake` proves this with the `ASM.COM` on
+the CP/M disk, on a program that has every documented opcode.
+
+The writer is `core/asmsource.{h,cpp}`, a function of bytes, entries and symbols with no bus and no
+monitor. The comment at its top lists what `ASM.COM` was seen to accept.
+
+**Code is what a trace reaches.** The trace starts at the `ENTRY=` addresses, or at the start of the
+range. It follows `JMP`, `CALL`, `RST`, their conditional forms, and the next instruction. It stops
+at `RET`, `PCHL`, `HLT`, an undocumented opcode and the end of the range. All other bytes are `DB`.
+
+`SAVE` prints each `PCHL`, `HLT` and undocumented opcode that stopped it, and the `CALL`s that lead
+to each `PCHL`. The operator reads the report, adds an address to `ENTRY=`, and saves again. The
+simulator does not guess where a `PCHL` goes.
+
+- **The byte after a `CALL` is taken as code.** A subroutine that skips text after its `CALL` breaks
+  this rule, and its text is decoded as instructions.
+- **When two paths decode the same bytes differently, the lower address is the instruction.** A label
+  inside it is an `EQU`.
+- **An `LXI` operand is always a number.** It can be an address or a count, and the bytes do not say
+  which. A label there would be a false claim, and it would move with the `ORG`. This is stricter
+  than `DISASM`, which names any four-digit operand that matches a symbol (§10.3.2). A person
+  reads a listing, but `ASM` assembles source again.
+
+**A name heads a line only when it is known to be a label.** A label from a listing is. A `.SYM` file
+does not tell a label from a constant (§10.3.2), so its name heads a line only where the trace found
+a target. Any other `.SYM` name in the range becomes an `EQU`.
+
+A constant from a listing never heads a line, but it can name a target outside the range.
+`Sym::isConst` keeps the difference. A name that `ASM` would refuse is not used, and `SAVE` prints it.
+
+**Each label is on a line that has an address**: its instruction, its `DB`, or a `DS 0` for a second
+name. `ASM` prints no address for a line that holds only a label, so `SYMBOLS LOAD` could not read
+the name back from the `.PRN`. That round trip is how names survive a second `SAVE`.
+
+**8080 only.** The mnemonics, the flow table and `ASM` itself are 8080. Another processor, or none,
+is refused unless the operator types `CPU=8080`. All refusals come before the file is opened, so a
+command that is refused does not empty a file that exists.
 
 ### 10.4 Line editing and history
 

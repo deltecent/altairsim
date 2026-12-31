@@ -63,6 +63,7 @@ const struct {
     {"hex", test_hex},
     {"srec", test_srec},
     {"symbols", test_symbols},
+    {"asmsource", test_asmsource},
     {"media", test_media},
     {"tnfs", test_tnfs},
     {"cardimg", test_cardimg},

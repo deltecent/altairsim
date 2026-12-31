@@ -448,6 +448,95 @@ altairsim> DISASM 100-10A            (the same bytes, on an 8080 machine)
 010A  05        DCR B
 ```
 
+## Getting source from memory: `SAVE` with an `.ASM` name
+
+`SAVE` writes 8080 source when the name of the file ends in `.ASM`. Digital Research `ASM`
+assembles this source to the same bytes that are in memory. `DISASM` and a `.PRN` file
+decode every byte as an instruction, and `ASM` cannot assemble them.
+
+`SAVE` finds the code itself. It starts at the first address of the range and follows each jump
+and call. It writes the bytes that it reaches as instructions, and all other bytes as `DB`. This
+example is ALTMON again:
+
+```
+altairsim> SAVE altmon.asm F800-FBFF
+saved F800-FBFF to altmon.asm (asm)
+  57 of 1024 bytes are code. DB: F81B-FB45 FB56-FBA4 FBB3-FBFF
+  PCHL at FBB2 was not followed. Called from: F80F
+  The trace stopped at an undocumented opcode: F81B
+```
+
+The report shows where `SAVE` stopped, and why. A `PCHL` jumps to the address in `HL`, and `SAVE`
+does not know that address. The routine that ends at `FBB2` prints the text that is after the
+`CALL`, and then jumps to the first byte after the text. The `CALL` is at `F80F`. The sign-on text
+is at `F812` to `F81E`, so the next code is at `F81F`.
+
+**Give the new address in `ENTRY=`, and save again.** `ENTRY=` is a list of addresses or symbols
+with commas and no spaces. The list replaces the first address of the range, so include that
+address too:
+
+```
+altairsim> SAVE altmon.asm F800-FBFF ENTRY=F800,F81F
+saved F800-FBFF to altmon.asm (asm)
+  115 of 1024 bytes are code. DB: F81B-F81E F844-FB45 FB56-FB62 FB6D-FBA4
+    FBB3-FBBB FBC7-FBFF
+  PCHL at F843 was not followed.
+  PCHL at FBB2 was not followed. Called from: F80F
+  The trace stopped at an undocumented opcode: F81B
+```
+
+`SAVE` now reaches the command loop. The `PCHL` at `F843` jumps to an address from the table of
+commands, which is at `F844`:
+
+```
+altairsim> DUMP F844-F869
+F840              76 F8 CF F9  F1 F8 8F F9 FB F9 6A F8      v.........j.
+F850  76 FA 5C FA 6A F8 69 F9  76 FA 84 F9 B6 F9 3F FA  v.\.j.i.v.....?.
+F860  32 F9 80 F8 00 FC EF F9  99 F8                    2.........      
+```
+
+Each pair of bytes is an address, with the low byte first. The third address is `F8F1`, the `D`
+command of ALTMON:
+
+```
+altairsim> SAVE altmon.asm F800-FBFF ENTRY=F800,F81F,F8F1
+saved F800-FBFF to altmon.asm (asm)
+  333 of 1024 bytes are code. DB: F81B-F81E F844-F8F0 F932-FB1C FB6D-FB78
+    FBF5-FBFF
+  PCHL at F843 was not followed. Called from: F8F8 FB1D FB2F FBC7 FBCD
+  PCHL at FBB2 was not followed. Called from: F80F F8F1
+  The trace stopped at an undocumented opcode: F81B
+```
+
+Add the other addresses in the table in the same way. The bytes in the file are correct after
+each `SAVE`. A new entry only changes which of them are instructions.
+
+Look for these things in the source:
+
+- **Text after a `CALL` is written as instructions.** `SAVE` continues at the byte after a `CALL`.
+  In ALTMON, the first bytes of the sign-on text become `DCR C` and `LDAX B`. The bytes are
+  correct, but the instructions have no meaning.
+- **An `LXI` operand is always a number.** The operand can be an address or a count, and memory
+  does not show which. Before you change the `ORG`, look at each `LXI`.
+- **A label that `SAVE` makes is `L` and the address**, such as `LFBA5`. If you load symbols first,
+  `SAVE` uses their names.
+
+**The source is for the 8080 only.** `SAVE` refuses to write it on a machine with another
+processor. If the program is 8080 code, add `CPU=8080`.
+
+### Keeping your names
+
+`SAVE` writes a new file each time. To keep the names that you give to the labels, load them as
+symbols before the next `SAVE`:
+
+1. Change the labels in `altmon.asm`. For example, change each `LFBA5` to `DSPMSG`.
+2. Assemble the file with `ASM`. `ASM` writes a `.PRN` file.
+3. Type `SYMBOLS LOAD altmon.prn`.
+4. Type the `SAVE` command again, with the new addresses in `ENTRY=`.
+
+The new source has your names. It does not have your comments, so add the comments after the last
+`SAVE`.
+
 ## Symbols: `SYMBOLS`, `SHOW SYMBOLS`
 
 The commands above use hex addresses. If you load the symbols from an assembler, you can use

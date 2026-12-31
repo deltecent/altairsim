@@ -7,6 +7,7 @@
 #include "boards/s100-memory.h"
 #include "boards/registry.h"
 #include "config/toml.h"
+#include "core/asmsource.h"
 #include "core/crc32.h"
 #include "core/debug.h"
 #include "core/debuglog.h"
@@ -5748,7 +5749,8 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
     }
 
     if (cmd == "SAVE") {
-        if (!need(3, "SAVE <file> <range> [FORMAT=BIN|HEX|OCTAL|PRN]")) return true;
+        if (!need(3, "SAVE <file> <range> [FORMAT=BIN|HEX|OCTAL|PRN|ASM] [ENTRY=<addr>,...] [CPU=8080]"))
+            return true;
         a[1] = unquote(a[1]);
         a[1] = resolveInput(a[1]);  // ...the same rule as LOAD, in reverse
         uint32_t lo, hi;
@@ -5774,7 +5776,10 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         // instead of the screen, for reading and marking up when reverse-engineering
         // code (issue #176). It is a listing, not source: it does not re-assemble, and
         // like OCTAL there is no load path back.
-        enum class Fmt { Bin, Hex, Oct, Prn } fmt = Fmt::Bin;
+        //
+        // ASM is source that does re-assemble (issue #1083, DESIGN.md 10.3.3): code is
+        // traced from the ENTRY= addresses, and the rest is DB.
+        enum class Fmt { Bin, Hex, Oct, Prn, Asm } fmt = Fmt::Bin;
         std::string uname = upper(a[1]);
         auto endsWith = [&](std::string ext) {
             return uname.size() > ext.size() && uname.rfind(ext) == uname.size() - ext.size();
@@ -5782,18 +5787,70 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         if (endsWith(".HEX")) fmt = Fmt::Hex;
         else if (endsWith(".OCT")) fmt = Fmt::Oct;
         else if (endsWith(".PRN") || endsWith(".LST")) fmt = Fmt::Prn;
+        else if (endsWith(".ASM")) fmt = Fmt::Asm;
+        std::string asmOnly;  // the first ENTRY= or CPU= word: only ASM has a use for one
+        std::string cpuWant;
+        std::vector<uint16_t> entries;
         for (size_t i = 3; i < a.size(); ++i) {
-            if (upper(a[i]).rfind("FORMAT=", 0) != 0) continue;
-            std::string want = upper(a[i]).substr(7);
+            const std::string word = upper(a[i]);
+            if (word.rfind("ENTRY=", 0) == 0) {
+                if (asmOnly.empty()) asmOnly = "ENTRY=";
+                std::string list = a[i].substr(6);
+                for (size_t from = 0; from <= list.size();) {
+                    size_t comma = std::min(list.find(',', from), list.size());
+                    uint32_t e = 0;
+                    if (comma == from) {
+                        out << "ENTRY= has an address missing. Write the list with no spaces: "
+                               "ENTRY=100,180\n";
+                        failed_ = true;
+                        return true;
+                    }
+                    if (!addrSym16(list.substr(from, comma - from), e, out)) return true;
+                    if (e < lo || e > hi) {
+                        out << "ENTRY " << fmtWord((uint16_t)e) << " is not in "
+                            << fmtWord((uint16_t)lo) << "-" << fmtWord((uint16_t)hi) << ".\n";
+                        failed_ = true;
+                        return true;
+                    }
+                    entries.push_back((uint16_t)e);
+                    from = comma + 1;
+                }
+                continue;
+            }
+            if (word.rfind("CPU=", 0) == 0) {
+                if (asmOnly.empty()) asmOnly = "CPU=";
+                cpuWant = a[i].substr(4);
+                if (cpuWant != "8080") {
+                    out << "CPU=" << cpuWant << "? SAVE writes source for the 8080 only: CPU=8080.\n";
+                    failed_ = true;
+                    return true;
+                }
+                continue;
+            }
+            // An ignored word would write the wrong file and say nothing: `ENTRY 115`
+            // would trace from the wrong place.
+            if (word.rfind("FORMAT=", 0) != 0) {
+                out << "SAVE does not know '" << a[i]
+                    << "'. After the range it takes FORMAT=, ENTRY= and CPU=, with no spaces in them.\n";
+                failed_ = true;
+                return true;
+            }
+            std::string want = word.substr(7);
             if (want == "HEX") fmt = Fmt::Hex;
             else if (want == "BIN") fmt = Fmt::Bin;
             else if (want == "OCTAL" || want == "OCT") fmt = Fmt::Oct;
             else if (want == "PRN" || want == "LST" || want == "LISTING") fmt = Fmt::Prn;
+            else if (want == "ASM") fmt = Fmt::Asm;
             else {
-                out << "FORMAT=" << want << "? It is BIN, HEX, OCTAL or PRN.\n";
+                out << "FORMAT=" << want << "? It is BIN, HEX, OCTAL, PRN or ASM.\n";
                 failed_ = true;
                 return true;
             }
+        }
+        if (!asmOnly.empty() && fmt != Fmt::Asm) {
+            out << asmOnly << " is for source. Use a name that ends in .ASM, or add FORMAT=ASM.\n";
+            failed_ = true;
+            return true;
         }
 
         // PRN needs to decode, so it needs an instruction set -- resolved the same way
@@ -5809,6 +5866,22 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
                 failed_ = true;
                 return true;
             }
+        }
+
+        // ASM.COM knows the 8080 and nothing else. A Z80 or an 8085 can run 8080 code, so
+        // the operator can say that this is 8080 code; the machine cannot know it.
+        AsmSource source;
+        if (fmt == Fmt::Asm) {
+            const std::string isa = m_.isa();
+            if (cpuWant.empty() && isa != "8080") {
+                out << (isa.empty() ? "no CPU in this machine" : "the CPU in this machine is a " + upper(isa))
+                    << ", and SAVE writes source for the 8080 only.\n"
+                       "If this is 8080 code, add CPU=8080.\n";
+                failed_ = true;
+                return true;
+            }
+            if (entries.empty()) entries.push_back((uint16_t)lo);
+            source = writeAsmSource((uint16_t)lo, img.flat(), entries, m_.syms);
         }
 
         std::ofstream f(a[1], std::ios::binary);
@@ -5859,12 +5932,48 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
                 if (at > 0xFFFF) break;  // ran off the top of memory; do not wrap silently
             }
             fmtName = "listing";
+        } else if (fmt == Fmt::Asm) {
+            f << source.text;
+            fmtName = "asm";
         } else {
             for (auto v : img.flat()) f.put((char)v);
         }
         std::snprintf(buf, sizeof buf, "saved %s-%s to %s (%s)", fmtWord((uint16_t)lo).c_str(),
                       fmtWord((uint16_t)hi).c_str(), a[1].c_str(), fmtName);
         out << buf << "\n";
+        if (fmt != Fmt::Asm) return true;
+
+        // What the trace could not settle. A DB range is a table or an entry address that
+        // nobody gave, and only the operator can tell which, so every one is printed.
+        auto say = [&](const std::string& text) {
+            const char* indent = "  ";
+            for (const auto& l : wrapText(text, 74)) {
+                out << indent << l << "\n";
+                indent = "    ";
+            }
+        };
+        auto list = [&](const std::vector<uint16_t>& at) {
+            std::string s;
+            for (uint16_t v : at) s += " " + fmtWord(v);
+            return s;
+        };
+        std::string code = std::to_string(source.codeBytes) + " of " +
+                           std::to_string(hi - lo + 1) + " bytes are code.";
+        if (!source.data.empty()) code += " DB:";
+        for (const auto& [from, to] : source.data)
+            code += " " + fmtWord(from) + (from == to ? "" : "-" + fmtWord(to));
+        say(code);
+        for (const auto& p : source.pchl)
+            say("PCHL at " + fmtWord(p.addr) + " was not followed." +
+                (p.calls.empty() ? "" : " Called from:" + list(p.calls)));
+        if (!source.hlt.empty()) say("The trace stopped at HLT:" + list(source.hlt));
+        if (!source.undocumented.empty())
+            say("The trace stopped at an undocumented opcode:" + list(source.undocumented));
+        if (!source.unusedNames.empty()) {
+            std::string names = "Names not used, because ASM refuses them or they are in use:";
+            for (const auto& n : source.unusedNames) names += " " + n;
+            say(names);
+        }
         return true;
     }
 

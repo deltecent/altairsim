@@ -48,6 +48,8 @@ void test_symbols() {
         CHECK(t.byAddr.count(0x0117) == 1, "the label DONE is in the reverse map");
         CHECK(t.byAddr.count(0x0005) == 0, "the EQU BDOS is NOT -- 0005 is not a label");
         CHECK(t.byAddr.count(0x0002) == 0, "nor is the function number CONOUT");
+        CHECK(t.byName.at("BDOS").isConst, "the listing's '=' marks BDOS as a constant");
+        CHECK(!t.byName.at("START").isConst, "a label is not a constant");
 
         // ---- annotation: labelsAt (headers) vs operandName (referenced values) ----
         // A leading `NAME:` line comes from labels only, so a disassembly heads START
