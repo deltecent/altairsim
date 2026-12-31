@@ -3470,6 +3470,17 @@ change the drawing time that the guest sees. At each `clock_hz`, a drawing comma
 same number of processor instructions. With `clock_hz = 0`, the host does not wait, and the
 guest sees no change.
 
+**The raster counter tells a guest where the display is in the frame.** Register `80` of the ACRTC
+counts the rasters of a frame from 0. It starts again at 0 for each frame. It counts at both settings of
+`draw_rate`. At 1024x768 it counts from 0 to 805, and the first raster of the picture is 29.
+
+**A new start address shows from the next picture.** Registers `CC` to `CF` of the ACRTC hold the
+start address of the base screen. The ACRTC takes this address once a frame, immediately before the
+picture starts. A guest that has two buffers writes the address of the new buffer, and then waits for
+the next picture. If the guest draws on the old buffer before that, the picture can tear, as it does
+on the real board. When the machine is stopped at the monitor, a new start address shows after the
+machine runs again.
+
 The `cadzilla` machine is the board alone, with a console for you to type at. The board does
 every drawing command of the ACRTC: lines, rectangles, circles, ellipses, arcs, area paint,
 patterns, and block and area copies.

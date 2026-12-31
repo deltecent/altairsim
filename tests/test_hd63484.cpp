@@ -1716,6 +1716,185 @@ void test_hd63484() {
         }
     }
 
+    SECTION("HD63484 -- RCR counts the rasters of the frame: 0 to VC-1, raster 0 after VSYNC (5.8.1)");
+    {
+        // The small frame above: 20 slots (40 2CLK) a raster, VC 10, VSW 3, VDS 1. Time 0 is
+        // VSYNC falling, so the pulse is RCR 7, 8, 9 and raster 0 starts at 2CLK 120.
+        const auto rcr = [](Rig& g) {
+            g.ar(0x80);
+            const uint16_t hi = g.data();
+            return (uint16_t)((hi << 8) | g.data());
+        };
+        const auto frame = [](Rig& g) {
+            g.reg(0x82, (19 << 8) | 2);           // HC 19 (20 slots), HSW 2
+            g.reg(0x84, (1 << 8) | 9);            // HDS 2, HDW 10
+            g.reg(0x86, 10);                      // VC 10
+            g.reg(0x88, (1 << 8) | 3);            // VDS field 1, VSW 3
+            g.reg(0x8A, 5);                       // SP1 5
+            g.reg(0x06, 0x4000);                  // DCR: the base screen
+        };
+        for (bool timed : {false, true}) {
+            Rig g;
+            g.c.setTimed(timed);
+            frame(g);
+            g.c.advance(200);
+            CHECK(rcr(g) == 0, "a chip that is not started reads 0");
+            g.reg(0x04, 0x4000);                  // STR
+            bool ok = true;
+            for (uint64_t t = 200; t < 1400; ++t) {
+                g.c.advance(t);
+                ok = ok && rcr(g) == (t / 40 + 7) % 10;
+            }
+            CHECK(ok, "every 2CLK of three frames: one count each 40 2CLK, 9 wraps to 0");
+            uint32_t a = 0;
+            CHECK(!g.c.backgroundRaster(1 - g.c.vds(), a) && g.c.backgroundRaster(2 - g.c.vds(), a),
+                  "the first raster shown is RCR = VDS + 1 = 2");
+            g.c.advance(1440);                    // raster 36 of all: RCR 3
+            g.c.takeDirty();
+            g.reg(0x80, 0xFFFF);
+            CHECK(rcr(g) == 3 && g.c.reg(0x80) == 0 && !g.c.takeDirty(),
+                  "RCR is read-only: a write changes nothing, the picture included");
+            CHECK(g.c.ar() == 0x82, "and a read of both bytes steps AR on to r82");
+            g.reg(0x86, 0x0000);
+            CHECK(rcr(g) == 0, "VC = 0 describes no frame: 0");
+        }
+        {
+            Rig g;                                // the longest frame: 12 bits, 15-12 are 0
+            frame(g);
+            g.reg(0x86, 0xFFFF);
+            g.reg(0x04, 0x4000);
+            CHECK(rcr(g) == 4095 - 3, "VC 4095: time 0 is VSYNC falling, 3 rasters before the wrap");
+            g.c.advance(40 * 3 - 1);
+            CHECK(rcr(g) == 4094, "the last count is VC - 1, with bits 15-12 at 0");
+            g.c.advance(40 * 3);
+            CHECK(rcr(g) == 0, "then 0");
+            g.c.advance(40 * (3 + 256) - 1);
+            g.ar(0x80);
+            const uint8_t hi = g.data();          // 00FF: the high byte, then a carry
+            g.c.advance(40 * (3 + 256));
+            const uint8_t lo = g.data();
+            CHECK(hi == 0x00 && lo == 0x00 && rcr(g) == 0x0100,
+                  "the two bytes are not latched together: 00FF, 0100 reads as 0000 across the carry");
+        }
+        {
+            Rig g;                                // 1024x768 with a short front porch: 87, not 84
+            frame(g);
+            g.reg(0x82, 0x5308);
+            g.reg(0x84, 0x093F);
+            g.reg(0x04, 0x4000);
+            const uint16_t r0 = rcr(g);
+            g.c.advance(2 * 87 - 1);
+            CHECK(rcr(g) == r0, "a stretched raster lasts lineCycles() memory cycles");
+            g.c.advance(2 * 87);
+            CHECK(rcr(g) == r0 + 1, "and the next one starts at its end");
+        }
+    }
+
+    SECTION("HD63484 -- a new SAR1 is taken once a frame, as raster VDS begins; stopped, at once");
+    {
+        // The same small frame: 400 2CLK, raster 0 at 2CLK 120, 520, 920... VDS is 1, so the
+        // load is one raster later, at 160, 560, 960...
+        const auto start = [](Rig& g) {
+            uint32_t a = 0xFFFFFFFF;
+            g.c.backgroundRaster(0, a);
+            return a;
+        };
+        const auto sar1 = [](Rig& g, uint32_t a) {
+            g.reg(0xCC, (uint16_t)(a >> 16));
+            g.reg(0xCE, (uint16_t)a);
+        };
+        for (bool timed : {false, true}) {
+            Rig g;
+            g.c.setTimed(timed);
+            g.reg(0x02, 0x0200);                  // CCR: 4 bpp
+            g.reg(0x82, (19 << 8) | 2);           // HC 19 (20 slots), HSW 2
+            g.reg(0x84, (1 << 8) | 9);            // HDS 2, HDW 10
+            g.reg(0x86, 10);                      // VC 10
+            g.reg(0x88, (1 << 8) | 3);            // VDS field 1, VSW 3
+            g.reg(0x8A, 5);                       // SP1 5
+            g.reg(0xCA, 10);                      // MWR1
+            g.reg(0x06, 0x4000);                  // DCR: the base screen
+            g.c.pokeWord(0x100, 0x1111);
+            g.c.pokeWord(0x12000, 0x2222);
+            const auto pixel = [&g] {
+                std::vector<uint16_t> row(4, 0xFFFF);
+                g.c.scanline(0, row);
+                return row[0];
+            };
+
+            g.c.advance(200);
+            sar1(g, 0x100);
+            CHECK(start(g) == 0x100 && !g.c.startWaiting(), "not started: SAR1 shows as it is written");
+            g.reg(0x04, 0x4000);                  // STR
+            CHECK(start(g) == 0x100 && pixel() == 1, "so the first frame has it");
+
+            g.c.takeDirty();
+            sar1(g, 0x12000);
+            CHECK(g.c.reg(0xCC) == 1 && g.c.reg(0xCE) == 0x2000, "SAR1 reads back what was written");
+            CHECK(g.c.startWaiting() && !g.c.takeDirty(), "it waits, and the picture has not moved");
+            g.c.advance(559);                     // the last 2CLK of raster 0
+            CHECK(g.c.rasterCount() == 0 && start(g) == 0x100 && pixel() == 1 && !g.c.takeDirty(),
+                  "the old address to the end of raster 0");
+            g.c.advance(560);
+            CHECK(g.c.rasterCount() == 1 && start(g) == 0x12000 && pixel() == 2, "raster VDS: the new one");
+            CHECK(!g.c.startWaiting() && g.c.takeDirty(), "nothing waits, and the picture has moved");
+
+            sar1(g, 0x100);                       // raster VDS has begun: too late for this frame
+            g.c.advance(959);
+            CHECK(start(g) == 0x12000, "written as raster VDS begins, it waits a whole frame");
+            g.c.advance(960);
+            CHECK(start(g) == 0x100, "and shows at the next raster VDS");
+
+            sar1(g, 0x200);
+            g.c.advance(1040);
+            sar1(g, 0x300);
+            g.c.advance(1359);
+            CHECK(start(g) == 0x100, "two writes in one frame: neither shows in it");
+            g.c.advance(1360);
+            CHECK(start(g) == 0x300, "and the last one wins");
+            g.c.takeDirty();
+            g.c.advance(1760);
+            CHECK(!g.c.takeDirty(), "a frame with the same SAR1 does not move the picture");
+
+            sar1(g, 0x12000);
+            g.c.advance(9000);                    // many frames in one step
+            CHECK(start(g) == 0x12000, "a long step finds the raster VDS inside it");
+
+            // Raster VDS falls inside a command: timed, the DOT ends after 9360.
+            sar1(g, 0x100);
+            g.c.advance(9356);
+            g.cmd(0xCC00);
+            g.c.advance(9540);
+            CHECK(start(g) == 0x100, "a command that runs across raster VDS does not hide it");
+
+            // The other screens act at once, on a running chip (not measured).
+            uint32_t a = 0;
+            g.reg(0x8C, 1);                       // SP0 1
+            g.reg(0x06, 0x7300);                  // DCR: upper, base, window
+            g.reg(0x94, 0);                       // VWS 1
+            g.reg(0x96, 1);                       // VWW 1
+            g.reg(0xC6, 0x0440);                  // SAR0
+            g.reg(0xDE, 0x0550);                  // SAR3
+            CHECK(g.c.backgroundRaster(0, a) && a == 0x440, "SAR0 shows as it is written");
+            CHECK(g.c.windowRaster(1, a) && a == 0x550, "and SAR3");
+            g.reg(0x06, 0x4000);
+
+            sar1(g, 0x200);
+            CHECK(start(g) == 0x100 && g.c.startWaiting(), "one waits again");
+            g.reg(0x04, 0x0000);
+            CHECK(start(g) == 0x200 && !g.c.startWaiting(), "STR = 0: no frame to wait for");
+            g.reg(0x04, 0x4000);
+            sar1(g, 0x300);
+            g.reg(0x86, 0x0000);
+            CHECK(start(g) == 0x300, "VC = 0: the same");
+            g.reg(0x86, 10);
+            sar1(g, 0x400);
+            CHECK(start(g) == 0x300, "one waits once more");
+            g.c.reset();
+            CHECK(start(g) == 0x400, "RES* stops the chip: the same");
+        }
+    }
+
     SECTION("HD63484 -- timed: a snapshot mid-command keeps its end");
     {
         Rig g;

@@ -25,7 +25,7 @@ method each, and the other two are the Limitations section.
 | 4 | **Where pixels come from and how you know they moved.** A write to on-board RAM latches a dirty flag; main RAM has to be polled against a shadow; a chip with its own memory tells you | `Hd63484::takeDirty()`, `Bt453::takeDirty()` | `pump()` |
 | 5 | **Geometry.** Native w×h — fixed, decoded from registers each frame, or **the monitor's**: a board with a real CRT controller can carry a fixed-frequency display and place the chip's picture in it. `PixelFormat::Indexed8` (an index into the palette) or `PixelFormat::Rgb32` (the color itself) — §3 says when a board needs the second | the `mode` strap's VESA frame (one of the three primary VESA resolutions, 1024x768 by default); the ACRTC's picture placed by HDS/VDS against the mode's porches | `render()`, `acquire()` |
 | 6 | **Palette.** How many entries, from where. Dazzler: 16 from an RGBI nibble. VDM-1: 2. CADzilla: **256 plus the overlay colors, and they are a chip** — so the chip, not the host, resolves them | `Bt453::lookup(p, ol)` | `render()` |
-| 7 | **Observable timing.** A status bit a guest can *time* (vblank, scan parity) comes off `clock_->now()` — never a poll counter. An oscillator the guest cannot observe (a cursor blink) comes off `Display::hostSeconds()` | the drawing time at `draw_rate=real`: T-states carried into 2CLK (`sync()`, remainder kept), one Clock deadline at the command's end (`arm()`) so an interrupt lands with no bus cycle; the raster counter is not modeled | `sync()`, `arm()` |
+| 7 | **Observable timing.** A status bit a guest can *time* (vblank, scan parity) comes off `clock_->now()` — never a poll counter. An oscillator the guest cannot observe (a cursor blink) comes off `Display::hostSeconds()` | the drawing time at `draw_rate=real`: T-states carried into 2CLK (`sync()`, remainder kept), one Clock deadline at the command's end (`arm()`) so an interrupt lands with no bus cycle; the raster counter is computed from the same 2CLK time | `sync()`, `arm()`, `rasterCount()` |
 | 8 | **Straps vs live status.** A strap has a setter and round-trips through `CONFIG SAVE`; live status has **no setter**, and that absence is the whole signal. A register that is write-only *on the wire* (a chip's format byte, or a board's own glue register) is still reflected as read-only live status — the board keeps the shadow the wire cannot give back. A fixed hardware fact with no jumper on the board (CADzilla's 2 MB of SRAM) is neither a strap nor live status — it is a constant. Every video board pushes `Display::widthProperty(videoWidth_)` | `port`, `mode`, `draw_rate`, `width`, `interrupt`; live `video`, `picture`, `wiring`, `hspol`/`vspol`/`amode`/`olen`/`olsel`, `status`, `irq` | `properties()` |
 | 9 | **Snapshot.** Runtime state only — never a strap, never the `Display*`. If no memory board holds your pixels, **they travel with you** | both chips, frame memory and overlay SRAM as `blob`s | `serialize()` |
 
@@ -212,7 +212,11 @@ closing section — so that recipe step is already done here and is the worked e
 next board that needs it. **Drawing time** is done too, at `draw_rate=real`: the chip counts
 only 2CLK and is told the time (`Hd63484::advance()`), and the board owns the conversion from
 T-states and the one Clock deadline — the pattern for a chip whose speed depends on a clock the
-board supplies. One piece still remains: **the raster counter** (`r80` reads 0). A guest reads it
-to sync to the beam, so it must come off the `Clock`, like the Dazzler's vblank bit; the frame's
-slot timeline that `Hd63484::buildTimeline()` already builds for drawing time is where its
-position would come from.
+board supplies. **The raster counter** uses that same time. `Hd63484::rasterCount()` computes the raster
+from the 2CLK count and the timing registers, so it needs no counter and no Clock deadline.
+
+**A register that the scan takes once a frame** needs a second copy: the value on the screen. The ACRTC
+takes its start address `SAR1` this way. `Hd63484::advance()` copies `SAR1` when the time passes the
+raster where the chip takes it, and `pump()` calls `sync()` while a new value waits. Give the copy its
+own place in the snapshot. Without the copy, a program that flips its buffers too late looks correct
+here and tears on the board.

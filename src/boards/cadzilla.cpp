@@ -319,6 +319,13 @@ std::string CadzillaBoard::wiring() const {
 // ---------------------------------------------------------------------------
 void CadzillaBoard::pump() {
     if (!g_display) return;
+    // A new start address shows when the ACRTC's next frame begins, and a guest that waits
+    // for nothing makes no bus cycle to tell the chip that it has.
+    if (acrtc_.startWaiting()) {
+        sync();
+        arm();
+        intChanged();
+    }
     // Both consumed every time, so neither chip's flag is lost behind the other's.
     bool a = acrtc_.takeDirty();
     bool d = dac_.takeDirty();

@@ -62,6 +62,15 @@ struct Rig {
         word(op);
         for (uint16_t p : params) word(p);
     }
+    // RCR as a driver reads it: AR = r80, the high byte, then the low.
+    int rcr() {
+        ar(0x80);
+        const int hi = data();
+        return (hi << 8) | data();
+    }
+    // Let a frame of every mode go by (the longest is 33852 T-states at 2 MHz): a start
+    // address written on a running display shows from the next frame.
+    void frame() { m.clock.advance(34000); }
 
     // ---- the Bt453 through its four ports: address, then R, G, B ----
     void lut(uint8_t index, uint8_t r, uint8_t g, uint8_t b) {
@@ -724,11 +733,13 @@ void test_cadzilla() {
               "SAR 0: the lower half's word 0 is the top-left 16 pixels");
         g.reg(0xCC, 0x0008);
         g.reg(0xCE, 0x0000);                       // SAR1 = $80000: the upper 1 MB
+        g.frame();
         g.cad->pump();
         CHECK(g.cad->busPixel(0, 0) == 0x0200 && g.cad->busPixel(1, 0) == 0,
               "SAR $80000: fetch A >> 3 = $10000, the half OLSEL 1 drew");
         g.reg(0xCC, 0x0000);
         g.reg(0xCE, 0x0003);                       // SAR1 = 3: not a multiple of 8
+        g.frame();
         g.cad->pump();
         CHECK(g.cad->busPixel(1, 0) == 0x0200, "SAR 3: the same row, so the same overlay word");
     }
@@ -741,6 +752,7 @@ void test_cadzilla() {
         g.programMode();
         for (uint32_t i = 0; i < 16; ++i) g.cad->acrtc().pokeWord(i, (uint16_t)(0x2010 + i * 0x0101));
         g.reg(0xCE, 0x0003);                       // SAR1 = 3
+        g.frame();
         g.cad->pump();
         CHECK(g.px(0, 0) == 0x10 && g.px(1, 0) == 0x20 && g.px(15, 0) == 0x27,
               "the first fetch is words 0-7, bank 0 first, as at SAR 0");
@@ -1076,6 +1088,141 @@ draw_rate = "real"
         CHECK((h.cad->acrtc().status() & 0x20) == 0, "not done 162 T-states in");
         h.m.clock.advance(1);
         CHECK((h.cad->acrtc().status() & 0x20) != 0, "the restored board re-armed its end: done at 163");
+        g.adopt();
+    }
+
+    // ---- THE RASTER COUNTER: RCR through the ports, on the Clock ----
+
+    SECTION("cadzilla -- RCR counts a whole frame in every mode, at any clock_hz and draw_rate");
+    {
+        // The frame in microseconds: htotal x VC pixels at the mode's pixel clock.
+        for (int i = 0; i < CadzillaBoard::modeCount(); ++i) {
+            for (long long hz : {0LL, 2000000LL, 4000000LL}) {
+                for (const char* rate : {"full", "real"}) {
+                    Rig         g;
+                    std::string err;
+                    const auto& md = CadzillaBoard::mode(i);
+                    g.m.clock.setHz(hz);
+                    CHECK(setProperty(*g.cad, "mode", md.name, err), "the strap takes the mode");
+                    CHECK(setProperty(*g.cad, "draw_rate", rate, err), "and the draw rate");
+                    g.programMode();
+                    const double cpu    = hz ? (double)hz : 2e6;   // flat out, the Clock's rate is 2 MHz
+                    const double tFrame = (double)md.htotal() * md.vc() / (double)md.pclk * cpu;
+
+                    int      last = g.rcr(), seen = 0, wraps = 0;
+                    uint64_t first = 0, second = 0;
+                    bool     inStep = true;
+                    while (wraps < 2 && g.m.clock.now() < (uint64_t)(3 * tFrame)) {
+                        g.m.clock.advance(5);
+                        const int r = g.rcr();
+                        if (r == last) continue;
+                        if (r == 0) {
+                            inStep = inStep && last == md.vc() - 1;
+                            (wraps++ ? second : first) = g.m.clock.now();
+                        } else {
+                            inStep = inStep && r == last + 1;
+                        }
+                        if (wraps == 1) ++seen;
+                        last = r;
+                    }
+                    const std::string what = std::string(md.name) + ", clock_hz " + std::to_string(hz) + ", " + rate;
+                    CHECK(wraps == 2 && inStep, (what + ": 0 to VC-1, one at a time, then 0").c_str());
+                    CHECK(seen == md.vc(), (what + ": VC rasters between two wraps").c_str());
+                    const double off = (double)(second - first) - tFrame;
+                    CHECK(off > -6 && off < 6, (what + ": a frame lasts the monitor's frame time").c_str());
+                }
+            }
+        }
+    }
+
+    SECTION("cadzilla -- a snapshot in the middle of a frame goes on from the same raster");
+    {
+        Rig g;
+        g.programMode();
+        while (g.rcr() != 400) g.m.clock.advance(1);
+        g.m.clock.advance(10);                    // part of a raster (42 T-states) as well
+        StateWriter w;
+        g.cad->serialize(w);
+        Rig h;
+        h.m.clock.advance(g.m.clock.now());
+        StateReader r(w.data());
+        h.cad->deserialize(r);
+        CHECK(r.ok() && h.rcr() == 400, "the restored board is on raster 400");
+        bool same = true;
+        for (int i = 0; i < 40000; i += 7) {      // more than a frame (33852 T-states)
+            g.m.clock.advance(7);
+            h.m.clock.advance(7);
+            same = same && g.rcr() == h.rcr();
+        }
+        CHECK(same, "and stays in step with the board that was saved");
+        g.adopt();
+    }
+
+    // Two buffers of 1024x768, $60000 words each: every word of the first is $1111, of the
+    // second $2222. shows() draws the frame and says which one is on the screen -- 0 for
+    // neither, or for a part of each.
+    constexpr uint32_t kBuf = 0x60000;
+    const auto buffers = [](Rig& g) {
+        g.programMode();
+        for (uint32_t i = 0; i < kBuf; ++i) {
+            g.cad->acrtc().pokeWord(i, 0x1111);
+            g.cad->acrtc().pokeWord(kBuf + i, 0x2222);
+        }
+    };
+    const auto shows = [](Rig& g) {
+        g.adopt();
+        g.cad->pump();
+        const uint8_t v = g.px(0, 0);
+        for (int y = 0; y < 768; y += 13)
+            if (g.px(0, y) != v || g.px(1023, y) != v) return 0;
+        return v >> 4;
+    };
+    const auto flipAt = [](Rig& g, int raster) {
+        while (g.rcr() != raster) g.m.clock.advance(1);
+        g.reg(0xCC, 0x0006);
+        g.reg(0xCE, 0x0000);                      // SAR1 = $60000
+    };
+
+    SECTION("cadzilla -- a new start address shows from the next frame, with no port access");
+    {
+        // As board B did (hd63484.h, WHEN A NEW START ADDRESS SHOWS): a write from the end of
+        // the picture to RCR 22 is in time for the next display, and one at 29 to 39 is late.
+        // The chip takes the address as raster VDS (28) begins.
+        for (const char* rate : {"full", "real"}) {
+            for (int raster : {780, 805, 10, 21, 29, 38}) {
+                Rig         g;
+                std::string err;
+                CHECK(setProperty(*g.cad, "draw_rate", rate, err), "the draw rate is set");
+                buffers(g);
+                const std::string what = std::string(rate) + ", SAR1 written at raster " + std::to_string(raster);
+                flipAt(g, raster);
+                CHECK(shows(g) == 1, (what + ": the old buffer is still on the screen").c_str());
+                // 42 T-states a raster: to raster 26, then past the start of raster 28.
+                g.m.clock.advance((uint64_t)((806 + 26 - raster) % 806 * 42));
+                CHECK(shows(g) == 1, (what + ": and until raster VDS").c_str());
+                g.m.clock.advance(2 * 42);
+                CHECK(shows(g) == 2, (what + ": the next display is the new buffer, whole").c_str());
+                CHECK(g.rcr() == 28 || g.rcr() == 29, (what + ": and it starts at raster 29").c_str());
+            }
+        }
+    }
+
+    SECTION("cadzilla -- a snapshot keeps the start address on the screen and the one that waits");
+    {
+        Rig g;
+        buffers(g);
+        flipAt(g, 100);
+        StateWriter w;
+        g.cad->serialize(w);
+        Rig h;
+        h.m.clock.advance(g.m.clock.now());
+        StateReader r(w.data());
+        h.cad->deserialize(r);
+        CHECK(r.ok() && shows(h) == 1, "restored in the same frame: the old buffer");
+        h.m.clock.advance(600 * 42);
+        CHECK(shows(h) == 1, "raster 700 of it: the old buffer");
+        h.m.clock.advance(200 * 42);
+        CHECK(shows(h) == 2, "the next frame: the new one");
         g.adopt();
     }
 }

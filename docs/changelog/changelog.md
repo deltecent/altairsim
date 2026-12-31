@@ -58,6 +58,16 @@ two addresses. It writes the bytes that it reaches as instructions, and all othe
 - A snapshot from an earlier version does not restore the `polydd` board. The board starts as at
   power-on, and the monitor says so.
 
+**The raster counter of the `cadzilla` board counts** (issue #1089). Before, register `80` of the ACRTC
+always read 0, so a guest could not find the end of a frame. The CADzilla test program `CZDIAG` now
+passes its raster counter test and measures the pixel clock.
+
+- The board takes a new start address once a frame, immediately before the picture starts, as the real
+  chip does. Before, the new address showed at once. A program that changes buffers too late now
+  tears here too.
+- A snapshot from an earlier version does not restore the `cadzilla` board. The board starts as at
+  power-on, and the monitor says so.
+
 **The simulator runs more than twice as fast when `clock_hz` is 0.** One test
 boots the `cpm22-buffered` example, starts MBASIC and runs `FOR I=1 TO 30000:X=SIN(I):NEXT`. On an
 Apple M4 it took 8.0 seconds, and now takes 3.3 seconds. The guest runs the same instructions in the same number of T-states. A machine with a

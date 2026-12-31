@@ -337,8 +337,8 @@ void test_snapshot() {
         std::filesystem::remove(path);
     }
 
-    SECTION("snapshot: a format 11 file restores everything but the cadzilla board");
-    {
+    SECTION("snapshot: a file from before format 14 restores everything but the cadzilla board");
+    for (uint32_t old : {11u, 13u}) {
         Machine m;
         std::string err;
         m.add("z80", "cpu0", err);
@@ -349,15 +349,15 @@ void test_snapshot() {
         std::string path = tmpSnap("altairsim-snap-cz11.snap");
         CHECK(m.snapshot(path, err), "snapshot writes");
 
-        // Format 11: the ACRTC gained its post-stop silence in format 12, so the table names
-        // the board, not only the length check.
-        CHECK(rewriteSnap(path, [](uint32_t& ver, std::vector<Section>&) { ver = 11; }),
-              "relabel it format 11");
+        // The ACRTC gained its post-stop silence in format 12 and the start address on the
+        // screen in format 14, so the table names the board, not only the length check.
+        CHECK(rewriteSnap(path, [old](uint32_t& ver, std::vector<Section>&) { ver = old; }),
+              "relabel it with the older format");
         setReg(m, "A", 0x00);
         std::vector<std::string> notes;
-        CHECK(m.restore(path, err, notes), "a format 11 file is read");
+        CHECK(m.restore(path, err, notes), "the older file is read");
         CHECK(getReg(m, "A") == 0x3D, "cpu0 came back");
-        CHECK(notes.size() == 1 && hasNote(notes, "'cad0' (cadzilla): its state is in snapshot format 11"),
+        CHECK(notes.size() == 1 && hasNote(notes, "'cad0' (cadzilla): its state is in snapshot format " + std::to_string(old)),
               "and the cadzilla board is named");
 
         std::filesystem::remove(path);

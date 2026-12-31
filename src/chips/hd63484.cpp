@@ -83,6 +83,7 @@ void Hd63484::reset() {
     rpending_.clear();
     stopped_   = false;
     fifoHalf_  = false;
+    loadStart();                               // stopped: SAR1 as it stands
     dirty_     = true;
 }
 
@@ -157,16 +158,18 @@ void Hd63484::write(bool rs, uint8_t v) {
         processFifo();
         return;
     }
-    reg_[ar_] = v;
-    regByteWritten(ar_);
+    if ((ar_ & 0xFE) != 0x80) {                // RCR is read-only (manual 5.8.1)
+        reg_[ar_] = v;
+        regByteWritten(ar_);
+    }
     if (ar_ & 0x80) ar_ = (uint8_t)(ar_ + 1);
 }
 
 uint16_t Hd63484::reg(uint8_t even) const { return regWord(even); }
 
 uint8_t Hd63484::regByteRead(uint8_t addr) const {
-    // The raster counter (r80) is not modeled: a guest that polls it sees raster 0.
-    if ((addr & 0xFE) == 0x80) return 0;
+    if (addr == 0x80) return (uint8_t)(rasterCount() >> 8);   // RCR: each byte as it is NOW
+    if (addr == 0x81) return (uint8_t)rasterCount();
     return reg_[addr];
 }
 
@@ -182,10 +185,15 @@ void Hd63484::regByteWritten(uint8_t addr) {
     case 0x06: case 0x07:                      // DCR: screen enables
         dirty_ = true;
         timelineStale_ = true;                 // STR, ACP, RAM, ACM and the screens set drawing time
+        if (!scanning()) loadStart();
+        return;
+    case 0xCC: case 0xCD: case 0xCE: case 0xCF:   // SAR1: the picture moves when the scan takes it
+        if (!scanning()) loadStart();
         return;
     default:
         if (addr >= 0x80) dirty_ = true;       // timing and display-control RAM
         if (addr >= 0x82 && addr <= 0x97) timelineStale_ = true;   // HSR..VWR: the frame's shape
+        if (!scanning()) loadStart();          // VC = 0 stops the scan
         return;
     }
 }
@@ -753,6 +761,9 @@ void Hd63484::setTimed(bool on) {
 
 void Hd63484::advance(uint64_t now2clk) {
     if (now2clk < now_) return;
+    // The board tells the time before every register write, so SAR1 and the frame's shape
+    // have been what they are now for the whole of the time that passes here.
+    if (scanning() && frameIndex(now2clk) != frameIndex(now_)) loadStart();
     while (busy_ && busyUntil_ <= now2clk) {
         now_ = busyUntil_;                     // the next command starts HERE, not at now2clk
         finish();
@@ -845,13 +856,42 @@ int Hd63484::lineCycles() const {
     return fp < 5 ? hc + (5 - fp) : hc;
 }
 
+bool Hd63484::scanning() const {
+    return (regWord(0x04) & 0x4000) != 0 && (regWord(0x86) & 0x0FFF) != 0;   // STR, VC
+}
+
+int Hd63484::rasterCount() const {
+    if (!scanning()) return 0;
+    const uint64_t H   = (uint64_t)lineCycles();
+    const uint64_t V   = regWord(0x86) & 0x0FFF;
+    const uint64_t vsw = (regWord(0x88) & 0x1F) % V;
+    const uint64_t v   = now_ / 2 / H % V;              // rasters since VSYNC fell
+    return (int)((v + V - vsw) % V);                    // raster 0 follows the pulse
+}
+
+// How many times raster VDS has begun by `t`, give or take a constant: where the scan takes
+// SAR1. Counted from VSYNC falling, that raster is VSW + VDS.
+uint64_t Hd63484::frameIndex(uint64_t t) const {
+    const uint64_t H   = (uint64_t)lineCycles();
+    const uint64_t V   = regWord(0x86) & 0x0FFF;
+    const uint64_t vdr = regWord(0x88);
+    const uint64_t at  = ((vdr & 0x1F) + (vdr >> 8)) % V;
+    return (t / 2 + (V - at) * H) / (H * V);
+}
+
+void Hd63484::loadStart() {
+    if (shownSar1_ == sar(1)) return;
+    shownSar1_ = sar(1);
+    dirty_     = true;
+}
+
 // Which slots of the frame the display leaves free for drawing (the rules in the header).
 void Hd63484::buildTimeline() {
     timelineStale_ = false;
     const uint16_t omr = regWord(0x04);
     const int      H   = lineCycles();
     const int      V   = regWord(0x86) & 0x0FFF;
-    timelineAll_ = !(omr & 0x4000) || V == 0;           // not started, or no frame
+    timelineAll_ = !scanning();                         // not started, or no frame
     slotFree_.clear();
     rasterFree_.clear();
     if (timelineAll_) return;
@@ -1481,7 +1521,7 @@ bool Hd63484::backgroundRaster(int raster, uint32_t& startAddr) const {
     else if (raster < sp0 + sp1 + sp2) { dn = 2; top = sp0 + sp1; lit = (dcr & 0x0400) != 0; }
     else return false;
     if (!lit) return false;
-    startAddr = sar(dn) + (uint32_t)(raster - top) * mw(dn);
+    startAddr = shownStart(dn) + (uint32_t)(raster - top) * mw(dn);
     return true;
 }
 
@@ -1513,7 +1553,7 @@ void Hd63484::scanline(int y, std::span<uint16_t> out) const {
     else if (y < sp0 + sp1 + sp2) { dn = 2; top = sp0 + sp1; lit = (dcr & 0x0400) != 0; } // SE2 = 11
     else return;
 
-    uint32_t addr = sar(dn) + (uint32_t)(y - top) * mw(dn);
+    uint32_t addr = shownStart(dn) + (uint32_t)(y - top) * mw(dn);
     for (int x = 0; x < n; x += ppw) {
         uint16_t word = lit ? peekWord(addr++) : 0;   // scan-out: graphic screens only
         for (int b = 0; b < ppw && x + b < n; ++b) {
@@ -1626,6 +1666,7 @@ void Hd63484::serialize(StateWriter& w) const {
     w.u64(busyUntil_);
     w.u8(pendingSr_);
     w.boolean(silenced_);
+    w.u32(shownSar1_);
 }
 
 void Hd63484::deserialize(StateReader& r) {
@@ -1684,6 +1725,7 @@ void Hd63484::deserialize(StateReader& r) {
     busyUntil_ = r.u64();
     pendingSr_ = r.u8();
     silenced_ = r.boolean();
+    shownSar1_ = r.u32() & 0xFFFFF;
     timelineStale_ = true;
     if (wfifoN_ < 0 || wfifoN_ > kFifoBytes) wfifoN_ = 0;
     if (rfifoN_ < 0 || rfifoN_ > kFifoBytes) rfifoN_ = 0;

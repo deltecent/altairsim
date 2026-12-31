@@ -93,7 +93,8 @@
 //             memory cycles the display leaves free for drawing (DRAWING TIME, below);
 //             until it is paid, the words behind it wait in the write FIFO and CED, the
 //             SR flags it raised and any words it answers stay unseen. Either way the
-//             raster counter is not modeled and DTACK/wait states do not exist.
+//             raster counter counts (RASTER COUNTER, below) and DTACK/wait states do not
+//             exist.
 //   Character space: DRAWING only. A drawing access to a screen whose MWR CHR bit is set
 //             goes to the board's character memory (CHARACTER ADDRESS SPACE, below).
 //   Not modeled: zoom, character screen DISPLAY (raster addressing, RA0-RA4, block
@@ -147,6 +148,38 @@
 // takes when it gets every slot it asks for; in the dual modes the retrace slots are all
 // free, as in single access; a command's end is fixed when it starts, so a timing
 // register written while it runs moves the NEXT command, not this one.
+//
+// ---------------------------------------------------------------------------
+// RASTER COUNTER (RCR, r80-r81; manual 5.8.1 and Figure 3.14)
+//
+// RCR is the number of the raster being scanned, 0 to VC-1, read-only, bits 15-12 always 0.
+// It is the frame of DRAWING TIME above, read as a number: the same 2CLK time, the same
+// lineCycles() to a raster and VC rasters to a frame, timed or not -- so a guest that waits
+// for a raster and then draws finds both in step. Raster 0 is the first raster AFTER the
+// VSYNC pulse, which puts VSYNC on the last VSW counts and the first displayed raster at
+// VDS+1 (measured, CADzilla board B, 2026-12-21, at 1024x768: 0 to 805, first raster 29).
+// The two bytes are not latched together: the count can carry between the two reads, and a
+// driver reads the high byte again to see it.
+// ASSUMPTION: a stopped chip (OMR STR = 0), or one whose VC describes no frame, reads 0. The
+// manual gives no value for either. The manual's "read only while HSYNC is high" is not
+// modeled: the count is always good.
+//
+// ---------------------------------------------------------------------------
+// WHEN A NEW START ADDRESS SHOWS (SAR1, rCC-rCF)
+//
+// The scan does not read SAR1 raster by raster: the chip takes the base screen's start
+// address once a frame, so a program that flips between two buffers never shows part of
+// each. It is taken as raster VDS begins, the last raster before the first displayed one.
+// The manual does not say when; this comes from CADzilla board B (2026-12-21, an 8080 at
+// 1024x768: VC 806, VDS 28). Three versions of one program ran there, and their SAR1 writes,
+// counted in T-states from the raster that ends their wait, fall at these rasters:
+//     804 to 11, and 2 to 22     no tearing: in time for the display that follows
+//     29 to 39                   the box tore every frame: late, so shown a frame later
+// So the load is between about 22 and 29, and raster VDS is inside that range. The other
+// modes are not measured. (That board's log says "late at RCR 10-25": it is where the wait
+// RETURNED, and the write comes about 11 rasters after it.)
+// A stopped chip has no frame to wait for and takes the address at once.
+// SAR0, SAR2, SAR3, the memory widths and DCR act at once: nobody has measured them.
 // ---------------------------------------------------------------------------
 
 #include <cstddef>
@@ -201,7 +234,7 @@ public:
     // The time is `now2clk` 2CLK cycles since power-on: finish every command whose end has
     // come -- each at its own end, so the next starts there, not at `now2clk` -- and start
     // what the write FIFO holds behind it. Time never runs backwards; an earlier value is
-    // ignored. A no-op untimed.
+    // ignored. Untimed, no command is waiting; the time still moves the raster counter.
     void advance(uint64_t now2clk);
 
     // Is a command still being paid for, and until when (2CLK)? The board arms its
@@ -286,6 +319,13 @@ public:
     // after ~DISP1 rises -- under 5, when the chip stretches the line until it is 5
     // (measured: HC = 80, 83 and 85 at HSW 8, HDS 9, HDW 63 all gave 87; HC = 90 gave 91).
     int lineCycles() const;
+
+    // The raster being scanned, as RCR reads it at the time last told (RASTER COUNTER above).
+    int rasterCount() const;
+
+    // Does a written SAR1 still wait for its frame (WHEN A NEW START ADDRESS SHOWS above)?
+    // The board that wants the picture brings the time up to date first.
+    bool startWaiting() const { return shownSar1_ != sar(1); }
 
     // Has anything the picture depends on changed since last asked? Consuming.
     bool takeDirty() {
@@ -398,6 +438,10 @@ private:
     // are held back until the end, when finish() raises them.
     void     occupy(uint64_t cycles, uint8_t before);
     void     finish();                                  // the command's end has come
+    bool     scanning() const;                          // started, with a frame to scan
+    uint64_t frameIndex(uint64_t t) const;              // moves by one as raster VDS begins; scanning() only
+    void     loadStart();                               // the scan takes SAR1
+    uint32_t shownStart(int dn) const { return dn == 1 ? shownSar1_ : sar(dn); }
     uint64_t drawEnd(uint64_t start, uint64_t cycles);  // when `cycles` of drawing started at `start` end
     void     buildTimeline();                           // slotFree_/rasterFree_ from the registers
     uint64_t xferCost() const;                          // the transfer word about to move
@@ -477,6 +521,7 @@ private:
     // Drawing time. timed_ is the board's strap and does not travel in a snapshot.
     bool     timed_ = false;
     uint64_t now_ = 0;              // 2CLK since power-on, as last told (advance)
+    uint32_t shownSar1_ = 0;        // the base screen's start address, as the scan took it
     bool     busy_ = false;         // a command is being paid for...
     uint64_t busyUntil_ = 0;        // ...until this 2CLK
     uint8_t  pendingSr_ = 0;        // SR flags it raised, shown when it ends
