@@ -236,14 +236,19 @@ uint8_t FujiDisk::dataIn() {
     return v;
 }
 
+// The last byte makes the sector whole, and it can go to FujiNet. Write enable stays on.
+//
+// The pointer has its own check: a restored state can have one that does not match the count.
 void FujiDisk::dataOut(uint8_t v) {
-    if (!writing_ || at_ < 0 || count_ >= kSector) return;
+    if (!writing_ || at_ < 0 || count_ >= kSector || pointer_ >= kSector) return;
     ++count_;
     slot().data[static_cast<size_t>(sector_ * kSector + pointer_++)] = v;
-    wrote_ = true;
+    wrote_ = pointer_ < kSector;
+    if (!wrote_) slot().dirty |= bit(sector_);
 }
 
-// The sector is complete, as far as the board can know: now it can go to FujiNet.
+// A sector written in part goes to FujiNet now. The bytes that the guest did not write are the
+// old ones. dataOut() already marked a whole sector.
 void FujiDisk::endWrite() {
     if (!writing_) return;
     status_ |= kWrite;
@@ -251,8 +256,8 @@ void FujiDisk::endWrite() {
     writing_ = wrote_ = false;
 }
 
-// The board forgets the sector under the head. If the guest wrote to it and the write did not
-// end, that data is gone.
+// The board forgets the sector under the head. If the guest wrote only a part of it, that data is
+// gone. A whole sector waits in its track.
 void FujiDisk::leaveSector(const char* why) {
     if (writing_ && wrote_ && at_ >= 0) lost(slot(), sector_, why);
     at_ = -1;
@@ -339,6 +344,8 @@ void FujiDisk::pass(Time now, uint64_t hostNs) {
     // Forgetting is how the board sees a disk that was changed at FujiNet.
     const bool mini = cur().mini();
     if (!mini && loaded_) return;
+    // A minidisk waits for the end of a sector. Its motor does not: see sync().
+    if (mini && writing_ && pointer_ < kSector) return;
     const uint64_t us = mini ? kForgetUs5 : kForgetUs8;
     if (idleT_ < ticks(us, now) || hostNs - idleFrom_ < us * 1'000) return;
     dropDrive(sel_, "the drive was idle before the write ended");

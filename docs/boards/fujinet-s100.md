@@ -148,8 +148,8 @@ network.
 the whole track, one sector for each request. A sector starts only after its time has passed and its data has arrived.
 Until then the guest sees no new sector. A slow FujiNet looks like a slow disk.
 
-- A sector that the guest writes goes to FujiNet after the next sector read, step or select. A write that fails is
-  tried 3 more times.
+- A sector that the guest writes goes to FujiNet at its 137th byte. A sector that the guest writes only in part goes
+  after the next sector read, step or select. A write that fails is tried 3 more times.
 - A guest and the disk controller take turns on the link when both have a request.
 - A guest command that can change a mount, such as the ones that CONFIG sends, waits until each written sector is
   with FujiNet. After its reply, the board forgets all tracks and asks for the size of each disk again.
@@ -276,11 +276,14 @@ A block that is off in the board that is restored takes nothing from the snapsho
 | ROMOFF lasts until RESET\*, and moving the switches does not end it | The page covers RAM that a guest already uses |
 | The power-on jump ignores the address, and works with the boot page off | A processor that does not start at `0000` does not reach the page |
 | GETC gives the last byte again when it is empty | None known |
-| A written sector goes to FujiNet at the next sector read, step or select, and not at the 137th byte | A sector is sent before the guest has written all of it |
+| A written sector goes to FujiNet at its 137th byte. Status bit 0 stays low until the next sector read, step or select | The last sector that a guest writes is lost when the drive becomes idle |
+| A sector written in part goes to FujiNet at the next sector read, step or select | A sector is sent before the guest has written all of it |
 | A drive that is selected becomes ready when its disk becomes known | The loader selects drive 0 and waits. It never sees a disk that was mounted late |
 | RESET\* deselects the drive, and keeps the tracks and the mounts | A guest after RESET finds a drive that it did not select |
 | **A write that FujiNet refuses is lost, and the guest is not told.** So is a write to a read-only image, because the firmware does not use the write-protect bit | The guest sees an error that the real board never gives |
-| **A write is lost if no sector read, step or select ends it before the drive is idle:** 1.3 s with the head unloaded, 1.6 s on a minidisk | The disk has data that the real board would not have sent |
+| **A sector written in part is lost if no sector read, step or select comes in time.** The time is 1.3 s with the head unloaded. On a minidisk, it is the 6.4 s of the motor | The disk has data that the real board would not have sent |
+| A minidisk keeps its tracks while the guest is in the middle of a sector, also after 1.6 s | The bytes that come after the pause are lost |
+| **A mount check that gets no answer in 2 s removes the disk.** Written sectors that wait are lost, and the drive is not ready until the guest selects it again ([reported to the project](https://github.com/FujiNetWIFI/fujinet-firmware/issues/3005)) | The guest keeps a disk that the real board would have removed |
 | A master reset of the 2SIO loses no byte, and RESET\* does not change the 2SIO | A guest that starts its console code again loses a line that it has printed |
 | **A printer packet that FujiNet refuses, or does not answer in 2 s, is lost, and the guest is not told** | The guest sees an error that the real board never gives |
 | Bytes from the modem are lost when 1024 wait | A program with no flow control works here and fails on the real board |
@@ -293,10 +296,9 @@ A block that is off in the board that is restored takes nothing from the snapsho
   `fujinet-pc` prints `CONNECT 115200` about 1 s after it dials, and `NO CARRIER` when the other end ends the call.
 - **A guest cannot end a call with `fujinet-pc`.** `+++` and `ATH` go to the other end as data. The other end must end the call.
   After that, the guest can dial again.
-- **A printer packet of 256 bytes is lost in `fujinet-pc`**, [reported to the project](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2976).
-  It answers ACK and prints nothing, because it keeps the length in one
-  byte. The guest makes such a packet when it prints 256 bytes with no line feed and no pause of 50 ms. The board sends
-  the packet as the real board does.
+- **A `fujinet-pc` from before 2027 can lose a printer packet of 256 bytes.** It answers ACK and prints nothing. The guest makes
+  such a packet when it prints 256 bytes with no line feed and no pause of 50 ms. The project
+  [corrected this](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2976). `./fujinet -V` prints the date of a version.
 - **A text of more than 1024 bytes that arrives at once is lost in part**, also when the guest reads without a pause. A server that
   sent 8000 bytes at 10 KB in a second lost none. This is
   [reported to the project](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2977).
@@ -305,9 +307,19 @@ A block that is off in the board that is restored takes nothing from the snapsho
 - **Bytes that the 2SIO loses give a message to the operator**, with the number of bytes and the cause. The board prints at
   most one message in a second for each cause. No message appears for bytes that are lost while altairsim ends.
 - **A written sector that is lost gives a message to the operator**, with the drive, the track, the sector and the cause.
-  The real board has nobody to tell. No message appears for a sector that is lost while altairsim ends. Two causes are reported to
-  the project: [a refused write](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2974), and
-  [a write that does not end before the drive is idle](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2975).
+  The real board has nobody to tell. No message appears for a sector that is lost while altairsim ends. One cause is
+  [a refused write](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2974), which is reported to the project.
+- **CP/M with its write verify off can lose the last directory sector, as on the real board.** The BIOS of the 8-inch
+  CP/M disk writes only 134 bytes to a sector of tracks 0 to 5. The directory is on track 2. If the drive is idle after
+  that write, the sector is lost. The verify is on by default. It reads the sector position after each write, and the sector is
+  then sent. This fault is [reported to the project](https://github.com/FujiNetWIFI/fujinet-firmware/issues/3036).
+- **A long session works here and can fail on the real board.** The firmware measures time with a 32-bit counter of
+  microseconds, and two of its comparisons fail when too much time passes. altairsim counts time in 64 bits and has neither
+  fault. Both are reported to the project:
+  - From 36 to 72 minutes after power-on, the real board does not read a track that is not in its memory
+    ([report](https://github.com/FujiNetWIFI/fujinet-firmware/issues/3003)). The fault returns every 72 minutes.
+  - An 8-inch drive that stays selected, and that the guest does not use for 36 to 71 minutes, gives no more sectors
+    ([report](https://github.com/FujiNetWIFI/fujinet-firmware/issues/3004)). A new select corrects it.
 - **The motor of a minidisk does not stop while the board waits for FujiNet.** The real board counts that time too. With
   no speed limit, the motor would stop here before a slow sector arrives.
 - **The board forgets the tracks of an idle drive only after the time has passed on both clocks.** With host time alone, a
@@ -408,7 +420,6 @@ All three gave the same result in each test, unless the table says which disk wa
 | Stopped for 9 s, 8-inch | `Bdos Err On A: Bad Sector`. After SIGCONT, `Ctrl-C` and a new `TYPE` gave the complete text |
 | Ended during a `TYPE`, then started again, 8-inch | The board connected again, with no disks. RESET and CONFIG's Boot started CP/M again |
 | Slot 1 mounted read-only, then `SAVE`, 8-inch | CP/M printed no error. `fujinet-pc` refused each write, the file was not there, and altairsim printed the lost sectors |
-| BIOS write verify turned off, then `SAVE`, 8-inch | The last sector of the last track was lost when the drive became idle, and altairsim said so |
 | The page at `FF00` after a boot | Still there. The shipped loader writes ROMOFF to `A3`. With `A1` in its place, the RAM came back |
 
 A delay was then added to each reply of `fujinet-pc`. With no speed limit, CP/M started with 1 ms for each sector, and gave
@@ -423,7 +434,6 @@ with no speed limit and at 2 MHz, with the same results unless the table says so
 | `PRNTEST` | The web page of `fujinet-pc` gave the line |
 | A text of 6400 bytes to the printer | The page had the same text, byte for byte |
 | A last line with no line feed, then altairsim ended at once | The page had the line |
-| 2048 bytes of all values to the printer | The three packets of 256 bytes were not on the page. The other bytes were right. See Limitations |
 | `MDMTEST` with a TCP echo server | `MDMTEST PASS`. The server had the 64 bytes, and then `+++ATH`. See Limitations |
 | `MDMTEST` with a port that nobody answers | `MDMTEST FAIL 3`: no echo came |
 | 8000 bytes from the server at 10 KB in a second | All of them. The server ended the call, and a second call worked |
@@ -434,6 +444,17 @@ with no speed limit and at 2 MHz, with the same results unless the table says so
 | `fujinet-pc` stopped with SIGSTOP for 1 s while the guest printed 19,200 bytes | The guest waited. The page had the whole text |
 | Stopped for 5 s | One message said that a line was lost, because its answer came too late. The page had the whole text |
 | Ended, then started again. With no speed limit, it ended before the print started | The guest waited. The new page had all that the guest printed after `fujinet-pc` ended |
+
+These tests were run by hand on 2027-01-01 with a newer `fujinet-pc`, version `v1.6-faaacb747`. Each test ran with no speed
+limit and at 2 MHz, with the same results. The two tests with the write verify off ran at 2 MHz only:
+
+| Test | Result |
+|---|---|
+| 2048 bytes of all values to the printer, with three packets of 256 bytes | The page had the same bytes |
+| 2048 bytes with no line feed, in eight packets of 256 bytes | The page had the same bytes |
+| Boot from CONFIG, `DIR`, `ERA`, `SAVE`, `PIP`, `REN`, 8-inch | The image was the same, byte for byte, as the image that `dcdd` made with the same commands |
+| BIOS write verify turned off. A program writes to a new file and waits for a key, 8-inch | The last sector, on track 13, reached the image. With the older rule, this sector was lost |
+| BIOS write verify turned off, then `SAVE`, 8-inch | The last sector of directory track 2 was lost when the drive became idle, and altairsim said so. See Limitations |
 
 ## References
 

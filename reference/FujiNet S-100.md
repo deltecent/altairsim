@@ -5,6 +5,7 @@ Sources (read 2026-12-30, at these commits):
   `95c7f020`, folder `S-100/FujiNet-S100-Rev0` (README, `docs/s100_card.h`, `docs/s100_glue.h`, `tools/audit/bus_logic.py`).
 - Firmware: [`FujiNetWIFI/fujinet-firmware`](https://github.com/FujiNetWIFI/fujinet-firmware/tree/master/pico/s100)
   `312685c9`, folders `pico/s100`, `pico/common`, `pico/roms`, `lib/device/rs232`, `lib/printer-emulator` and `lib/media/disk`.
+  Read again 2027-01-01 at `91ba5597`: `pico/s100` and the RS232 printer.
 - Guest software: [`FujiNetWIFI/fujinet-dbc-clients`](https://github.com/FujiNetWIFI/fujinet-dbc-clients)
   `48fbb6fc`, folders `s100` and `common`.
 
@@ -211,6 +212,8 @@ Only the sector rate and the step time are real time. Sector data is ready as so
 | Idle time before cached tracks are dropped | 1.3 s, head unloaded | 1.6 s |
 | Motor off (drive deselected) | none | 6.4 s |
 
+A minidisk does not drop its tracks while a sector is being written. The motor does not wait for the sector.
+
 The idle times count only for the selected drive. The tracks of a drive that is not selected stay in memory. A mount check that finds
 the same size does not drop them.
 
@@ -225,8 +228,11 @@ the same size does not drop them.
   how a slow network looks to the guest.
 - The read that returns bit 0 low is followed by "read data ready" (status bit 7 low). Bit 7 goes high after the
   137th byte.
-- Data written past the 137th byte is dropped. Status bit 0 (enter new write data) stays low until the next read of
-  sector position, or a step or a select. The sector is sent to FujiNet after that.
+- A written sector is sent to FujiNet at its 137th byte. Data after that byte is dropped. Status bit 0 (enter new write data)
+  stays low until the next read of sector position, or a step or a select.
+- A sector with fewer than 137 bytes written is sent after that read, step or select. It is lost if the tracks are dropped
+  first, or if the motor of a minidisk stops first.
+- Before `91ba5597`, a whole sector also waited for the read, step or select.
 - A step raises the "move head" and "head" bits until the step time ends. The track number stops at 0, and at 4095.
 - RESET\* deselects the drive. Tracks in memory and mounts stay.
 
@@ -255,8 +261,7 @@ Two 6850s, polled only. +0 and +1 are channel A, the modem. +2 and +3 are channe
   `#ifdef OBSOLETE`), so a guest cannot end a call.
 - Printer: `57h` to device `40h`, up to 256 bytes, sent at 256 bytes, after a line feed, or 50 ms after the last byte.
   FujiNet replies ACK or NAK. A packet that gets NAK or no reply in 2 s is dropped, and the guest is not told.
-  FujiNet keeps the length in one byte (`lib/printer-emulator/printer_emulator.h`, `process(uint8_t linelen, ...)`). A packet
-  of 256 bytes gets ACK and prints nothing.
+  Before firmware `4d5340bd`, FujiNet kept the length in one byte, and a packet of 256 bytes got ACK and printed nothing.
 
 ## 6. Boot page and power-on jump
 
