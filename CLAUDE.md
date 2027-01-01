@@ -18,9 +18,11 @@ whether or not a skill is loaded:
 4. **Docs are updated before the commit**, as part of the change under review.
 5. **No commit until the maintainer has reviewed and approved it.** Stop and report the diff.
 6. **No PR until the maintainer approves opening one.** More commits may come first.
-7. **No merge until CI is green** on every leg it ran — all three platforms for a core change,
-   Linux for anything else. Then merge without asking again. After a code merge, `master`
-   builds all three; a red leg there is fixed before anything else merges.
+7. **No merge until CI is green** on every leg it ran — Linux and macOS for a core change,
+   Linux for anything else, and Windows only for a change in `src/platform/win32/`. Then merge
+   without asking again. After a code merge, `master` builds all three. A red Linux or macOS
+   leg there is fixed before anything else merges. **Nobody waits for the Windows leg**: a red
+   one gets a GitHub issue, blocks no merge, and is fixed before the next release.
 8. **After the merge, comment on the related issues.** Who closes one depends on who opened
    it: an issue opened by `deltecent` is closed by `Fixes #N` in the PR. Anyone else's is never
    closed by us — `Refs #N`, no closing keyword — and the person who opened it closes it.
@@ -112,7 +114,8 @@ backstop (`docs/devguide/building.md`).
 **Match the pass line, not the absence of errors:** read `100% tests passed out of N`. A stray
 `cd` can stop `ctest` from running, and that looks like success.
 
-**Warnings fail CI on all three toolchains.** Reproduce the gate before you push a code change:
+**Warnings fail CI on all three toolchains** — MSVC's on `master`, after the merge. Reproduce
+the gate before you push a code change:
 `cmake -B build -DWERROR=on && cmake --build build -j`.
 
 ## Driving a running guest

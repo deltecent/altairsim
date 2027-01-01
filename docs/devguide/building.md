@@ -69,8 +69,9 @@ turned off for the whole tree: `/wd4244 /wd4267`. These classes are the integer 
 
 Clang also runs `-Wshadow-uncaptured-local`, so a Mac build finds the lambda-local shadowing that
 GCC reports. macOS is the only leg that builds SDL3, so a warning in SDL-guarded code fails macOS
-only. A warning fails the leg before the merge for a core PR, and on `master` after the merge for
-any other PR.
+only. A GCC warning fails the PR. A Clang warning fails a core PR, and for any other PR it fails
+`master` after the merge. An MSVC warning fails `master` after the merge, unless the PR changes
+`src/platform/win32/`.
 
 ## Local test cadence
 
@@ -139,13 +140,14 @@ Apple Silicon (and on Intel, built natively there rather than in CI), and Window
 build and pass the suite. The Windows platform layer, once merely written, is field-proven.
 
 **CI runs the suite on every push — on as many platforms as the change needs.**
-`tools/ci-changed-code.sh` sorts a change into one of three kinds, and `ci.yml` picks the legs:
+`tools/ci-changed-code.sh` sorts a change into one of four kinds, and `ci.yml` picks the legs:
 
 | Change | Pull request | Push to `master` |
 |---|---|---|
 | **docs** — `docs/`, `reference/`, `.claude/`, a top-level `.md`, any `README.md` | Linux | Linux, or nothing if the PR tested the same files |
 | **code** — `src/boards`, `chips`, `cli`, `mcp`, `tests/`, the data the tests read, `tools/` | Linux | Linux, macOS, Windows |
-| **core** — `src/core`, `cpu`, `isa`, `platform`, `host`, `config`, `util`, `main.cpp`, the build, CI, any path not listed | Linux, macOS, Windows | Linux, macOS, Windows — build only, no tests, if the PR tested the same files |
+| **core** — `src/core`, `cpu`, `isa`, `platform`, `host`, `config`, `util`, `main.cpp`, the build, CI, any path not listed | Linux, macOS | Linux, macOS, Windows — no tests on Linux and macOS if the PR tested the same files |
+| **windows** — `src/platform/win32/` | Linux, macOS, Windows | Linux, macOS, Windows — no tests if the PR tested the same files |
 
 A `CMakeLists.txt` change that only adds non-core sources, comments and `add_test` blocks — what
 a new board does — counts as code, not core. Run the script against any commit to predict a
@@ -155,13 +157,21 @@ Most PRs are code: a board, a command, a test. Those are portable C++ above the 
 so the PR builds them on Linux, and the run on `master` after the merge builds all three. That
 run keeps `master`'s compiler cache warm — a PR can only read its own cache and `master`'s — and
 it is where an MSVC- or Clang-only warning in a board appears: minutes after the merge, not at
-the release. **A red leg on `master` is fixed before the next change merges.** A core change
-builds all three before the merge, because that is where the platforms really differ.
+the release. A core change builds on macOS too before the merge, because the core is where the
+platforms really differ.
+
+**A PR does not wait for Windows.** The Windows leg is the slowest. A PR builds on Windows
+only when it changes `src/platform/win32/`. To build a branch on all three platforms before the
+merge, run `gh workflow run ci.yml --ref <branch>`.
+
+**A red Linux or macOS leg on `master` is fixed before the next change merges.** A red Windows leg
+gets an issue and does not block a merge. It is fixed before the next release: the release
+procedure does not tag until the Windows leg is green.
 
 When a core merge changes no files — its tree is the PR head that CI passed — the run on
-`master` builds all three platforms but does not run the tests or upload the binaries. The PR
-run already passed the suite on each platform with those files; the build is kept because it
-saves `master`'s compiler cache.
+`master` does not repeat the tests on a platform that the PR ran. It still builds on all three,
+because the build saves `master`'s compiler cache. The Windows leg runs its tests, because the PR
+did not.
 
 Each leg uploads the binary it built. To fetch them:
 
@@ -171,8 +181,9 @@ tools/fetch-ci-binaries.sh 42       # ...on PR 42
 ```
 
 It **waits** for the run if it is still going and refuses to download from a red one. A run
-that built only Linux leaves one file; the `master` run after a code merge leaves all three. A
-build-only run leaves none, and the script tells you to fetch from the PR. They
+leaves one file for each platform that it built; the `master` run after a code merge leaves all
+three. A documentation merge that CI did not build again leaves none, and the script tells you to
+fetch from the PR. They
 land in `./artifacts` (git-ignored, replaced on every fetch) with the executable bit restored,
 since the artifact zip does not carry POSIX modes. Nothing in the build or the tests reads from
 there — these are CI's binaries, kept for running or handing to someone, not a build output of

@@ -75,10 +75,12 @@ ctest --test-dir build              # full run including the slow CPU gate
 ```
 
 Read the pass line — `100% tests passed out of N` — not merely the
-absence of the word "error". CI runs the full suite on Linux, macOS, and
-Windows on every push; all three must be green.
+absence of the word "error". CI runs the full suite on your pull request,
+on Linux. A change to the core runs on macOS too, and a change to
+`src/platform/win32/` runs on Windows. Every platform that runs must be
+green. After the merge, CI builds all three platforms.
 
-Warnings fail CI on GCC and Clang (`-DWERROR=on`). Reproduce that gate
+Warnings fail CI on GCC, Clang, and MSVC (`-DWERROR=on`). Reproduce that gate
 locally before pushing a code change:
 
 ```sh

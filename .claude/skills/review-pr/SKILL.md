@@ -68,7 +68,8 @@ cmake -B build -DWERROR=on && cmake --build build -j
 `gh pr checkout` records their fork as the branch's push remote. The local branch is
 `pr-<N>`, but theirs is `headRefName`, so step 8 pushes to their branch by name. **Quote
 the pass lines.** A new warning is a finding: CI builds with `-Werror` on all three
-toolchains.
+toolchains. The PR does not build on Windows unless it touches `src/platform/win32/`, so read
+the change for code that only MSVC refuses.
 
 ## 4. Do their tests test the change?
 
@@ -158,8 +159,9 @@ step 1.
 
 ## 9. CI, then the maintainer
 
-Poll `gh pr checks <N>` every 20 seconds until every leg the run started has finished — all
-three platforms for a core change, Linux only otherwise (`tools/ci-changed-code.sh`).
+Poll `gh pr checks <N>` every 20 seconds until every leg the run started has finished — Linux
+and macOS for a core change, Windows too for a change in `src/platform/win32/`, Linux only
+otherwise (`tools/ci-changed-code.sh`).
 
 - **Red:** find out whose it is. A failure in their change goes into a step 7 comment, or is
   fixed as an easy item. Never re-run a red job hoping it goes green.
