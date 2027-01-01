@@ -46,13 +46,12 @@ type at the prompt. A disk that the machine file mounts and a disk that you moun
 in the same place. (A **built-in** machine has no directory of its own, so its base is the directory
 you launched from.)
 
-Two paths have a different base:
+The files that the monitor writes follow the same rule: `SAVE`, `SNAPSHOT`, `TRACE ON`,
+`SET CONSOLE DEBUG=`, and `log` in `SET CONSOLE` and in `[console]`. The `--mcp` tools that take a
+path follow it too.
 
-- **A path in a script is relative to the script's folder.** This is true for `-s` and for `DO`. The
-  reason is the same as for a machine file: you can move the script and its files together.
-- **`SET CONSOLE log=`, and `log` in `[console]`, are relative to the directory you launched from.**
-  The other files that the monitor writes (`SAVE`, `SNAPSHOT`, `TRACE ON`, `SET CONSOLE DEBUG=`) use
-  the machine's directory.
+**A path in a script is relative to the script's folder.** This is true for `-s` and for `DO`. The
+reason is the same as for a machine file: you can move the script and its files together.
 
 `SHOW PATHS` prints the base directory of the machine that you are running.
 

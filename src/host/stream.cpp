@@ -26,6 +26,7 @@ size_t ScriptedStream::read(uint8_t* buf, size_t n) {
 
 size_t ScriptedStream::doWrite(const uint8_t* buf, size_t n) {
     out_.append((const char*)buf, n);
+    if (onWrite_) onWrite_(buf, n);
     return n;
 }
 

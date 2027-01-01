@@ -83,7 +83,7 @@ class FilterStream : public ByteStream {
 public:
     explicit FilterStream(std::unique_ptr<ByteStream> inner) : inner_(std::move(inner)) {}
 
-    ByteStream* inner() { return inner_.get(); }
+    ByteStream* inner() override { return inner_.get(); }
 
     // Run on another filter's transforms instead of this one's own -- the one carve-out to
     // "the Console owns the filter" (see the header): the `--mcp` console binding makes its

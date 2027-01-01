@@ -275,6 +275,12 @@ public:
     // This remains the console's own tally.
     uint64_t consumed() const { return consumed_; }
 
+    // Add what the guest printed to the `log=` file, if one is open. writeRaw() calls it, and
+    // under --mcp, where nothing goes to the screen, the session's line calls it instead.
+    // flushLog() hands the file to the host, so a reader sees it now.
+    void logOutput(const uint8_t* buf, size_t n);
+    void flushLog();
+
     std::vector<Property> properties();
 
     // The terminal's transform chain only (upper, strip7in, strip7out, crlf, echo, bell,
@@ -331,9 +337,9 @@ private:
     // reaches the screen through writeRaw() -- guest output AND echoed keystrokes --
     // is copied here when the file is open. It is a transcript of the terminal, not of
     // the monitor's own REPL, because writeRaw() is the ONE screen-output seam and the
-    // REPL prints past it (std::cout). The path is resolved relative to the process cwd,
-    // which is the shell cwd the operator typed at. Opened for APPEND: a transcript you
-    // meant to keep is not worth truncating on a second SET. Empty path / `off` closes.
+    // REPL prints past it (std::cout). The path arrives already rooted at the machine's
+    // directory (Monitor::setConsoleKey, config/toml.cpp). Opened for APPEND: a transcript
+    // you meant to keep is not worth truncating on a second SET. Empty path / `off` closes.
     std::string   logPath_;
     std::ofstream logFile_;
     bool     raw_      = false;
@@ -389,15 +395,45 @@ private:
 // A non-owning handle to the one Console, so it can be handed to a FilterStream
 // (which owns what it wraps) without the console being destroyed when a unit is
 // disconnected. Unplugging a terminal does not set fire to the terminal.
+//
+// THE STAND-IN. Under --mcp there is no terminal: stdin and stdout are the JSON-RPC channel,
+// and the console is a line that the session owns. A unit on a bare `console` is re-wired to
+// that line. A unit on `console|FILE` is not, because the tap is already open around this
+// handle and is part of what the operator asked for (issue #1098). So the session gives the
+// handle a stream to use in place of the host console, and the tap never knows. It belongs
+// to the handle, so it goes when the unit is re-wired or its machine is replaced.
 class ConsoleRef : public ByteStream {
 public:
+    void        standIn(std::unique_ptr<ByteStream> s) { standIn_ = std::move(s); }
+    ByteStream* inner() override { return standIn_.get(); }
+
     std::string doDescribe() const override { return "console"; }
-    size_t read(uint8_t* b, size_t n) override { return Console::instance().read(b, n); }
-    size_t doWrite(const uint8_t* b, size_t n) override { return Console::instance().write(b, n); }
-    bool   readable() const override { return Console::instance().readable(); }
-    bool   writable() const override { return true; }
-    size_t rxPending() const override { return Console::instance().pending(); }
-    void   flush() override { Console::instance().flush(); }
+    size_t read(uint8_t* b, size_t n) override { return to().read(b, n); }
+    size_t doWrite(const uint8_t* b, size_t n) override { return to().write(b, n); }
+    bool   readable() const override { return to().readable(); }
+    bool   writable() const override { return to().writable(); }
+    bool   pacesItself() const override { return to().pacesItself(); }
+    bool   pacedReceive() const override { return to().pacedReceive(); }
+    bool   realWire() const override { return to().realWire(); }
+    size_t rxPending() const override { return to().rxPending(); }
+    size_t txPending() const override { return to().txPending(); }
+    void   flush() override { to().flush(); }
+    LineStatus status() const override { return to().status(); }
+    void       setControl(const LineControl& c) override { to().setControl(c); }
+    bool       setParams(const LineParams& p, std::string& err) override {
+        return to().setParams(p, err);
+    }
+    // The run loop polls the keyboard itself (Console::poll says when it may), so only a
+    // stand-in is pumped from here.
+    void pump() override {
+        if (standIn_) standIn_->pump();
+    }
+    std::vector<std::string> drainLog() override { return to().drainLog(); }
+
+private:
+    ByteStream& to() const { return standIn_ ? *standIn_ : Console::instance(); }
+
+    std::unique_ptr<ByteStream> standIn_;
 };
 
 } // namespace altair

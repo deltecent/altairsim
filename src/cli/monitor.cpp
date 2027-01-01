@@ -22,12 +22,10 @@
 #include "host/diskfaults.h"  // FAULT -- the bad sectors of a mounted disk (#966)
 #include "host/display.h"
 #include "host/endpoint.h"
-#include "host/filter.h"        // FilterStream -- peeled to reach the --mcp scripted console
 #include "host/imd.h"    // convertImdToRaw -- MOUNT foo.imd converts to a raw sibling .dsk
 #include "host/joystick.h"  // SHOW JOYSTICKS -- the host game controllers
 #include "host/media.h"  // writeHostFile -- MOUNT ... CREATE makes an empty file
-#include "host/tee_stream.h"    // TeeStream -- peeled the same way, under --log
-#include "host/mirror_stream.h" // MirrorStream -- peeled to reach the --mcp scripted console
+#include "host/mirror_stream.h" // MirrorStream -- CONNECT prints the name of its sink
 #include "host/pty_stream.h"    // PtyStream -- CONNECT prints the name of its link
 #include "host/terminal/stream.h"  // [terminal] transforms + the banner's console label
 #include "isa/isa.h"
@@ -101,7 +99,7 @@ LineWiring lineWiring(const Machine& m) {
     for (const auto& b : m.boards())
         for (const auto& u : b->units()) {
             if (u.kind != UnitKind::Serial) continue;
-            if (u.state == "console") w.anyConsole = true;
+            if (endpointIsConsole(u.state)) w.anyConsole = true;
             else if (u.state != "null") {  // socket:/serial:/terminal -- a live wire
                 // Only a line the GUEST talks over can be "the console" the banner names.
                 // The front panel's graphical bridge is a live socket wire too, yet the
@@ -387,24 +385,15 @@ static bool octalMode() {
 //
 // Under --mcp there is no terminal, so the server rebinds the console serial unit to a
 // ScriptedStream (mcp/server.cpp): Console::instance() is no longer wired to the guest.
-// Peel whatever decorates the line -- the console's transform FilterStream (always), the
-// SharedStream the console unit holds, a TeeStream under --log and a MirrorStream under
-// --mirror (Filter -> Shared -> [Tee ->] [Mirror ->] Scripted) -- to reach the same
-// scripted line the send/run tools feed(). One unit holds the console (issue #759), so the
-// first match is the one.
-static ScriptedStream* mcpScriptedConsole(Machine& m) {
+// findStream() goes through whatever decorates the line (mcp/server.cpp, asScripted) to
+// reach the same scripted line the send/run tools feed(). One unit holds the console (issue
+// #759), and `holds` names it: a unit that the operator put on a `scripted` of its own has a
+// scripted line too, and it is not the console.
+static ScriptedStream* mcpScriptedConsole(Machine& m, const ConsoleHolds& holds) {
     for (const auto& b : m.boards())
         for (const auto& u : b->units()) {
-            if (u.kind != UnitKind::Serial) continue;
-            ByteStream* s = b->unitStream(u.name);
-            while (s) {
-                if (auto* ss  = dynamic_cast<ScriptedStream*>(s)) return ss;
-                if (auto* f   = dynamic_cast<FilterStream*>(s))  { s = f->inner();   continue; }
-                if (auto* mir = dynamic_cast<MirrorStream*>(s))  { s = mir->inner(); continue; }
-                if (auto* sh  = dynamic_cast<SharedStream*>(s))  { s = sh->inner();  continue; }
-                if (auto* tee = dynamic_cast<TeeStream*>(s))     { s = tee->inner(); continue; }
-                break;
-            }
+            if (u.kind != UnitKind::Serial || (holds && !holds(*b, u.name))) continue;
+            if (auto* ss = findStream<ScriptedStream>(b->unitStream(u.name))) return ss;
         }
     return nullptr;
 }
@@ -1785,7 +1774,7 @@ void Monitor::showBoards(std::ostream& out, const Machine& m) {
         for (const auto& u : b->units()) {
             std::string name = u.name;
             if (isMountable(u.kind) && u.state == "(empty)") name += "(empty)";
-            if (u.kind == UnitKind::Serial && u.state == "console") {
+            if (u.kind == UnitKind::Serial && endpointIsConsole(u.state)) {
                 name += "*";
                 anyConsole = true;
             }
@@ -2571,7 +2560,12 @@ bool Monitor::setConsoleKey(const std::string& k, const std::string& v,
         out << "debug: sink=" << dbg::sinkName() << "\n";
         return true;
     }
-    if (!setPropertyIn(Console::instance().properties(), "console", k, v, err)) {
+    // LOG names a file, so it is rooted like every other typed path (issue #1095). The
+    // property itself opens what it is given: a path from a [console] table is rooted by the
+    // loader, and a restore of the setting (config/toml.cpp) gives back a rooted one.
+    const bool        file = is(k, "LOG") && !v.empty() && v != "off";
+    const std::string val  = file ? resolveInput(v) : v;
+    if (!setPropertyIn(Console::instance().properties(), "console", k, val, err)) {
         out << err << "\n";
         failed_ = true;
         return false;
@@ -2582,7 +2576,7 @@ bool Monitor::setConsoleKey(const std::string& k, const std::string& v,
 
 bool wiredToConsole(Board& b, const std::string& unit) {
     for (const auto& u : b.units())
-        if (u.name == unit) return u.kind == UnitKind::Serial && u.state == "console";
+        if (u.name == unit) return u.kind == UnitKind::Serial && endpointIsConsole(u.state);
     return false;
 }
 
@@ -2619,7 +2613,7 @@ void Monitor::showConsole(std::ostream& out) {
         for (const auto& u : b->units()) {
             if (u.kind != UnitKind::Serial || !holds(*b, u.name)) continue;
             if (!holder.empty()) holder += ", ";
-            holder += b->id + ":" + u.name + (u.state == "console" ? "" : " (--mcp)");
+            holder += b->id + ":" + u.name + (endpointIsConsole(u.state) ? "" : " (--mcp)");
         }
     out << "\n  held by  " << (holder.empty() ? "(nobody -- CONNECT <id>:<unit> console)" : holder)
         << "\n";
@@ -4541,44 +4535,33 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         // hypothetical, it is what happens the first time a machine has two 2SIOs
         // and you forget. So taking it says who you took it from.
         //
-        // `is()` UPPERCASES ITS TOKEN AND COMPARES -- so the literal must be
-        // uppercase or it can never match. This read `is(a[2], "console")` and was
-        // therefore dead code, silently: two units held the console and neither
-        // said so. Every other call site passes an uppercase keyword; this one
-        // looked like an endpoint name, which is lowercase by convention, and that
-        // is exactly how it slipped through.
-        if (is(ep, "CONSOLE")) {
-            const auto taken =
-                consoleTaker_ ? consoleTaker_(b, u.name)
-                              : takeConsole(m_, b, u.name,
-                                            consoleHolds_ ? consoleHolds_ : wiredToConsole);
-            for (const auto& t : taken) out << t << "\n";
-        }
-
-        std::string err;
+        // A tap is still the console (`console|FILE`, issue #1098). CONNECT FIRST, THEN
+        // TAKE: a tap can fail to open, and a CONNECT that fails must leave the console
+        // with the unit that holds it. No guest runs between the two.
+        const ScriptedStream* had = findStream<ScriptedStream>(b->unitStream(u.name));
+        std::string           err;
         if (!b->connect(u.name, ep, err)) {
             out << err << "\n";
             failed_ = true;
         } else {
+            if (endpointIsConsole(ep)) {
+                const auto taken =
+                    consoleTaker_ ? consoleTaker_(b, u.name, had)
+                                  : takeConsole(m_, b, u.name,
+                                                consoleHolds_ ? consoleHolds_ : wiredToConsole);
+                for (const auto& t : taken) out << t << "\n";
+            }
             out << b->id << ":" << u.name << ": connected to " << canonicalEndpoint(ep) << "\n";
             // A pseudo-terminal mirror's name is chosen at connect, and the operator
             // needs it now, not after the next RUN. Peel to the mirror, as above.
-            for (ByteStream* s = b->unitStream(u.name); s;) {
+            for (ByteStream* s = b->unitStream(u.name); s; s = s->inner()) {
                 if (auto* mir = dynamic_cast<MirrorStream*>(s)) {
                     if (std::string note = mir->takeNote(); !note.empty())
                         out << "mirror: " << note << "\n";
-                    s = mir->inner();
-                } else if (auto* f = dynamic_cast<FilterStream*>(s)) {
-                    s = f->inner();
-                } else if (auto* tee = dynamic_cast<TeeStream*>(s)) {
-                    s = tee->inner();
-                } else {
+                } else if (auto* pt = dynamic_cast<PtyStream*>(s)) {
                     // The line itself on a pseudo-terminal (`pty`): the same need.
-                    if (auto* pt = dynamic_cast<PtyStream*>(s)) {
-                        if (std::string note = pt->takeNote(); !note.empty())
-                            out << "pty: " << note << "\n";
-                    }
-                    break;
+                    if (std::string note = pt->takeNote(); !note.empty())
+                        out << "pty: " << note << "\n";
                 }
             }
         }
@@ -6143,7 +6126,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         // and TYPE would silently do nothing (issue #427). Feed the scripted line the guest
         // actually reads, the same one the send/run tools feed, so TYPE reaches it too.
         if (mcpMode_) {
-            if (ScriptedStream* con = mcpScriptedConsole(m_)) {
+            if (ScriptedStream* con = mcpScriptedConsole(m_, consoleHolds_)) {
                 con->feed(keys);
                 return true;
             }
@@ -6166,7 +6149,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         const std::string path = resolveInput(name);  // beside the machine, as LOAD
         if (mcpMode_) {
             // The scripted line has no size limit, so it takes the file whole (see TYPE).
-            ScriptedStream* con = mcpScriptedConsole(m_);
+            ScriptedStream* con = mcpScriptedConsole(m_, consoleHolds_);
             if (!con) {
                 out << "PASTE: no console line under --mcp -- CONNECT a serial unit to the "
                        "console\n";

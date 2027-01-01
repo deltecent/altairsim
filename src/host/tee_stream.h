@@ -131,7 +131,7 @@ public:
 
     // Reach the wrapped line -- for the --mcp console, which is a scripted line under a
     // `--log` tap and must still be fed and read directly (MirrorStream::inner()'s twin).
-    ByteStream* inner() { return inner_.get(); }
+    ByteStream* inner() override { return inner_.get(); }
 
 private:
     // --- formatting (all const: they only touch the mutable logging state below, so

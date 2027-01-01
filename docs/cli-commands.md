@@ -399,6 +399,8 @@ sio1:b: connected to console
 
 **A config file that names two consoles is refused.** There is no "last" about a file — it is a typo, not a decision — so it fails the load and names both offenders.
 
+**A tap does not change any of this.** A unit on `console|FILE` or `console|socket:PORT` holds the console as a unit on `console` does. `CONNECT` opens the tap first and takes the console second. If the tap cannot open, the unit that held the console keeps it.
+
 ### The keyboard is buffered by the host
 
 Keys land in a buffer belonging to the *host*, and a card takes characters from it. That is what lets the STOP key be watched whether or not anybody is reading — while the guest is busy computing, and even when there is no serial card in the machine at all. It is also what lets anything *type for you*: an injected byte and a human's are indistinguishable to the board, because at the level the board sees, there is no difference. MCP's `run` tool, which types `input` and waits `until` a string appears, is built on exactly that.

@@ -187,6 +187,10 @@ bool endpointDialsOut(const std::string& spec) {
     return s.substr(0, s.find('?')).find(':', 7) != std::string::npos;
 }
 
+bool endpointIsConsole(const std::string& spec) {
+    return isScheme(canonicalEndpoint(spec.substr(0, spec.find('|'))), "console");
+}
+
 std::string canonicalEndpoint(const std::string& spec) {
     // The line (left of the first `|`) may be any endpoint. A sink right of a `|` is a
     // mirror (socket:, pty, serial:) or a log FILE -- and a file's name is never folded.

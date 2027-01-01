@@ -23,6 +23,7 @@ namespace altair {
 
 class Display;      // host/display.h -- the run loop only asks it a question
 class Joystick;     // host/joystick.h -- the host game controllers, for SHOW JOYSTICKS
+class ScriptedStream;  // host/stream.h -- the line a unit is on under --mcp
 class LineEditor;   // cli/lineedit.h -- an interactive command reads follow-up lines through it
 struct Completions; // cli/lineedit.h -- what complete() hands the editor for Tab
 
@@ -78,7 +79,11 @@ public:
     // it. The defaults are wiredToConsole() and takeConsole() with it. --mcp sets both, to
     // find the unit on the session's scripted line too, so SHOW CONSOLE names it and CONNECT
     // takes it during the command (issue #779).
-    using ConsoleTaker = std::function<std::vector<std::string>(Board* b, const std::string& unit)>;
+    // CONNECT takes the console after the unit is connected, so a tap that will not open
+    // costs the holder nothing. `had` is the scripted line that the unit was on before, or
+    // null: a unit that connects to the console again keeps the --mcp line that it holds.
+    using ConsoleTaker = std::function<std::vector<std::string>(
+        Board* b, const std::string& unit, const ScriptedStream* had)>;
     void setConsoleHolds(ConsoleHolds h) { consoleHolds_ = std::move(h); }
     void setConsoleTaker(ConsoleTaker t) { consoleTaker_ = std::move(t); }
 

@@ -109,6 +109,12 @@ sio1:a: connected to console
 This is not an error. If two boards read one keyboard, each one would get about half the
 characters. `SHOW CONSOLE` shows which unit has the console, and the console settings.
 
+The rule is the same for `console` with a log file or a mirror, such as `console|session.log`. That
+unit takes the console too. If the file or the mirror cannot open, the first unit keeps the console.
+
+**A machine file that connects two units to the console does not load.** The error names the two
+units.
+
 ## Use telnet to connect to the guest
 
 Connect a unit to a `telnet:` port, and the guest has a serial port with a terminal on it:
