@@ -220,6 +220,8 @@ The first command is for macOS and Linux, and the second is for PowerShell on Wi
   `--log` together.
 - The program empties the file each time that `altairsim` starts.
 - A file name with no folder is in the folder where you start `altairsim`.
+- To start a log during the session, the assistant can send `SET CONSOLE log=session.log` with the
+  `monitor` tool. This file is in the folder of the machine file, and the log adds to its end.
 - If the program cannot open the file, it stops with an error before the session starts.
 
 This is the `fmt=text` tap that the monitor has (`<endpoint>|FILE?fmt=text`, see the chapter
@@ -393,6 +395,8 @@ are the most important:
   in the monitor. To take the console back after you connect its unit to another endpoint,
   such as `pty`, connect the unit to `console` again. The server writes only JSON-RPC to
   stdout.
+- A relative path in a tool starts from the folder of the machine file, as it does in the monitor.
+  For example, `mem_load` finds the file that `SAVE code.bin 100-1FF` wrote.
 - A `run` **never blocks**. It stops when `until` matches, when the guest waits at a prompt, at a
   `HLT`, at a breakpoint, or at `timeout_ms`. The `stopped` field gives the reason. `timeout_ms` is
   a limit, not a wait.

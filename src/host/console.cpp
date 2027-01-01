@@ -308,7 +308,7 @@ size_t Console::writeRaw(const uint8_t* buf, size_t n) {
     // single copy and no per-site plumbing. We tee exactly what went to the screen (`w`
     // bytes), so a short host write is not over-recorded. No flush per byte: the file is
     // flushed on flushRaw(), the same beat the screen is.
-    if (logFile_.is_open() && w) logFile_.write(reinterpret_cast<const char*>(buf), (std::streamsize)w);
+    logOutput(buf, w);
 
     // THE UNTIL WATCH (armMatch). Search the kept tail and this write together, so a match
     // that the guest wrote in two pieces is found, then keep only the tail a later match
@@ -332,10 +332,18 @@ void Console::armMatch(const std::string& text) {
     matchTail_.clear();
 }
 
+void Console::logOutput(const uint8_t* buf, size_t n) {
+    if (logFile_.is_open() && n)
+        logFile_.write(reinterpret_cast<const char*>(buf), (std::streamsize)n);
+}
+void Console::flushLog() {
+    if (logFile_.is_open()) logFile_.flush();
+}
+
 void Console::flush() { flushRaw(); }
 void Console::flushRaw() {
     platform::flushOutput();
-    if (logFile_.is_open()) logFile_.flush();
+    flushLog();
 }
 
 bool Console::takeAttn() {
@@ -416,9 +424,10 @@ std::vector<Property> Console::properties() {
     // Opened for APPEND, on purpose: SET-ing the same log twice in a session should not
     // erase what you already captured. Empty path or `off` closes it. An open failure is
     // reported and leaves logging OFF -- a transcript that silently isn't recording is
-    // worse than none. The path is the shell cwd's (the process cwd), like any path typed
-    // at the prompt. This does NOT round-trip through CONFIG SAVE: it is a diagnostic, not
-    // machine hardware, and the save writes only the transform keys of `[console]`.
+    // worse than none. The path is opened as given: whoever sets it has rooted it at the
+    // machine's directory, like any other path (core/paths.h). This does NOT round-trip
+    // through CONFIG SAVE: it is a diagnostic, not machine hardware, and the save writes
+    // only the transform keys of `[console]`.
     {
         Property x;
         x.name    = "log";

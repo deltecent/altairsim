@@ -3,6 +3,7 @@
 #include "boards/mits-88cpu.h"
 #include "boards/s100-memory.h"
 #include "boards/mits-2sio.h"
+#include "config/toml.h"
 #include "core/debuglog.h"
 #include "core/machine.h"
 #include "core/roms.h"
@@ -856,6 +857,63 @@ void test_sio2() {
         CHECK(s0->channel("a")->endpoint() != "console", "and sio0:a NO LONGER has it");
         CHECK(out.str().find("taken from sio0:a") != std::string::npos,
               "and it says who it took it from, out loud");
+    }
+
+    SECTION("a tap on the console is still the console (#1098)");
+    {
+        // `console|FILE` reads the same keyboard. The code compared the endpoint with the word
+        // `console`, so CONNECT took nothing and two units read one keyboard.
+        namespace fs = std::filesystem;
+        const fs::path  dir = fs::temp_directory_path() / "altair_console_tap";
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        const std::string file = (dir / "t.txt").generic_string();
+        {
+            Machine     m;
+            std::string err;
+            auto*       s0 = dynamic_cast<Sio2Board*>(m.add("2sio", "sio0", err));
+            Monitor     mon(m);
+            auto        say = [&](const std::string& c) {
+                std::ostringstream o;
+                mon.exec(c, o);
+                return o.str();
+            };
+            say("CONNECT sio0:a console");
+            say("CONNECT sio0:b \"console|" + (dir / "no-such-folder" / "t.txt").generic_string() + "\"");
+            CHECK(s0->channel("a")->endpoint() == "console",
+                  "a tap that cannot open leaves the console with sio0:a");
+
+            const std::string took = say("CONNECT sio0:b \"Console|" + file + "\"");
+            CHECK(took.rfind("console taken from sio0:a\n", 0) == 0,
+                  "a tap on the console takes it, and says so first");
+            CHECK(s0->channel("a")->endpoint() == "null", "sio0:a no longer has it");
+            CHECK(say("SHOW CONSOLE").find("held by  sio0:b\n") != std::string::npos,
+                  "SHOW CONSOLE names sio0:b alone");
+            CHECK(say("BOARDS").find("b*") != std::string::npos, "BOARDS marks it as the holder");
+            say("CONNECT sio0:a console");
+            CHECK(s0->channel("b")->endpoint() == "null", "and a bare console takes it back");
+        }
+        {
+            // A machine file with two consoles is refused, whichever of them has the tap.
+            const std::string toml = (dir / "two.toml").string();
+            {
+                std::ofstream f(toml);
+                f << "[[board]]\ntype = \"2sio\"\nid = \"sio0\"\n\n"
+                     "  [board.unit.a]\n  connect = \"console\"\n\n"
+                     "  [board.unit.b]\n  connect = \"console|t2.txt\"\n";
+            }
+            Machine     m;
+            std::string err;
+            CHECK(!loadToml(toml, m, err), "a file with two consoles does not load");
+            CHECK(err.find("sio0:a, sio0:b") != std::string::npos,
+                  ("and it names both: " + err).c_str());
+        }
+        CHECK(endpointIsConsole("console") && endpointIsConsole("CONSOLE|a.txt|socket:2323"),
+              "the console, with a tap or without");
+        CHECK(!endpointIsConsole("null|console") && !endpointIsConsole("socket:2323|a.txt") &&
+                  !endpointIsConsole("consoles"),
+              "and nothing else");
+        fs::remove_all(dir, ec);
     }
 
     SECTION("88-2SIO -- an INTERRUPT-DRIVEN echo, end to end, with no VI board");

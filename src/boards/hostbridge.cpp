@@ -437,10 +437,9 @@ void HostBridgeBoard::fail(const HbFail& f) {
 // symlink; that is all behind HostDir (host/hostdir.h), which is where the escape
 // tests live too.
 // ---------------------------------------------------------------------------
-// A path written INSIDE a machine file is relative to that file; one TYPED at the
-// prompt is relative to the shell (core/paths.h). An EMPTY hostdir is the shell's
-// working directory, and that is the same rule, not a special case -- RealHostDir
-// reads an empty root as the cwd.
+// A hostdir that somebody WROTE is a path like any other: relative to the file it is in, or
+// to the machine's directory when it is typed (core/paths.h). An EMPTY hostdir names no
+// path. It is the shell's working directory -- RealHostDir reads an empty root as the cwd.
 //
 // Against hostdirBase_, NOT configDir() -- the base is the one that was standing when
 // the value was written, and dir() runs long after. See hostbridge.h.

@@ -8,6 +8,7 @@
 #include "core/version.h"   // CONFIG SAVE names the release a default belongs to
 #include "host/console.h"
 #include "host/display.h"
+#include "host/endpoint.h"
 #include "host/terminal/stream.h"
 
 #include <cctype>
@@ -868,8 +869,12 @@ bool loadInto(const std::string& text, const std::string& source, Machine& m,
         // is why a config file cannot set something the monitor would refuse.
         if (t.name == "console") {
             for (size_t i = 0; i < t.kv.size(); ++i) {
+                // `log` is the one key that names a file, and a path in this file is
+                // relative to this file (core/paths.h, issue #1095).
+                std::string val = t.kv[i].second;
+                if (t.kv[i].first == "log" && val != "off") val = resolveFrom(dir, val);
                 if (bareTextRefused(t, i, Console::instance().properties(), err) ||
-                    !setPropertyIn(Console::instance().properties(), "console", t.kv[i].first, t.kv[i].second, err)) {
+                    !setPropertyIn(Console::instance().properties(), "console", t.kv[i].first, val, err)) {
                     err = at(t.kvLine[i]) + "[console]: " + err;
                     return false;
                 }
@@ -934,7 +939,7 @@ bool loadInto(const std::string& text, const std::string& source, Machine& m,
         std::vector<std::string> holders;
         for (const auto& b : m.boards())
             for (const auto& u : b->units())
-                if (u.kind == UnitKind::Serial && u.state == "console")
+                if (u.kind == UnitKind::Serial && endpointIsConsole(u.state))
                     holders.push_back(b->id + ":" + u.name);
 
         if (holders.size() > 1) {
@@ -1266,8 +1271,11 @@ std::string saveTomlText(Machine& m, std::string* err, const SaveConsoleHolds& h
             for (const auto& p : up) {
                 if (!p.set) continue;
                 Value v = p.get();
-                // The whole value: a --mirror or --log tap belongs to the session too.
-                const std::string text = held && p.name == "connect" ? "console" : v.text(p.radix);
+                // The unit that holds the --mcp console shows the session's line, and a
+                // --mirror or --log tap on it is the session's too: write `console`. A
+                // tap that the operator put on the console is the unit's own, and it stays.
+                std::string text = v.text(p.radix);
+                if (held && p.name == "connect" && !endpointIsConsole(text)) text = "console";
                 if (p.kind == Kind::Str || p.kind == Kind::Enum)
                     f << "  " << p.name << " = "
                       << tomlString(text, b->id + ":" + u.name + " " + p.name, err);

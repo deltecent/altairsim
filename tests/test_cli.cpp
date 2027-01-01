@@ -5493,6 +5493,54 @@ void test_achieved_hz() {
         fs::remove_all(dir, ec);
     }
 
+    SECTION("SET CONSOLE log= and [console] log start from the folder of their file (#1095)");
+    {
+        // `log` was opened from the launch folder. Every other file that the monitor writes
+        // is beside the machine, or beside the script that names it.
+        namespace fs = std::filesystem;
+        const fs::path  dir = fs::temp_directory_path() / "altairsim-logpath";
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir / "s", ec);
+
+        Machine ml;
+        Monitor monl(ml);
+        ml.dir   = dir.generic_string();
+        auto run = [&](const std::string& c) {
+            std::ostringstream os;
+            monl.exec(c, os);
+            return os.str();
+        };
+        auto isOnly = [&](const char* leaf, const fs::path& where) {
+            return fs::exists(where / leaf) && !fs::exists(leaf);
+        };
+
+        const std::string said = run("SET CONSOLE LOG=typed1095.log");
+        CHECK(isOnly("typed1095.log", dir), "a typed log is beside the machine");
+        CHECK(said.find((dir / "typed1095.log").generic_string()) != std::string::npos,
+              "the reply names the file that was opened");
+        CHECK(run("SET CONSOLE log=off").find("log=\n") != std::string::npos, "off still closes it");
+        CHECK(!fs::exists(dir / "off") && !fs::exists("off"), "and is not a file name");
+        run("CONSOLE log=short1095.log");
+        CHECK(isOnly("short1095.log", dir), "the CONSOLE command follows the same rule");
+
+        { std::ofstream(dir / "s" / "a.do") << "SET CONSOLE log=script1095.log\n"; }
+        run("DO s/a.do");
+        CHECK(isOnly("script1095.log", dir / "s"), "a log in a script is beside the script");
+        run("SET CONSOLE log=off");
+
+        {
+            std::ofstream(dir / "s" / "m.toml")
+                << "[machine]\nname = \"logged\"\n[console]\nlog = \"file1095.log\"\n";
+        }
+        Machine     mf;
+        std::string why;
+        CHECK(loadToml((dir / "s" / "m.toml").string(), mf, why), ("it loads: " + why).c_str());
+        CHECK(isOnly("file1095.log", dir / "s"), "a [console] log is beside the machine file");
+        run("SET CONSOLE log=off");
+        fs::remove_all(dir, ec);
+    }
+
     SECTION("DO runs a file of commands as if typed, and guards against a runaway");
     {
         namespace fs = std::filesystem;

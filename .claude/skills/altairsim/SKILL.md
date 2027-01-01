@@ -67,10 +67,9 @@ the CPU. `monitor {command}` runs any one monitor command (`MOUNT`, `SET`, `DISA
 `stopped: "idle"`. A `run` that stops on `until: "A>"` stops before the BIOS writes its track
 buffer, so the `.dsk` file can miss the last changes.
 
-**A relative path in `mount`, `connect` or a `monitor` command starts from the folder of the
-machine file.** A relative path in `mem_load`, `mem_save`, `snapshot` or `restore` starts from the
-folder that the server was started in, and so does the host bridge folder. When the two folders
-are different, give a full path.
+**A relative path in a tool or in a `monitor` command starts from the folder of the machine
+file.** The host bridge folder is different. It is the folder that the server was started in,
+unless `hostdir` is set.
 
 **When the guest must keep running between calls** — a server on the guest, two machines that
 talk to each other, a person taking over through `--mirror` — use `start {from?, input?}`. It
@@ -91,7 +90,8 @@ a serial socket" in `references/driving-with-ai.md`. The rules:
 **For a person who wants to watch**, start the server with `--log FILE`: it writes what the
 guest prints to `FILE` as plain text. It is an ordinary file — they can `cat` it, open it, or
 follow it live, for example with `tail -f FILE` (PowerShell: `Get-Content -Wait FILE`). It is
-watch-only; `--mirror` is for a person who must type.
+watch-only; `--mirror` is for a person who must type. In a session that runs already, use
+`monitor {command: "SET CONSOLE log=FILE"}`.
 
 **For a person who wants to type**, start the server with `--mirror`. Three sinks:
 

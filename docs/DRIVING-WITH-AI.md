@@ -175,15 +175,14 @@ the **machine folder**, which has the machine file in it. For a built-in machine
 |---|---|
 | The `<machine>` on the command line, and the file for `--log` and `--tool-log` | the launch folder |
 | The host bridge folder, when no `hostdir` is set | the launch folder |
-| `path` in `mem_load`, `mem_save`, `snapshot` and `restore` | the launch folder |
 | A path in the machine file, which includes `hostdir` | the machine folder |
-| `path` in `mount`, and a file in the `endpoint` of `connect` | the machine folder |
-| A path in a `monitor` command: `MOUNT`, `LOAD`, `SAVE`, `SNAPSHOT`, `SYMBOLS LOAD`, `TRACE ON` | the machine folder |
+| `path` in `mount`, `mem_load`, `mem_save`, `snapshot` and `restore`, and a file in the `endpoint` of `connect` | the machine folder |
+| A path in a `monitor` command: `MOUNT`, `LOAD`, `SAVE`, `SNAPSHOT`, `SYMBOLS LOAD`, `TRACE ON`, `SET CONSOLE log=` | the machine folder |
 
 For example, `monitor {command: "SAVE code.bin 100-1FF"}` writes `code.bin` in the machine folder.
-`mem_load {path: "code.bin", at: 256}` looks for it in the launch folder. If the two folders are
-different, give a full path. `monitor {command: "SHOW PATHS"}` prints the machine folder, as `base
-directory`, and the host bridge folder.
+`mem_load {path: "code.bin", at: 256}` reads the same file. The replies of `mem_save`, `snapshot` and
+`restore` give the path that they used. `monitor {command: "SHOW PATHS"}` prints the machine folder,
+as `base directory`, and the host bridge folder.
 
 The `claude` CLI starts the server in the directory that you started `claude` in. Use
 `${CLAUDE_PROJECT_DIR}` in the paths of a shared `.mcp.json`, so that they also work when `claude`
@@ -249,8 +248,13 @@ Between two `run`s the guest is stopped, so a character you type then waits on t
 read on the next `run` — the same as staging input with `send`. To hand the console to a person,
 **`start`** the guest instead (see *Leaving the guest running* below): it then runs between calls,
 as after `RUN` at the monitor, and answers what the person types at once. (This is the same `|socket:PORT`
-mirror the monitor's `CONNECT` offers on any line; the *Serial lines* chapter of the User Manual
-covers it in full.)
+mirror the monitor's `CONNECT` offers on any line; the *Serial ports, sockets and telnet* chapter of
+the User Manual covers it in full.)
+
+**You can add a mirror or a log to a session that runs already.** Connect the unit that holds the
+console to `console` again, with the addition: `monitor {command: "CONNECT sio0:a
+console|socket:2323"}`. The unit keeps the console, and `run`, `send` and `recv` work as before.
+`SHOW CONSOLE` names the unit that holds the console.
 
 ### A text log a person can follow: `--log`
 
@@ -685,7 +689,7 @@ because the right command turns a guess into a fact. Grouped by what you are try
 |---|---|---|
 | See what led to the stop | `HISTORY [n]` / `HISTORY BUS [n]` | A flight recorder that is **always on** — the run-up to any break is already recorded. Each `HISTORY` line reads like a `STEP`; `HISTORY BUS` is raw cycles naming *who drove* and *who answered* (DMA names the board; a floated read shows `--`). |
 | Trace a region as it runs | `TRACE ON [file] [MASK=IN,OUT,IRQ,DMA,CONTENTION]` | Logs every matching cycle. A **tracepoint** — `BREAK <addr> TRACE ON` and `BREAK <addr> TRACE OFF` — flips tracing on entering a subroutine and off leaving it, without ever stopping the machine. An assistant has no console to trace to, so through the `monitor` tool the file is necessary: `TRACE ON <file>`, and for a tracepoint `TRACE ON <file>` then `TRACE OFF` first. The `bus_trace` tool gives the same cycles with no file. |
-| Copy the whole session | `--log FILE` at the start | What the guest prints, to a host file, as it happens. `SET CONSOLE log=` is for the host terminal, and records nothing under `--mcp`. |
+| Copy the whole session | `--log FILE` at the start, or `SET CONSOLE log=FILE` at any time | What the guest prints, to a host file, as it happens. `SET CONSOLE log=off` stops the second one. `--log` empties its file at the start, and `SET CONSOLE log=` adds to the end of its file. |
 | Save and return to a moment | `SNAPSHOT <file>` / `RESTORE <file>` | Saves *state*, not configuration — build the machine first with a machine file or `CONFIG LOAD`; `RESTORE` matches boards by id and type, and names (in `not_restored`) each board it could not restore. |
 
 The full reference, with a worked session for each, is the **Debugger** document

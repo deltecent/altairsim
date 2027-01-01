@@ -1071,6 +1071,9 @@ SET CONSOLE log=session.txt     start to copy the session to a file
 SET CONSOLE log=off             stop (an empty path does the same)
 ```
 
+A relative path starts from the folder of the machine file, as for `SAVE` and `TRACE ON`. The reply
+gives the path that altairsim uses. In a script, the path starts from the folder of the script.
+
 `log` adds to the end of the file. If you set `log` to the same file two times in a session,
 the second copy goes after the first, and the first stays. The log is a diagnostic tool, like
 `TRACE` and the diagnostic channels, and it is not part of the machine. For this reason,

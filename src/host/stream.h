@@ -18,6 +18,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -228,6 +229,10 @@ public:
     // Default: nothing to name. A decorator forwards it to the line it wraps.
     virtual void setTitle(const std::string& title) { (void)title; }
 
+    // THE LINE THIS STREAM WRAPS, or null for a line itself. A decorator (filter, tee,
+    // mirror, a handle to a shared line) overrides it, and findStream() below walks it.
+    virtual ByteStream* inner() { return nullptr; }
+
     static uint64_t titleEpoch() { return titleEpoch_; }
     static void     titlesChanged() { ++titleEpoch_; }
 
@@ -256,6 +261,16 @@ private:
     uint64_t    txBytes_ = 0;
     std::string shownAs_;  // set by showAs(); describe() prefers it
 };
+
+// The first stream of type T on this line, from the outermost decorator in. Null when there
+// is none. `s` may be null. The one walk through a line's decorators: whoever needs the
+// stream under a tap asks here, so a new decorator is not missed by one of them.
+template <class T>
+T* findStream(ByteStream* s) {
+    for (; s; s = s->inner())
+        if (auto* t = dynamic_cast<T*>(s)) return t;
+    return nullptr;
+}
 
 // ---------------------------------------------------------------------------
 // /dev/null with a DB-25 on it. A disconnected line is NOT an error condition
@@ -348,6 +363,10 @@ public:
         return n;
     }
 
+    // Copy what the guest prints to `f` as well. Under --mcp this line is the console, and
+    // the console's `log=` file is written through here (mcp/server.cpp, issue #1096).
+    void onWrite(std::function<void(const uint8_t*, size_t)> f) { onWrite_ = std::move(f); }
+
     // Has the guest consumed everything we typed? Lets a caller wait for the guest
     // to catch up without inventing a timeout.
     bool drained() const { return pos_ >= in_.size(); }
@@ -361,6 +380,7 @@ private:
     size_t           pos_ = 0;
     std::string      out_;
     mutable uint64_t hungry_ = 0;
+    std::function<void(const uint8_t*, size_t)> onWrite_;
 };
 
 // A LINE THE OWNER KEEPS, A HANDLE THE UNIT HOLDS. The --mcp console: the session owns the
@@ -373,7 +393,7 @@ private:
 class SharedStream : public ByteStream {
 public:
     explicit SharedStream(std::shared_ptr<ByteStream> line) : line_(std::move(line)) {}
-    ByteStream* inner() { return line_.get(); }
+    ByteStream* inner() override { return line_.get(); }
 
     std::string doDescribe() const override { return line_->describe(); }
     size_t read(uint8_t* buf, size_t n) override { return line_->read(buf, n); }

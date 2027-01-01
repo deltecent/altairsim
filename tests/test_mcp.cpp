@@ -1,6 +1,7 @@
 #include "test.h"
 
 #include "cli/monitor.h"
+#include "config/toml.h"
 #include "core/board.h"
 #include "core/machine.h"
 #include "core/machines.h"
@@ -2559,6 +2560,71 @@ void test_mcp() {
         std::filesystem::remove(path);
     }
 
+    SECTION("MCP: a relative path in a tool starts from the machine's folder (#1097)");
+    {
+        // The machine's file is in `dir`; the server's working folder is the test's own. The
+        // four tools opened a path as it was given, so mem_load could not find what SAVE wrote.
+        namespace fs = std::filesystem;
+        const fs::path  dir = fs::temp_directory_path() / "altair_mcp_paths";
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+        {
+            Machine built;
+            if (!loadAltmon(built)) return;
+            Monitor            mon(built);
+            std::ostringstream os;
+            mon.exec("CONFIG SAVE \"" + (dir / "m.toml").generic_string() + "\"", os);
+            CHECK(!mon.failed(), ("the machine file is written: " + os.str()).c_str());
+        }
+
+        Machine     m;
+        std::string err;
+        CHECK(loadToml((dir / "m.toml").string(), m, err), ("and it loads: " + err).c_str());
+        std::ostringstream s;
+        int                id  = 0;
+        auto               req = [&](const std::string& params) {
+            s << R"({"jsonrpc":"2.0","id":)" << ++id << R"(,"method":"tools/call","params":)"
+              << params << "}\n";
+        };
+        auto mon = [&](const std::string& c) {
+            req(R"({"name":"monitor","arguments":{"command":)" + Json(c).dump() + "}}");
+        };
+        const std::string full = (dir / "full.bin").generic_string();
+        mon("DEPOSIT 100 DE AD BE EF");
+        mon("SAVE mon1097.bin 100-103");                                                         // 2
+        req(R"({"name":"mem_load","arguments":{"path":"mon1097.bin","at":512}})");               // 3
+        req(R"({"name":"mem_dump","arguments":{"lo":512,"hi":515}})");                           // 4
+        req(R"({"name":"mem_save","arguments":{"path":"tool1097.bin","lo":256,"hi":259}})");     // 5
+        mon("LOAD tool1097.bin AT 300");                                                         // 6
+        mon("SNAPSHOT mon1097.state");                                                           // 7
+        req(R"({"name":"restore","arguments":{"path":"mon1097.state"}})");                       // 8
+        req(R"({"name":"snapshot","arguments":{"path":"tool1097.state"}})");                     // 9
+        mon("RESTORE tool1097.state");                                                           // 10
+        req(R"({"name":"mem_save","arguments":{"path":)" + Json(full).dump() +
+            R"(,"lo":256,"hi":259}})");                                                          // 11
+        req(R"({"name":"mem_load","arguments":{"path":"none1097.bin","at":512}})");              // 12
+        auto rep = runScript(m, s.str());
+
+        for (int i = 1; i <= 11; ++i)
+            CHECK(rep.count(i) && !rep[i].at("result").has("isError"),
+                  ("call " + std::to_string(i) + " succeeds: " + rep[i].dump()).c_str());
+        const auto& bytes = rep[4].at("result").at("structuredContent").at("bytes").items();
+        CHECK(bytes.size() == 4 && bytes.at(0).integer() == 0xDE && bytes.at(3).integer() == 0xEF,
+              "mem_load reads the file that SAVE wrote");
+        for (const char* leaf : {"mon1097.bin", "tool1097.bin", "mon1097.state", "tool1097.state"}) {
+            CHECK(fs::exists(dir / leaf), (std::string(leaf) + " is beside the machine").c_str());
+            CHECK(!fs::exists(leaf), (std::string(leaf) + " is not in the launch folder").c_str());
+        }
+        CHECK(fs::exists(dir / "full.bin"), "an absolute path is used as it is");
+        CHECK(fs::path(rep[5].at("result").at("structuredContent").at("path").str()) ==
+                  (dir / "tool1097.bin").generic_string(),
+              "the reply names the file that was opened");
+        CHECK(rep[12].dump().find("altair_mcp_paths") != std::string::npos,
+              "and a file that is not there is named with its folder");
+        fs::remove_all(dir, ec);
+    }
+
     SECTION("MCP: bus_irq and bus_trace are well-formed");
     {
         Machine m;
@@ -3171,6 +3237,272 @@ void test_mcp() {
         std::error_code ec;
         std::filesystem::remove(toml, ec);
         std::filesystem::remove(log, ec);
+    }
+
+    // ---- SET CONSOLE log= and a tap on the console (#1096, #1098) ----
+    //
+    // The guest reads one key from a 2SIO port and writes it back, then halts. The port that
+    // holds the console is the one that `input` reaches and that `output` comes from.
+    {
+        auto echoOn = [](LiveMcp& mcp, int at, const char* ctl, const char* data) {
+            char cmd[160];
+            const int w = at + 8;  // the loop that waits for RDRF
+            std::snprintf(cmd, sizeof cmd,
+                          "DEPOSIT %X 3E 03 D3 %s 3E 11 D3 %s DB %s E6 01 CA %02X %02X DB %s D3 %s 76",
+                          at, ctl, ctl, ctl, w & 0xFF, w >> 8, data, data);
+            return mcp.call("monitor", R"({"command":")" + std::string(cmd) + R"("})");
+        };
+        auto monitor = [](LiveMcp& mcp, const std::string& command) {
+            return mcp.call("monitor", R"({"command":)" + Json(command).dump() + "}");
+        };
+        auto textOf = [](const Json& result) {
+            const Json content = result.at("content");
+            return content.items().empty() ? std::string() : content.items().at(0).at("text").str();
+        };
+        // Run from `at`, with `k` typed first, and give back what the guest printed. RESET
+        // first: each program ends in a HLT, and a halted processor does not run.
+        auto key = [](LiveMcp& mcp, int at, const char* k = "") {
+            mcp.call("reset", R"({"kind":"bus"})");
+            return mcp.data("run", R"({"from":)" + std::to_string(at) + R"(,"input":")" + k +
+                                       R"(","timeout_ms":4000})")
+                .at("output")
+                .str();
+        };
+        auto slurp = [](const std::string& p) {
+            std::ifstream     f(p, std::ios::binary);
+            std::stringstream ss;
+            ss << f.rdbuf();
+            return ss.str();
+        };
+        namespace fs = std::filesystem;
+        const fs::path  dir = fs::temp_directory_path() / "altair_mcp_console_taps";
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+        auto in = [&](const char* leaf) { return (dir / leaf).generic_string(); };
+        auto tap = [&](const char* leaf) { return "console|" + in(leaf) + "?fmt=text"; };
+        // What reached the host's own screen. Under --mcp that is the JSON-RPC channel.
+        const uint64_t screen = Console::instance().written();
+
+        SECTION("MCP: SET CONSOLE log= records what the guest prints (#1096)");
+        {
+            Machine m;
+            if (!loadAltmon(m)) return;
+            LiveMcp mcp(m);
+            echoOn(mcp, 0x100, "10", "11");
+            echoOn(mcp, 0x200, "12", "13");
+            monitor(mcp, "DEPOSIT 300 3E 64 D3 05 76");  // 'd' to the 88-PIO, below
+            const std::string log = in("console.log");
+            monitor(mcp, "SET CONSOLE log=" + log);
+            CHECK(key(mcp, 0x100, "a") == "a", "the guest echoes the key");
+            CHECK(slurp(log) == "a", "and the log has it at once, while the session runs");
+            monitor(mcp, "SET CONSOLE log=off");
+            CHECK(key(mcp, 0x100, "b") == "b", "the guest echoes another");
+            CHECK(slurp(log) == "a", "a closed log records nothing more");
+
+            // The log is the console's, not one unit's: it stays on through a move, and on a
+            // board that has a bare line of its own (the 88-PIO, no connectStream).
+            monitor(mcp, "SET CONSOLE log=" + log);
+            monitor(mcp, "CONNECT sio0:b console");
+            CHECK(key(mcp, 0x200, "c") == "c", "sio0:b has the console now");
+            CHECK(slurp(log) == "ac", "and the log follows it");
+            monitor(mcp, "BOARDS ADD pio pio0 port=4");
+            monitor(mcp, "CONNECT pio0:out console");
+            CHECK(key(mcp, 0x300) == "d", "the 88-PIO prints to the console");
+            CHECK(slurp(log) == "acd", "and the log has that too");
+            // A tap of its own and the log, both at once.
+            monitor(mcp, "CONNECT sio0:a \"" + tap("both.txt") + "\"");
+            CHECK(key(mcp, 0x100, "e") == "e", "a unit with a tap has the console");
+            CHECK(slurp(log) == "acde" && slurp(in("both.txt")) == "e",
+                  "and its output is in the log and in the tap");
+            monitor(mcp, "SET CONSOLE log=off");
+        }
+        {
+            // With --log, both files have the output.
+            Machine m;
+            if (!loadAltmon(m)) return;
+            const std::string log = in("with.log"), session = in("session.log");
+            auto line = [](int id, const std::string& command) {
+                return R"({"jsonrpc":"2.0","id":)" + std::to_string(id) +
+                       R"(,"method":"tools/call","params":{"name":"monitor","arguments":{"command":)" +
+                       Json(command).dump() + "}}}\n";
+            };
+            runScript(m,
+                      line(1, "DEPOSIT 100 3E 03 D3 10 3E 11 D3 10 3E 59 D3 11 76") +
+                          line(2, "SET CONSOLE log=" + log) +
+                          R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run",)"
+                          R"("arguments":{"from":256,"timeout_ms":4000}}})" "\n" +
+                          line(4, "SET CONSOLE log=off"),
+                      "", session);
+            CHECK(slurp(log) == "Y" && slurp(session) == "Y", "log= and --log both record it");
+        }
+
+        SECTION("MCP: a tap on the console keeps the console (#1098)");
+        {
+            Machine m;
+            if (!loadAltmon(m)) return;
+            LiveMcp mcp(m);
+            echoOn(mcp, 0x100, "10", "11");
+            echoOn(mcp, 0x200, "12", "13");
+
+            // On the unit that holds it, with CONNECT. Every way to type still reaches it.
+            Json r = monitor(mcp, "CONNECT sio0:a \"" + tap("a.txt") + "\"");
+            CHECK(!LiveMcp::isError(r) && textOf(r).find("taken") == std::string::npos,
+                  "the holder takes the console from nobody");
+            CHECK(key(mcp, 0x100, "a") == "a", "run types at the guest and reads it back");
+            mcp.call("send", R"({"text":"b"})");
+            CHECK(key(mcp, 0x100) == "b",
+                  "send reaches the guest");
+            CHECK(!LiveMcp::isError(monitor(mcp, "TYPE \"c\"")), "TYPE finds the console");
+            CHECK(key(mcp, 0x100) == "c",
+                  "TYPE reaches the guest");
+            CHECK(slurp(in("a.txt")) == "abc", "the tap has what the guest printed");
+            CHECK(textOf(monitor(mcp, "SHOW CONSOLE")).find("held by  sio0:a\n") != std::string::npos,
+                  "SHOW CONSOLE names sio0:a alone");
+
+            // It saves as the operator typed it: the tap is the unit's, not the session's.
+            monitor(mcp, "CONFIG SAVE \"" + in("tapped.toml") + "\"");
+            CHECK(slurp(in("tapped.toml")).find("connect = \"console|") != std::string::npos,
+                  "CONFIG SAVE keeps the tap");
+
+            // A tap that will not open costs the holder nothing.
+            const std::string bad = "console|" + in("no-such-folder/x.txt");
+            CHECK(LiveMcp::isError(monitor(mcp, "CONNECT sio0:b \"" + bad + "\"")),
+                  "CONNECT refuses a tap that cannot open");
+            CHECK(LiveMcp::isError(mcp.call("connect", R"({"id":"sio0","unit":"b","endpoint":)" +
+                                                           Json(bad).dump() + "}")),
+                  "and so does the connect tool");
+            CHECK(key(mcp, 0x100, "d") == "d", "sio0:a still has the console");
+
+            // On another unit, with the connect tool: it takes the console.
+            r = mcp.call("connect", R"({"id":"sio0","unit":"b","endpoint":)" +
+                                        Json(tap("b.txt")).dump() + "}");
+            CHECK(textOf(r).find("console taken from sio0:a") != std::string::npos,
+                  "the connect tool says who it took the console from");
+            CHECK(key(mcp, 0x200, "e") == "e" && slurp(in("b.txt")) == "e",
+                  "sio0:b has the console, and its tap the output");
+            CHECK(slurp(in("a.txt")) == "abcd", "and the first tap has no more");
+
+            // Back to a bare console, and then a tap again, each from the other unit.
+            r = monitor(mcp, "CONNECT sio0:a console");
+            CHECK(textOf(r).rfind("console taken from sio0:b\n", 0) == 0,
+                  "a bare console takes it back from a tapped one");
+            CHECK(key(mcp, 0x100, "f") == "f", "sio0:a has it");
+            CHECK(textOf(monitor(mcp, "SHOW CONSOLE")).find("held by  sio0:a (--mcp)\n") !=
+                      std::string::npos,
+                  "SHOW CONSOLE names sio0:a alone");
+            r = monitor(mcp, "CONNECT sio0:b \"" + tap("b2.txt") + "\"");
+            CHECK(textOf(r).rfind("console taken from sio0:a\n", 0) == 0,
+                  "CONNECT says first who it took the console from");
+            CHECK(key(mcp, 0x200, "g") == "g" && slurp(in("b2.txt")) == "g", "sio0:b has it");
+
+            // A machine file that has the tap. The load replaces every board.
+            r = monitor(mcp, "CONFIG LOAD \"" + in("tapped.toml") + "\"");
+            CHECK(!LiveMcp::isError(r), ("the file loads: " + textOf(r)).c_str());
+            echoOn(mcp, 0x100, "10", "11");
+            CHECK(key(mcp, 0x100, "h") == "h" && slurp(in("a.txt")) == "h",
+                  "the loaded unit has the console, and its tap the output");
+        }
+        {
+            // The same file, named when the server starts.
+            Machine     m;
+            std::string err;
+            CHECK(loadToml(in("tapped.toml"), m, err), ("the tapped machine loads: " + err).c_str());
+            LiveMcp mcp(m);
+            echoOn(mcp, 0x100, "10", "11");
+            CHECK(key(mcp, 0x100, "i") == "i" && slurp(in("a.txt")) == "i",
+                  "a machine that starts with a tap has a console");
+        }
+        {
+            // The holder, connected to the console again, keeps its line: the output that
+            // nobody has read yet is still there. So a --mirror watcher stays too, because
+            // the mirror is part of that line.
+            for (const bool tool : {false, true}) {
+                Machine m;
+                if (!loadAltmon(m)) return;
+                const uint16_t port = freePort();
+                LiveMcp        mcp(m, "socket:" + std::to_string(port));
+                monitor(mcp, "DEPOSIT 100 3E 03 D3 10 3E 11 D3 10 3E 59 D3 11 76");  // 'Y'
+                monitor(mcp, "DEPOSIT 200 3E 03 D3 10 3E 11 D3 10 3E 57 D3 11 76");  // 'W'
+                std::string dialErr;
+                auto        watcher = platform::connectTcp("127.0.0.1", port, dialErr);
+                CHECK(watcher != nullptr, ("a watcher dials the mirror: " + dialErr).c_str());
+                if (!watcher) continue;
+                CHECK(waitFor([&] { watcher->poll(); return watcher->established(); }),
+                      "and is connected");
+                // Connected is not yet watching: the server accepts it on its own time. Print
+                // until something arrives.
+                std::string seen;
+                auto        sees = [&](char c) {
+                    watcher->poll();
+                    uint8_t      buf[64];
+                    const size_t n = watcher->read(buf, sizeof buf);
+                    seen.append((const char*)buf, n);
+                    return seen.find(c) != std::string::npos;
+                };
+                CHECK(waitFor([&] { key(mcp, 0x100); return sees('Y'); }), "the watcher sees output");
+
+                mcp.call("reset", R"({"kind":"bus"})");
+                monitor(mcp, "RUN 100");
+                mcp.call("step", R"({"count":7})");
+                const std::string spec = tap("again.txt");
+                Json r = tool ? mcp.call("connect", R"({"id":"sio0","unit":"a","endpoint":)" +
+                                                        Json(spec).dump() + "}")
+                              : monitor(mcp, "CONNECT sio0:a \"" + spec + "\"");
+                CHECK(!LiveMcp::isError(r), "the holder gets a tap");
+                CHECK(mcp.data("recv").at("output").str() == "Y", "the unread output is still there");
+                CHECK(key(mcp, 0x200) == "W", "the guest prints again");
+                CHECK(waitFor([&] { mcp.call("recv"); return sees('W'); }),
+                      ("the watcher sees the output from after the tap: " + seen).c_str());
+                CHECK(!watcher->closed(), "and was never dropped");
+            }
+        }
+        {
+            // A live tap: the console is mirrored on a port that the unit itself named.
+            Machine m;
+            if (!loadAltmon(m)) return;
+            const uint16_t port = freePort();
+            LiveMcp        mcp(m);
+            Json r = monitor(mcp, "CONNECT sio0:b \"console|socket:" + std::to_string(port) + "\"");
+            CHECK(textOf(r).rfind("console taken from sio0:a\n", 0) == 0,
+                  "a unit with a socket tap takes the console");
+            monitor(mcp, "DEPOSIT 100 3E 03 D3 12 3E 11 D3 12 3E 5A D3 13 76");
+            std::string dialErr;
+            auto        watcher = platform::connectTcp("127.0.0.1", port, dialErr);
+            CHECK(watcher != nullptr, ("a watcher dials the tap: " + dialErr).c_str());
+            if (watcher) {
+                CHECK(waitFor([&] { watcher->poll(); return watcher->established(); }),
+                      "and is connected");
+                CHECK(key(mcp, 0x100) == "Z",
+                      "the assistant reads the output");
+                std::string seen;
+                CHECK(waitFor([&] {
+                          key(mcp, 0x100);
+                          watcher->poll();
+                          uint8_t      buf[64];
+                          const size_t n = watcher->read(buf, sizeof buf);
+                          seen.append((const char*)buf, n);
+                          return seen.find('Z') != std::string::npos;
+                      }),
+                      "and so does the watcher");
+            }
+        }
+        {
+            // TYPE goes to the unit that holds the console, and not to a unit before it on a
+            // scripted line of its own.
+            Machine m;
+            if (!loadAltmon(m)) return;
+            LiveMcp mcp(m);
+            echoOn(mcp, 0x200, "12", "13");
+            monitor(mcp, "CONNECT sio0:b console");
+            monitor(mcp, "CONNECT sio0:a scripted");
+            monitor(mcp, "TYPE \"z\"");
+            CHECK(key(mcp, 0x200) == "z",
+                  "TYPE reaches the unit that holds the console");
+        }
+        CHECK(Console::instance().written() == screen,
+              "no guest output reached the host's stdout, which is the JSON-RPC channel");
+        fs::remove_all(dir, ec);
     }
 
     SECTION("ScriptedStream::trimOut keeps the newest bytes (#602's held-output cap)");

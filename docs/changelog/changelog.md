@@ -104,6 +104,20 @@ every bus cycle, such as `tarbell`, gains less.
   such as `C0 80`, made a reply that is not valid, or reached the guest changed. A character above
   `U+FFFF`, sent as two `\u` escapes, was refused. A very long drive number in `mount` or
   `disk_fault_add` ended the simulator.
+- **Under `--mcp`, `SET CONSOLE log=FILE` records what the guest prints** (issue #1096). Before, the
+  command made the file and never wrote to it. `TYPE` and `PASTE` now type at the unit that holds the
+  console. Before, they could type at an earlier unit that was connected to `scripted`.
+- **A unit connected to `console|FILE` or `console|socket:PORT` holds the console** (issue #1098).
+  Before, `CONNECT sio0:b console|log.txt` did not take the console from `sio0:a`, and the two units
+  read one keyboard. Under `--mcp`, the same command on the console unit left the session with no
+  console. **A machine file that connects two units to the console, one of them with a log file or a
+  mirror, can be refused now.**
+- **A relative path at the monitor or in an MCP tool starts from the folder of the machine file**
+  (issues #1095 and #1097). Before, `SET CONSOLE log=` and the MCP tools `mem_load`, `mem_save`,
+  `snapshot` and `restore` used the folder that you started the program from. `mem_load` could not
+  find a file that `SAVE` wrote. **A relative path in these five can name a different file now.** The
+  rule is the same for `log` in `[console]`. **A `~` in that `log` can be refused now.** Give a full
+  path.
 - **One `run` over `--mcp` reaches `A>` in each cold boot of Vector CP/M 2.22 H** (issue #1076). The
   Flashwriter II counted one vertical blanking start too many after a gap in status reads, so `run`
   could stop as `idle` too early.

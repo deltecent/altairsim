@@ -217,7 +217,7 @@ public:
 
     // For the --mcp attachment (Phase 2): reach the wrapped line so the MCP server can
     // feed()/out() an inner ScriptedStream directly while the guest talks to the mirror.
-    ByteStream* inner() { return inner_.get(); }
+    ByteStream* inner() override { return inner_.get(); }
 
 private:
     // Queue guest output for the watcher, bounded and drop-oldest: a slow watcher loses

@@ -66,6 +66,11 @@ bool parseHostPort(const std::string& spec, std::string& host, uint16_t& port, s
 // again. False with a `|` tap, because opening a capture again starts its log file over.
 bool endpointDialsOut(const std::string& spec);
 
+// True when the line is the host console: `console`, or `console` with a tap on it
+// (`console|FILE`, `console|socket:2323`). One unit may hold the console, and a tap does not
+// change who reads the keyboard, so every question about the holder asks this (issue #1098).
+bool endpointIsConsole(const std::string& spec);
+
 // The spec with its grammar words in lower case: the scheme (`SOCKET:2323`, `Loopback`,
 // `IN:tape.tap`) and the `?key=value` options (`?FMT=Text`). A path, a host, a device and a
 // pty link keep their case -- they are the host's, not ours. resolveEndpoint() and

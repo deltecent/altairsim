@@ -2,11 +2,9 @@
 //
 // WHERE A RELATIVE PATH IS RELATIVE TO (docs/config.md).
 //
-// There are exactly two answers, and the whole of this file exists to keep them
-// from being confused with each other:
-//
-//   A path WRITTEN INSIDE a machine file is relative to THAT FILE.
-//   A path TYPED at the prompt is relative to THE SHELL.
+//   A path WRITTEN INSIDE a file (a machine file, a script) is relative to THAT FILE.
+//   A path TYPED at the prompt, or given to an --mcp tool, is relative to THE MACHINE's
+//   directory -- the folder its file was loaded from.
 //
 // The first is what makes a machine file portable. `tapes/MitsPS2/ps2int.toml`
 // says `MOUNT acr0:tape "PS2-MON.TAP"` and means the tape lying next to it -- so
@@ -15,11 +13,9 @@
 // repository, and a machine file that only works from the repository root is a
 // machine file that only works for us.
 //
-// The second is not a compromise, it is the other half of the rule. When the
-// operator types `MOUNT dsk0:drive1 "scratch.dsk"` they mean the scratch.dsk they
-// can see in the shell they are standing in. Resolving THAT against some config
-// file's directory would be the trap: a command whose meaning depends on which
-// machine happens to be loaded.
+// The second gives one disk one name. `MOUNT dsk0:drive1 "scratch.dsk"` at the prompt and
+// `mount = "scratch.dsk"` in the machine file are the same file, whatever shell the program
+// was started from. A built-in machine has no directory, so its base is the shell's.
 //
 // So: the loader tells a board which window it is in (Board::setConfigDir), and
 // the board asks this. Nobody guesses, and there is no search path -- a file is

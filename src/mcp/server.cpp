@@ -6,6 +6,7 @@
 #include "core/crc32.h"
 #include "core/debug.h"
 #include "core/hex.h"
+#include "core/paths.h"
 #include "core/roms.h"
 #include "core/version.h"
 #include "cpu/cpu.h"
@@ -43,6 +44,12 @@ Json strSchema(const char* desc) {
     p["type"] = Json("string");
     p["description"] = Json(desc);
     return p;
+}
+// A `path` argument, with the one rule for where it starts.
+Json pathSchema(const char* desc) {
+    return strSchema((std::string(desc) + ". A relative path starts from the folder of the "
+                      "machine's .toml, as in a monitor command. For a built-in machine it "
+                      "starts from the folder that the server was started in.").c_str());
 }
 Json intSchema(const char* desc) {
     Json p = Json::obj();
@@ -154,7 +161,7 @@ Json toolList() {
     }
     {
         Json p = Json::obj();
-        p["path"] = strSchema("Path to an Intel HEX or flat binary file");
+        p["path"] = pathSchema("Path to an Intel HEX or flat binary file");
         p["at"] = intSchema("Load address. Required for a flat binary; a HEX file places itself, "
                             "and giving `at` anyway relocates it so its FIRST data record lands "
                             "here (wrapping modulo 64K)");
@@ -334,7 +341,7 @@ Json toolList() {
     }
     {
         Json p = Json::obj();
-        p["path"]   = strSchema("Where to write the file.");
+        p["path"]   = pathSchema("Where to write the file");
         p["lo"]     = intSchema("First address to save.");
         p["hi"]     = intSchema("Last address (inclusive).");
         p["format"] = strSchema("BIN or HEX. Defaults to the filename (.hex -> HEX, else BIN). "
@@ -361,7 +368,7 @@ Json toolList() {
     }
     {
         Json p = Json::obj();
-        p["path"] = strSchema("Where to write the snapshot.");
+        p["path"] = pathSchema("Where to write the snapshot");
         list.push(tool("snapshot",
                        "Write the whole machine's STATE to a file: CPU registers and hidden "
                        "micro-state, the clock's time, and every board's serialized state. It is "
@@ -371,7 +378,7 @@ Json toolList() {
     }
     {
         Json p = Json::obj();
-        p["path"] = strSchema("The snapshot file to read back.");
+        p["path"] = pathSchema("The snapshot file to read back");
         list.push(tool("restore",
                        "Restore machine state from a snapshot. Refuses a snapshot whose topology "
                        "does not match this machine, with the reason.",
@@ -397,7 +404,7 @@ Json toolList() {
         Json p = Json::obj();
         p["id"]             = strSchema("Board id, e.g. dsk.");
         p["unit"]           = strSchema("Which unit on the board (its drive/socket name).");
-        p["path"]           = strSchema("Host path to the image or file to mount.");
+        p["path"]           = pathSchema("Host path to the image or file to mount");
         p["write_protect"]  = boolSchema("Mount read-only (a write-protect tab / a ROM socket).");
         p["create"]         = boolSchema("Create an empty file first if it does not exist -- for "
                                          "a blank disk you are about to FORMAT, or a fresh tape.");
@@ -925,19 +932,11 @@ Json statusResult(McpSession& sess, std::mutex& queueMu, const bool& haveCurrent
 // The scripted line the interactive tools drive -- reached THROUGH whatever wraps it.
 // Bare, the unit's stream IS the ScriptedStream; the console binding wraps it in the
 // console's transform FilterStream (always), under --log a TeeStream and under --mirror a
-// MirrorStream, so the stack is Filter -> [Tee ->] [Mirror ->] Scripted. Peel any of those decorators to reach the
-// ScriptedStream the guest ultimately talks to, which is the one we feed()/out().
-ScriptedStream* asScripted(ByteStream* s) {
-    while (s) {
-        if (auto* ss = dynamic_cast<ScriptedStream*>(s)) return ss;
-        if (auto* f = dynamic_cast<FilterStream*>(s)) { s = f->inner(); continue; }
-        if (auto* mir = dynamic_cast<MirrorStream*>(s)) { s = mir->inner(); continue; }
-        if (auto* sh = dynamic_cast<SharedStream*>(s)) { s = sh->inner(); continue; }
-        if (auto* tee = dynamic_cast<TeeStream*>(s)) { s = tee->inner(); continue; }
-        return nullptr;
-    }
-    return nullptr;
-}
+// MirrorStream, so the stack is Filter -> [Tee ->] [Mirror ->] Scripted. A unit with its own
+// tap has that around all of it, with the ConsoleRef between (Tee -> ConsoleRef -> Filter ...).
+// findStream() goes through all of them to the ScriptedStream the guest ultimately talks to,
+// which is the one we feed()/out().
+ScriptedStream* asScripted(ByteStream* s) { return findStream<ScriptedStream>(s); }
 
 // Does any serial unit's line still reach `ss`? False once CONFIG LOAD has replaced the
 // boards, or once every unit that held the console line has been re-wired.
@@ -967,13 +966,16 @@ bool holdsLine(Machine& m, const McpSession& s, Board& b, const std::string& uni
 
 // Take the console for b:unit with the --mcp answer to who holds it -- for CONNECT (the
 // monitor tool sets it as the taker) and for console(), which the connect tool calls.
-std::vector<std::string> takeLine(Machine& m, McpSession& s, Board* b, const std::string& unit) {
+// `had` is the line that b:unit was on before it was connected (Monitor::ConsoleTaker).
+std::vector<std::string> takeLine(Machine& m, McpSession& s, Board* b, const std::string& unit,
+                                  const ScriptedStream* had) {
     ScriptedStream* own = s.line ? asScripted(s.line.get()) : nullptr;
     const bool      held = own && anyUnitReaches(m, own);
     auto taken = takeConsole(m, b, unit, [&](Board& ob, const std::string& ou) {
         return holdsLine(m, s, ob, ou);
     });
-    if (held && !anyUnitReaches(m, own)) s.handover = true;
+    // The line lost its holder to this take, or the holder itself connected again.
+    if (own && (had == own || (held && !anyUnitReaches(m, own)))) s.handover = true;
     return taken;
 }
 
@@ -999,17 +1001,27 @@ ScriptedStream* console(Machine& m, McpSession& s, std::string& err) {
     // The units newly wired to `console`, gathered first: taking the console re-wires units,
     // and no unit list is walked while it changes. More than one only at startup; the last
     // one then holds the console, as a run of CONNECTs would leave it.
-    std::vector<std::pair<Board*, std::string>> arrivals;
+    //
+    // A unit with a tap (`console|FILE`) keeps its own stream, so it still says `console|...`
+    // once it has the line. It is an arrival only until it does.
+    struct Arrival {
+        Board*      board;
+        std::string unit;
+        bool        tapped;
+    };
+    std::vector<Arrival> arrivals;
+    ScriptedStream*      own = s.line ? asScripted(s.line.get()) : nullptr;
     for (const auto& b : m.boards())
         for (const auto& u : b->units())
-            if (u.kind == UnitKind::Serial && u.state == "console")
-                arrivals.emplace_back(b.get(), u.name);
+            if (u.kind == UnitKind::Serial && endpointIsConsole(u.state) &&
+                !(own && asScripted(b->unitStream(u.name)) == own))
+                arrivals.push_back({b.get(), u.name, u.state != "console"});
 
     // The line that is the console now, if any unit still reaches it: the session's line, or
     // (see the fallback below) a bare line one board owns.
     ScriptedStream* ss = nullptr;
     if (s.line) {
-        ss = asScripted(s.line.get());
+        ss = own;
         // Kept when a take moved it and its new holder is arriving (handover, above).
         if (!anyUnitReaches(m, ss) && !(handover && !arrivals.empty())) {
             ss = nullptr;
@@ -1035,9 +1047,9 @@ ScriptedStream* console(Machine& m, McpSession& s, std::string& err) {
     if (!s.log.empty()) baseSpec += "|" + s.log + "?fmt=text&append";
 
     if (!arrivals.empty()) {
-        auto [b, unit] = arrivals.back();
+        auto [b, unit, tapped] = arrivals.back();
         // Take the console from the unit that holds it, and from every other arrival.
-        for (auto& t : takeLine(m, s, b, unit)) s.taken.push_back(std::move(t));
+        for (auto& t : takeLine(m, s, b, unit, nullptr)) s.taken.push_back(std::move(t));
         s.handover = false;  // the line is kept below, as the handover asks
         if (!s.line) ss = nullptr;  // a board's own bare line went with its unit
         s.conBoard.clear();
@@ -1067,7 +1079,15 @@ ScriptedStream* console(Machine& m, McpSession& s, std::string& err) {
         // copying them, so a SET CONSOLE made mid-session reaches the guest (issue #529).
         auto filt = std::make_unique<FilterStream>(std::make_unique<SharedStream>(s.line));
         filt->follow(Console::instance().filter());
-        if (b->connectStream(unit, std::move(filt), err)) {
+        // A tap stays where the operator put it, around the unit's ConsoleRef. The line goes
+        // in under it, as the stand-in for the host console (host/console.h, issue #1098).
+        // Opening the tap again on a line of ours would start its file over, and a `pty`
+        // would get a new name after CONNECT had printed the old one.
+        ConsoleRef* ref = tapped ? findStream<ConsoleRef>(b->unitStream(unit)) : nullptr;
+        if (ref) {
+            ref->standIn(std::move(filt));
+            ss = asScripted(s.line.get());
+        } else if (b->connectStream(unit, std::move(filt), err)) {
             ss = asScripted(s.line.get());
         } else {
             // A board not taught the seam refuses. Fall back to a bare line of its own --
@@ -1079,7 +1099,17 @@ ScriptedStream* console(Machine& m, McpSession& s, std::string& err) {
         s.conBoard = b->id;
         s.conUnit  = unit;
     }
-    if (ss) return ss;
+    if (ss) {
+        // `SET CONSOLE log=`: the guest's output goes to this line and never to the screen,
+        // so the log takes its copy here (issue #1096). It is the innermost stream, past the
+        // console's transforms, so the file holds what a terminal would show. Flushed at
+        // once, as --log is: the file is read while the session runs.
+        ss->onWrite([](const uint8_t* buf, size_t n) {
+            Console::instance().logOutput(buf, n);
+            Console::instance().flushLog();
+        });
+        return ss;
+    }
     err = "no console line: CONNECT a serial unit to 'console' to give it the console line.";
     return nullptr;
 }
@@ -1138,6 +1168,12 @@ bool consoleBytes(const std::string& s, std::string& out, std::string& err) {
         i += len;
     }
     return true;
+}
+
+// Where a tool's `path` argument is: beside the machine, as a path in a monitor command is
+// (Monitor::resolveInput), so `mem_load` finds the file that SAVE wrote (issue #1097).
+std::string hostPath(const Machine& m, const std::string& path) {
+    return resolveFrom(m.dir, expandUser(path));
 }
 
 // A HALTED PROCESSOR (#770), as the monitor's RUN and STEP treat it: `from` would move a
@@ -1556,7 +1592,7 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
     }
 
     if (name == "mem_load") {
-        std::string path = args.at("path").str();
+        std::string path = hostPath(m, args.at("path").str());
         std::ifstream f(path, std::ios::binary);
         if (!f) return textResult("cannot open '" + path + "'", true);
         std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)),
@@ -2021,7 +2057,9 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
         mon.setConsoleHolds(
             [&](Board& b, const std::string& unit) { return holdsLine(m, sess, b, unit); });
         mon.setConsoleTaker(
-            [&](Board* b, const std::string& unit) { return takeLine(m, sess, b, unit); });
+            [&](Board* b, const std::string& unit, const ScriptedStream* had) {
+                return takeLine(m, sess, b, unit, had);
+            });
         mon.exec(args.at("command").str(), os);
 
         // A monitor command can swap the console out from under us: CONFIG LOAD replaces
@@ -2199,7 +2237,7 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
     }
 
     if (name == "mem_save") {
-        std::string path = args.at("path").str();
+        std::string path = hostPath(m, args.at("path").str());
         uint32_t lo = (uint32_t)args.at("lo").integer();
         uint32_t hi = (uint32_t)args.at("hi").integer();
         if (hi > 0xFFFF) hi = 0xFFFF;
@@ -2287,7 +2325,7 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
     }
 
     if (name == "snapshot") {
-        std::string path = args.at("path").str();
+        std::string path = hostPath(m, args.at("path").str());
         std::string err;
         bool ok = m.snapshot(path, err);
         if (!ok) return textResult(err, true);
@@ -2298,7 +2336,7 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
     }
 
     if (name == "restore") {
-        std::string path = args.at("path").str();
+        std::string path = hostPath(m, args.at("path").str());
         std::string err;
         std::vector<std::string> notes;
         bool ok = m.restore(path, err, notes);
@@ -2520,8 +2558,12 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
         std::string unit = args.at("unit").str();
         std::string endpoint = args.at("endpoint").str();
         std::string err;
+        const ScriptedStream* had = asScripted(b->unitStream(unit));
         if (!b->connect(unit, endpoint, err)) return textResult(err, true);
         endpoint = canonicalEndpoint(endpoint);
+        // The holder, connected to the console again, keeps the line -- as CONNECT does.
+        if (endpointIsConsole(endpoint) && sess.line && asScripted(sess.line.get()) == had)
+            sess.handover = true;
         // A unit wired to `console` takes the console now, as after a monitor command --
         // left alone, it writes guest output onto our stdout (issues #756, #759).
         std::string conErr;

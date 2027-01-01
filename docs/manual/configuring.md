@@ -568,7 +568,7 @@ about it.
 | `stop` | the byte of the STOP key. **Hex.** The default is `05`, which is `Ctrl-E`. `attn` is the same key |
 | `base` | `hex` or `octal`: how the monitor reads and prints addresses, ports and bytes. `octal` is split octal, as on the MITS front panel |
 | `history` | how many lines the monitor's command history file keeps. The default is 50. `0` stops saving it |
-| `log` | a file that gets a copy of the session. `off` stops it |
+| `log` | a file that gets a copy of what the guest prints. `off` stops it. A relative path starts from the folder of the machine file |
 | `upper` | change input to upper case |
 | `strip7in` | clear bit 7 of every byte that the guest receives |
 | `strip7out` | clear bit 7 of every byte that the guest sends |
@@ -718,7 +718,9 @@ property, with every change that you made with `SET`. When you load the file, yo
 machine. Give the machine a name with `SET MACHINE name=` before you save it.
 
 **Under `--mcp`, `CONFIG SAVE` writes `connect = "console"` for the unit that holds the console.**
-`SHOW` gives `scripted` for this unit, because `scripted` is the line of the session.
+`SHOW` gives `scripted` for this unit, because `scripted` is the line of the session. If you
+connected the unit with a log file or a mirror, such as `console|session.log`, `SHOW` and
+`CONFIG SAVE` give that text.
 
 **`CONFIG SAVE` also saves `[display]`, `[terminal]` and the transform keys of `[console]`.** It
 writes these keys every time, with their values at that moment:
