@@ -1160,6 +1160,15 @@ void snapshots() {
             ++alive;
         }
         CHECK(alive == 112, "no byte of it can do harm");
+        // A write straight after the restore: no sector read sets the pointer to 0 first.
+        constexpr size_t kPointer = 6;
+        for (const size_t at : {kPointer, kPointer + 1}) {
+            Rig q = with(at, 0xFF);
+            q.out(1, 0x80);
+            const Bytes before = saved(q.disk);
+            q.put(kSector, 0x5A);
+            CHECK(saved(q.disk) == before, "a pointer past the end of the sector writes nothing");
+        }
     }
 }
 

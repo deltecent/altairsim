@@ -236,8 +236,9 @@ uint8_t FujiDisk::dataIn() {
     return v;
 }
 
+// The pointer has its own check: a restored state can have one that does not match the count.
 void FujiDisk::dataOut(uint8_t v) {
-    if (!writing_ || at_ < 0 || count_ >= kSector) return;
+    if (!writing_ || at_ < 0 || count_ >= kSector || pointer_ >= kSector) return;
     ++count_;
     slot().data[static_cast<size_t>(sector_ * kSector + pointer_++)] = v;
     wrote_ = true;

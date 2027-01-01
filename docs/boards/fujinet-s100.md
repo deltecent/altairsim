@@ -281,6 +281,7 @@ A block that is off in the board that is restored takes nothing from the snapsho
 | RESET\* deselects the drive, and keeps the tracks and the mounts | A guest after RESET finds a drive that it did not select |
 | **A write that FujiNet refuses is lost, and the guest is not told.** So is a write to a read-only image, because the firmware does not use the write-protect bit | The guest sees an error that the real board never gives |
 | **A write is lost if no sector read, step or select ends it before the drive is idle:** 1.3 s with the head unloaded, 1.6 s on a minidisk | The disk has data that the real board would not have sent |
+| **A mount check that gets no answer in 2 s removes the disk.** Written sectors that wait are lost, and the drive is not ready until the guest selects it again ([reported to the project](https://github.com/FujiNetWIFI/fujinet-firmware/issues/3005)) | The guest keeps a disk that the real board would have removed |
 | A master reset of the 2SIO loses no byte, and RESET\* does not change the 2SIO | A guest that starts its console code again loses a line that it has printed |
 | **A printer packet that FujiNet refuses, or does not answer in 2 s, is lost, and the guest is not told** | The guest sees an error that the real board never gives |
 | Bytes from the modem are lost when 1024 wait | A program with no flow control works here and fails on the real board |
@@ -308,6 +309,13 @@ A block that is off in the board that is restored takes nothing from the snapsho
   The real board has nobody to tell. No message appears for a sector that is lost while altairsim ends. Two causes are reported to
   the project: [a refused write](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2974), and
   [a write that does not end before the drive is idle](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2975).
+- **A long session works here and can fail on the real board.** The firmware measures time with a 32-bit counter of
+  microseconds, and two of its comparisons fail when too much time passes. altairsim counts time in 64 bits and has neither
+  fault. Both are reported to the project:
+  - From 36 to 72 minutes after power-on, the real board does not read a track that is not in its memory
+    ([report](https://github.com/FujiNetWIFI/fujinet-firmware/issues/3003)). The fault returns every 72 minutes.
+  - An 8-inch drive that stays selected, and that the guest does not use for 36 to 71 minutes, gives no more sectors
+    ([report](https://github.com/FujiNetWIFI/fujinet-firmware/issues/3004)). A new select corrects it.
 - **The motor of a minidisk does not stop while the board waits for FujiNet.** The real board counts that time too. With
   no speed limit, the motor would stop here before a slow sector arrives.
 - **The board forgets the tracks of an idle drive only after the time has passed on both clocks.** With host time alone, a
