@@ -20,6 +20,7 @@
 #include "test.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -858,6 +859,53 @@ void test_tarbell() {
 
         delete tar;
         delete mem;
+    }
+
+    // ---- LOOKING IS NOT READING (#1093): DISASM, HISTORY and NEXT go through Bus::peek() ----
+    //
+    // A peek gets the byte a read would get, and it does not release the shadow -- not even at
+    // an address with A5 high. Both generations: the DD card overrides decodes().
+    {
+        for (bool isDd : {false, true}) {
+            Bus bus;
+            bus.setVerify(true);
+            std::unique_ptr<TarbellBoardBase> tar;
+            if (isDd) tar = std::make_unique<TarbellDdBoard>();
+            else      tar = std::make_unique<TarbellBoard>();
+            SECTION(tar->type().c_str());  // names the board above a failure
+            tar->id = "tar";
+            auto* mem = ram64k("mem0");
+            bus.attach(tar.get());
+            bus.attach(mem);
+            tar->power();
+            bus.memWrite(0x0000, 0x42);  // the RAM under the PROM
+            bus.memWrite(0x0020, 0x99);  // the RAM at the first address with A5 high
+
+            CHECK(bus.peek(0x0000) == 0xDB, "peek 0000 is the boot PROM byte, not FF");
+            CHECK(bus.peek(0x001F) == 0x76, "peek 001F is the PROM's last byte");
+            CHECK(bus.peek(0x0040) == 0xDB, "peek 0040 is the PROM again -- A5 is clear");
+            uint8_t three[3] = {0, 0, 0};
+            bus.peekBytes(0x0000, three, 3);
+            CHECK(three[0] == 0xDB && three[1] == 0xFC && three[2] == 0xAF,
+                  "peekBytes gives the same PROM bytes");
+
+            CHECK(bus.peek(0x0020) == 0x99, "peek 0020 is RAM -- A5 is high");
+            CHECK(tar->promArmed(), "...and looking there did not release the shadow");
+            CHECK(bus.memRead(0x0000) == 0xDB, "...so the processor still reads the PROM");
+
+            bus.memRead(0x0020);
+            CHECK(!tar->promArmed(), "a READ of 0020 does release it");
+            CHECK(bus.peek(0x0000) == 0x42, "...and peek 0000 is now the RAM underneath");
+
+            tar->reset(Reset::PowerOn);
+            CHECK(bus.peek(0x0000) == 0xDB, "after a reset, peek 0000 is the PROM again");
+
+            std::string err;
+            CHECK(setProperty(*tar, "bootstrap", "off", err), "the boot-PROM DIP turns off");
+            CHECK(bus.peek(0x0000) == 0x42, "with the DIP off, peek 0000 is RAM");
+
+            delete mem;
+        }
     }
 
     // ---- bootstrap = off: the whole PROM/PHANTOM* half is disabled ----

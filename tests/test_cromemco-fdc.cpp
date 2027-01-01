@@ -33,6 +33,7 @@
 #include "test.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -791,6 +792,54 @@ void test_cromemco_fdc() {
         CHECK(!decodesMem(b, 0xD000), "OUT 40H banks out the whole 8K window");
         b.reset(Reset::Bus);
         CHECK(decodesMem(b, 0xD000), "RESET re-arms the whole 8K window");
+    }
+
+    // ---- LOOKING SEES THE PROM (#1093): DISASM, HISTORY and NEXT go through Bus::peek() ----
+    //
+    // Over the whole 64K, a peek gets the byte a read gets -- with the PROM in, out, and back.
+    {
+        for (bool is64 : {false, true}) {
+            Clock c;
+            Bus   bus;
+            bus.setVerify(true);
+            std::unique_ptr<CromemcoFdcBoard> b;
+            if (is64) b = std::make_unique<Fdc64Board>();
+            else      b = std::make_unique<Fdc16Board>();
+            SECTION(b->type().c_str());  // names the board above a failure
+            b->id = "fdc0";
+            b->attachClock(&c);
+            b->power();
+
+            MemoryBoard mem;
+            mem.id = "mem0";
+            std::string err;
+            setProperty(mem, "fill", "zero", err);
+            setProperty(mem, "honors_phantom", "read", err);
+            Region r;
+            r.kind = RegionKind::Ram;
+            r.at   = 0x0000;
+            r.size = 0x10000;
+            CHECK(mem.addRegion(r, err), "64K of RAM under the PROM");
+            bus.attach(b.get());
+            bus.attach(&mem);
+            bus.memWrite(0xC000, 0x42);  // falls through to the RAM under the PROM
+
+            auto firstDifference = [&bus]() {
+                for (uint32_t a = 0; a < 0x10000; ++a)
+                    if (bus.peek((uint16_t)a) != bus.memRead((uint16_t)a)) return (int)a;
+                return -1;
+            };
+
+            CHECK(bus.peek(0xC000) == 0xF3, "peek C000 is the PROM's first byte (DI), not FF");
+            CHECK(firstDifference() == -1, "peek agrees with a read at every address");
+
+            bus.ioWrite(BANK, 0x00);
+            CHECK(bus.peek(0xC000) == 0x42, "after OUT 40H, peek C000 is the RAM underneath");
+            CHECK(firstDifference() == -1, "...and peek agrees with a read at every address");
+
+            b->reset(Reset::Bus);
+            CHECK(bus.peek(0xC000) == 0xF3, "after RESET, peek C000 is the PROM again");
+        }
     }
 
     // ---- bootstrap = off: the ROM does not map, and ¬BOOT reads HIGH ----

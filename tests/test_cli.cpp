@@ -1465,6 +1465,24 @@ void test_cli() {
     monN.exec("NEXT", sn);
     CHECK(cn->pc() == 0x0501, "NEXT on a non-call advances exactly one instruction, like STEP");
 
+    // NEXT decides from the byte at the PC, and that byte can be in a boot PROM. The Tarbell
+    // PROM starts with IN FC, which is not a call (#1093: NEXT saw FF there, an RST 7, and ran).
+    {
+        Machine            mp;
+        Monitor            monP(mp);
+        std::ostringstream sp;
+        monP.exec("BOARDS ADD 8080 cpu0", sp);
+        monP.exec("BOARDS ADD memory mem0", sp);
+        monP.exec("SET mem0 fill=zero", sp);
+        monP.exec("SET mem0 honors_phantom=read", sp);
+        monP.exec("REGION ADD mem0 type=ram at=0 size=64K", sp);
+        monP.exec("BOARDS ADD tarbell fdc0", sp);
+        monP.exec("POWER ON", sp);
+        monP.exec("EX 0", sp);
+        monP.exec("NEXT", sp);
+        CHECK(mp.cpu()->pc() == 0x0002, "NEXT on the IN FC of the Tarbell PROM is a single step");
+    }
+
     // A REAL breakpoint inside the callee still wins -- NEXT's temp target does not
     // hide it, and the stop is reported as the breakpoint it is.
     monN.exec("EX 0200", sn);

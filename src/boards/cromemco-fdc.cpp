@@ -104,9 +104,9 @@ bool CromemcoFdcBoard::decodes(const BusCycle& c) const {
         return false;
     }
 
-    // The RDOS PROM answers memory reads in its window while armed. It is a PLAIN memory
-    // decode the board owns outright -- NOT the Tarbell's low-memory PHANTOM* shadow -- so
-    // there is no assertsPhantom/snoop here. A write falls through to RAM (an EPROM socket
+    // The RDOS PROM answers memory reads in its window while armed. OUT 40H banks it out, not
+    // an address as on the Tarbell, so there is no snoop() here; assertsPhantom() below keeps
+    // the RAM underneath off the same reads. A write falls through to RAM (an EPROM socket
     // ignores writes), so we do not decode MemWrite.
     if (c.type == Cycle::MemRead) return inRomWindow(c.addr);
     return false;
@@ -120,6 +120,13 @@ bool CromemcoFdcBoard::decodes(const BusCycle& c) const {
 // (armed_ = false) or `bootstrap = off` drops the shadow in lockstep with the decode.
 bool CromemcoFdcBoard::assertsPhantom(const BusCycle& c) const {
     return c.type == Cycle::MemRead && inRomWindow(c.addr);
+}
+
+// Asks decodes(), as the bus does for a read, so the two cannot disagree.
+bool CromemcoFdcBoard::peek(uint16_t addr, uint8_t& out) const {
+    if (!decodes(BusCycle{Cycle::MemRead, addr, 0, false})) return false;
+    out = rom_[addr - kRomBase];
+    return true;
 }
 
 uint8_t CromemcoFdcBoard::read(const BusCycle& c) {
