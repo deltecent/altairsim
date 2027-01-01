@@ -232,7 +232,8 @@ the PROM always. `SHOW BUS MAP` asks the bus which of those addresses the board 
 and takes only the text from `memMap()`, so the board needs no code for that.
 
 A board with a PROM, or with any memory that a read does not change, also gives `peek()`.
-Without it, `DISASM` and `DUMP` show `FF` there while the processor reads the correct bytes.
+Without it, `DISASM` shows `FF` there, and `HISTORY` decodes `FF`, while the processor reads the
+correct bytes. `DUMP` runs a real read cycle, so it shows the correct bytes without `peek()`.
 
 ## 2. Put it in the registry
 

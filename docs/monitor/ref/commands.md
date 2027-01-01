@@ -254,8 +254,8 @@ COMPARE <range> <addr>
 ```
 Byte for byte, a <range> against the SAME LENGTH starting at <addr> -- memory to
 memory, both in the machine's address space. The first 32 mismatches print both
-addresses and their bytes; then the total of all of them. It changes nothing and
-runs no cycle.
+addresses and their bytes; then the total of all of them. COMPARE writes nothing.
+It reads through the bus, as DUMP does.
 
 ```
 COMPARE 0-FF 200        ; page 0 against page 2
@@ -266,7 +266,7 @@ COMPARE FF00-FFFF E000  ; the boot PROM against a copy up at E000
 ### DEPOSIT — `DE[POSIT]`
 
 ```
-DEPOSIT <byte> | DEPOSIT NEXT <bytes...> | DEPOSIT <addr> <bytes...>
+DEPOSIT <byte> [ROM] | DEPOSIT NEXT <bytes...> [ROM] | DEPOSIT <addr> <bytes...> [ROM]
 ```
 The front-panel switches DEPOSIT and DEPOSIT NEXT. The PC is the address, as
 on the panel:
@@ -283,8 +283,9 @@ The PC stops on the last byte written. To run what you wrote, give its start:
 RUN <addr>, or EX <addr> and then RUN.
 
 Each write is a REAL bus write. If no board decodes the address, the byte is
-gone, and DEPOSIT says so. A byte is 00-FF. A larger value is an error, and
-DEPOSIT writes nothing.
+gone, and DEPOSIT says so. With ROM, DEPOSIT burns the bytes into the ROM at
+that address instead. A byte is 00-FF. A larger value is an error, and DEPOSIT
+writes nothing.
 
 DEPOSIT needs a CPU, as the panel does. On a machine with no CPU, use EDIT,
 FILL or LOAD. While the processor is halted, DEPOSIT does nothing. RESET ends
@@ -357,8 +358,8 @@ One byte: hex, ASCII, and the bits as the panel's LEDs showed them. EXAMINE
 jams the address into the PROGRAM COUNTER, just like the panel switch, so
 `EX <addr>` also shows the register line and the disassembled instruction the
 PC now points at -- what the next STEP will execute. Bare EXAMINE is the
-panel's EXAMINE NEXT -- it steps one byte, quietly. Its cursor is its own; a
-DUMP does not move it.
+panel's EXAMINE NEXT -- it adds 1 to the PC and shows the byte there, without
+the register line. A DUMP does not move the PC.
 
 ```
 altairsim> EX 100
@@ -600,10 +601,11 @@ the registers. A bare word that names a register IS that register, so a literal
 is written with a leading zero (0A is ten, A is the accumulator). == != < > <= >=
 compare; && || combine; & | mask.
 
-IF works on EVERY kind. On a plain BREAK <addr> it is the PC-arrival state. On a
-MEM or IO breakpoint it is judged at the instruction BOUNDARY, against the state
-the instruction began with -- its inputs -- so a conditional cycle breakpoint
-stops just AFTER the access, where an unconditional one stops just before it.
+IF works on every kind but TAPE STOP. On a plain BREAK <addr> it is the
+PC-arrival state. On a MEM or IO breakpoint it is judged at the instruction
+BOUNDARY, against the state the instruction began with -- its inputs -- so a
+conditional cycle breakpoint stops just AFTER the access, where an unconditional
+one stops just before it.
 
 BREAK IO R also takes LOADS <expr>: like IF, but judged AFTER the IN retires, so
 it sees the byte the port just delivered. IF gates on the inputs; LOADS on the

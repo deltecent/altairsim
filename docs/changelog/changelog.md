@@ -122,6 +122,11 @@ every bus cycle, such as `tarbell`, gains less.
 - The Monitor guide agrees with the program again. It said that the `memory` board clears a bank
   latch on `RESET`, but only `bankmem` has one. Its `HELP` list now has `DISPLAY`, `FAULT`, `PASTE`
   and `NOPASTE`. It also tells you what `Tab` completes after `SHOW`, `MOUNT`, `CONNECT` and `BOARDS`.
+- The Debugger guide agrees with the program again. It said that `DUMP` runs no bus cycle, but `DUMP
+  20/1` switches off the boot PROM of the `tarbell` machine. It said that `RESTORE` refuses a snapshot
+  of a machine with other boards, but `RESTORE` restores the boards that match. It now says that `BREAK
+  MEM` or `BREAK IO` with an `IF` stops after the access. New samples show `HISTORY` and `SET BUS
+  UNCLAIMED`.
 
 ## 1.5.0
 

@@ -171,7 +171,7 @@ altairsim> EX
 
 The bits are there because the panel showed them on eight LEDs, and because when you are down to one byte you are usually looking at a flag.
 
-EXAMINE keeps **its own cursor**, separate from DUMP's. They step by different amounts — a byte versus a page — and sharing one latch would mean a `D` silently threw your examine position 256 bytes down the road.
+EXAMINE and DUMP do not share a cursor. EXAMINE's is the program counter (below), and DUMP has a resume mark of its own. They step by different amounts — a byte versus a page — and sharing one latch would mean a `D` silently threw your examine position 256 bytes down the road.
 
 ### EXAMINE *is* the CPU
 
@@ -198,7 +198,7 @@ no CPU in this machine.  BOARDS ADD 8080 cpu0
 
 There is no exception any more. `EX 0 RAW mem0` was one — the PROM burner reaching behind the bus, needing no CPU because it ran no cycle — and it went when `RAW` did (§10.2). Reading behind the bus bought nothing: a ROM answers reads like any other chip, and a bank or a board the CPU cannot see is one you *select* (`SET mem0 bank=3`). Writing behind it is real and survives, as `LOAD … ROM`.
 
-**EXAMINE is the only memory command that needs a CPU.** DUMP, DEPOSIT, FILL, SEARCH, COMPARE and MOVE all work on an empty backplane, because you have to be able to debug the simulator without a processor in it (Patrick, 2026-07-11).
+**EXAMINE and DEPOSIT are the only memory commands that need a CPU.** DUMP, EDIT, FILL, SEARCH, COMPARE and MOVE all work on an empty backplane, because you have to be able to debug the simulator without a processor in it (Patrick, 2026-07-11).
 
 ## BOARDS is the backplane
 

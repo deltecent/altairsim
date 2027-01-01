@@ -627,7 +627,7 @@ turns a guess into a fact. Grouped by what you are trying to see:
 
 | To… | Command | Why it is the one |
 |---|---|---|
-| Read a block | `mem_dump` / `DUMP <addr>` | Peeks — runs no bus cycle, consumes nothing. Hex plus ASCII; read a string straight out of the right column. |
+| Read a block | `mem_dump` / `DUMP <addr>` | A **real** bus read, the byte the processor would get. On a board where a read is a command (North Star disk, the Tarbell boot PROM) it gives that command; `DISASM` only peeks. Hex plus ASCII; read a string straight out of the right column. |
 | Disassemble | `DISASM <addr> <count>` | Peeks, and decodes for the CPU actually in the machine. **Must start on an opcode** — one byte off and the listing is fiction (it re-syncs a line or two later, so it can look right while its first instruction is a phantom). Single-step to a known boundary if unsure. |
 | Patch one byte / a run | `DEPOSIT <addr> <bytes>` / `EDIT <addr>` | A **real** bus write — it says so if nothing decodes the address, rather than pretending. `EDIT` also assembles an instruction in place (`IN 10` → `DB 10`). |
 | Name things | `SYMBOLS LOAD prog.PRN` | Then `BREAK START`, and `DISASM` reads `CALL BDOS`, not a bare address. A `.PRN`/`.LST` listing is richer than a `.SYM` (it marks `EQU`s); an L80 `.SYM` holds globals only. |
