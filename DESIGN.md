@@ -1615,7 +1615,7 @@ id = "dsk0"
 
 **The base is named, never assumed** (Patrick, 2026-07-13). An implicit default was the other option and it is the wrong one: `original` is a machine **defined by what it does not have**, so it would have to *remove* a floppy controller, a 2SIO and nearly all of `default`'s RAM to describe a bare 1975 Altair, and **silence would stop meaning "nothing"**. A file with no `base` is a complete machine, exactly as before; one line at the top tells you what a delta starts from, and without that line the file *is* the backplane.
 
-The four `[[board]]` forms — **add** (`type` + a new id), **replace** (`type` + an id from the base), **modify in place** (no `type`), and **remove** (`remove = true`) — are documented in `docs/config.md`. Two of them are load-bearing:
+The four `[[board]]` forms — **add** (`type` + a new id), **replace** (`type` + an id from the base), **modify in place** (no `type`), and **remove** (`remove = true`) — are specified in `docs/manual/configuring.md`, and `docs/config.md` gives the reasons. Two of them are load-bearing:
 
 - **Replace exists because a list cannot be amended into a smaller one.** Regions are a *list*, so adding a 24K region to a base's 64K memory board would **overlap** it — two boards driving `0000–5FFF`, which is contention — not shrink it. Naming a card's `type` means *"this is the whole card now."*
 - **A duplicate id within one file is still an error**, and replace is scoped around that check on purpose. A second `[[board]]` with a copy-pasted id is a **typo**; the same thing against a base is **intent**. Conflating them would discard the one diagnostic that catches the commonest mistake in a hand-written machine file.

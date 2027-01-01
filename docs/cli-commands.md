@@ -247,7 +247,7 @@ altairsim> MOUNT ACR:TAPE tape.bin          (with two cassettes in the machine)
 ACR: ambiguous -- acr0 acr1. Name the one you mean.
 ```
 
-**All of this is the *prompt's* grammar, and it stops at the prompt.** A machine file is matched exactly: an `[[board]] id = "acr"` that silently reached into the base and modified `acr0` would be a config that does something other than what it says. Same line this project already draws for relative paths (`docs/config.md`) — what you *type* and what a *file* says are resolved by different rules, on purpose. The machine files shipped in `machines/` all spell their units out in full.
+**All of this is the *prompt's* grammar, and it stops at the prompt.** A machine file is matched exactly: an `[[board]] id = "acr"` that silently reached into the base and modified `acr0` would be a config that does something other than what it says. What you *type* can be short, because you see the answer at once. What a *file* says must be exact, because nobody is there to see it. The machine files shipped in `machines/` all spell their units out in full.
 
 ## SHOW BUS IRQ is the only window onto the interrupt wiring
 

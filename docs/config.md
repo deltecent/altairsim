@@ -2,7 +2,9 @@
 
 A machine is described by a TOML file. The **same state** is reachable at runtime through the monitor, and `CONFIG SAVE` saves it back out.
 
-**The TOML keys for a board *are* its `properties()`** (see `DESIGN.md` §5) — there is no separate config schema per board. The loader and `CONFIG SAVE` are the same code path, so they cannot drift, and a board added next year is configurable the day it lands with no changes here.
+**The TOML keys for a board *are* its `properties()`** (see `DESIGN.md` §5) — there is no separate config schema per board. The loader and `CONFIG SAVE` both walk that one list, so they cannot drift, and a board added next year is configurable the day it lands with no changes here.
+
+**`CONFIG SAVE` writes the machine, not your file.** It writes every board in full. It does not write a `base`, because a base can be a file, and that file can change later. It does not write your comments.
 
 ## Which machine you get
 
@@ -36,18 +38,26 @@ id = "dsk0"             # the default's floppy controller (no type: modify it in
 
 ## Where a relative path is relative to
 
-There is one answer, and it is the whole of the rule.
-
 > **A relative path resolves against the machine's directory** — the folder the machine file
 > was loaded from.
 
-That covers everything: `mount`, `base`, the `MOUNT`/`LOAD` commands inside a `startup` list, a
-`-s` script, and anything you type at the prompt. One base, so a disk the machine ships with and
-a disk you mount by hand are found in the same place. (A **built-in** machine has no directory
-of its own, so its base is the directory you launched from — the only anchor it has.)
+That covers `mount` and `base` in the file, the commands in a `startup` list, and a path that you
+type at the prompt. A disk that the machine file mounts and a disk that you mount by hand are found
+in the same place. (A **built-in** machine has no directory of its own, so its base is the directory
+you launched from.)
+
+Two paths have a different base:
+
+- **A path in a script is relative to the script's folder.** This is true for `-s` and for `DO`. The
+  reason is the same as for a machine file: you can move the script and its files together.
+- **`SET CONSOLE log=`, and `log` in `[console]`, are relative to the directory you launched from.**
+  The other files that the monitor writes (`SAVE`, `SNAPSHOT`, `TRACE ON`, `SET CONSOLE DEBUG=`) use
+  the machine's directory.
+
+`SHOW PATHS` prints the base directory of the machine that you are running.
 
 That a machine file's own paths point at its own directory is what makes it portable.
-`tapes/MitsPS2/ps2int.toml` says:
+`tapes/MitsPS2/ps2int.toml` has this list in its `[machine]` table:
 
 ```toml
 startup = [
@@ -74,11 +84,16 @@ altairsim> MOUNT dsk0:drive1 "scratch.dsk"
 
 you get the `scratch.dsk` in the machine's own directory — the same folder its own disks come from — no matter which shell you launched from. Typed paths used to resolve against your shell instead, which is how the identical disk could appear under two different names; `acceptance-media` has a control that fails the build if a typed path ever stops resolving against the machine's directory.
 
-**There is no search path.** A file is looked for in exactly one place. If it is not there, the error names the place it looked — not the name you wrote — because the whole point of a resolved path is to be able to see where it went.
+**There is no search path.** A file is looked for in exactly one place. If it is not there, the error gives the place it looked, then the name you wrote and the directory it started from:
+
+```
+sub/n.toml: line 5: dsk0: 'sub/nope.dsk': no such file
+  ('nope.dsk' is relative to the machine's directory, sub/)
+```
 
 **What is stored is what you wrote.** `SHOW` prints, and `CONFIG SAVE` saves, the path *as it appears in the file* — so a machine saved out of `disks/mits-88mds/cpm22/` still says `mount = "CPM56K-1.DSK"` and still loads from its own directory. Only the *narration* ("`mounted …`", "`loaded …`") names where the file actually was, because that is a report of what happened rather than a record of what was asked for.
 
-Absolute paths and the `builtin:` scheme are never re-based: `mount = "builtin:dbl"` is a ROM in the binary, not a file, and must never become one.
+Absolute paths and the `builtin:` scheme are never re-based: `mount = "builtin:dbl"` is a ROM in the binary, not a file, and must never become one. A leading `~` is your home directory in a path that you type. In a `mount` it is an ordinary character, because a machine file is for other people's computers too.
 
 ### This is not a sandbox
 
@@ -88,17 +103,54 @@ Absolute paths and the `builtin:` scheme are never re-based: `mount = "builtin:d
 
 The two are independent and share no mechanism. They get confused because both end in the words "which directory?" — but one decides where a path **points**, and the other decides how far a guest may **reach**. Moving one would not move the other.
 
+### A machine file runs commands
+
+**Read a machine file from someone else before you load it.** Its `startup` list runs as soon as the machine is built. This is true on the command line and for `CONFIG LOAD`. An entry can be any monitor command, and `!` is a monitor command that runs a program on the **host**:
+
+```toml
+[machine]
+base    = "default"
+startup = ["!echo HOST-RAN"]   # runs in your shell, as you
+```
+
+A file with no `startup` runs the list of its `base`, so read the base also. This is the cost of having one language for the prompt and the file (`DESIGN.md` §10.0). The program does not ask before it runs the list.
+
 ## Errors name the line, and a table is written once
 
-Every error from the loader reads `<file>: line N: <what is wrong>`. `N` is the line of the key at fault, of the entry or text at fault in a `startup` list, or of the table header when the fault is the table (a sub-unit table that its board refused, an unknown table, a `[[board]]` with no `id`). A fault inside a `base` file names both links: `mine.toml: line 3: base.toml: line 9: ...`.
+An error in the text of a file reads `<file>: line N: <what is wrong>`. `N` is the line of the key at fault, of the entry or text at fault in a `startup` list, or of the table header when the fault is the table (a sub-unit table that its board does not have, an unknown table, a `[[board]]` with no `id`). For a wrong key in a `[[board.drive]]` or `[[board.region]]`, the error also gives the line where that table starts. TOML puts a stray key in the last table opened, which can be far above it. Two errors have no line: a file that cannot be opened, and a machine with two units connected to the console. A fault inside a `base` file names both links: `mine.toml: line 3: base.toml: line 9: ...`.
 
 **`[machine]`, `[console]`, `[display]` and `[terminal]` appear once per file; `[board.unit.<name>]` once per `[[board]]`; a key once per table.** A second one is refused and the error gives both lines — it is almost always two files pasted together, and before this check the second `[machine]` was reported as whatever its `base` tripped over. The scope is the *file*: a `base` is a separate file, so restating a table the base wrote is the ordinary delta. Two `[[board]]` blocks that MODIFY the same id stay legal. A key above the first table is an error, as is text after a table header, a `startup = [` that never closes, an entry in it with no quotes or no closing quote, and text after its `]`.
 
 **The form of a value is checked, not only its text** (issue #1071). `startup` takes a list and every other key takes one value; the wrong one of the two is refused. So are a key with no value, a value with no closing quote or with text after it, and a missing or extra comma in a `startup` list. A text setting (`name`, `base`, `type`, `id`, and every `Str` or `Enum` property) needs quotes. A bare number stays legal there, and an `Enum` also takes a bare value that starts with a digit (`9511a`) or is hex (`E000`). `parse()` records whether a value had quotes, and `bareTextRefused()` in `src/config/toml.cpp` judges it against the property's kind. `SET` at the monitor has no such rule, because a typed value has no quotes. A UTF-8 byte-order mark at the start of a file is skipped.
 
+## A load is all or nothing
+
+**The loader builds the file in a scratch machine.** When the whole file is good, the scratch machine replaces the running one. When it is not, the running machine does not change. `loadTomlText()` in `src/config/toml.cpp` does this, and it does the same for the settings in `[console]`, `[display]` and `[terminal]`.
+
+A machine file is a *machine*, and not a list of changes to what you have running. `altairsim mine.toml` and `CONFIG LOAD mine.toml` thus give the same machine. An earlier loader merged the file into the running machine, and that had two faults. `CONFIG LOAD` refused a file that `CONFIG SAVE` had just written, because the board ids were already in use. A load that failed could leave some of its boards behind.
+
+`base` is the one case where a file is a set of changes, and the next section is about it.
+
+## Why there is a `base`, and why `[[board]]` has four forms
+
+*The rules are in `docs/manual/configuring.md`. These are the reasons.*
+
+**`base` exists because a copied backplane goes wrong.** Two CP/M machine files once repeated the whole default machine by hand, and both left out the 2SIO. CP/M booted with no console, and nothing reported an error (`DESIGN.md` §10.0.2).
+
+**A file names its base, and there is no default one.** `original` is a machine defined by what it does not have. With a base that nobody wrote, it would have to remove most of `default`.
+
+| Form | Why it exists |
+|---|---|
+| **Add**: `type` and a new `id` | The only form in a file with no `base`. |
+| **Modify**: an `id`, no `type` | The usual one. The file gives only what is different. |
+| **Replace**: `type` and an `id` from the base | Regions are a list. A 24K region added to a 64K board overlaps it and does not make it smaller. A `type` therefore means that this is the whole board now. |
+| **Remove**: `remove = true` | A base can have a board that the new machine must not have. |
+
+**A `type` with an `id` that the same file already used is an error, and not a replace.** In one file it is a block that somebody copied and did not rename. Against a base it is a decision.
+
 ## Verbs
 
-- **`MOUNT`** refers to **host files** (disk and tape images).
+- **`MOUNT`** refers to **host files** (disk, tape and ROM images).
 - **`CONNECT`** refers to **sockets and serial ports** (and the console).
 
 In TOML these appear as the `mount` and `connect` keys; at the monitor they are the `MOUNT` and `CONNECT` commands. They mean the same thing.
@@ -114,8 +166,9 @@ in `docs/cli-commands.md` (*The endpoints*).
 
 ## Example — an annotated machine
 
-This is `machines/altmon.toml` with the keys spelled out, and an 88-SIO added to show its
-straps. It loads and boots ALTMON.
+This is a small ALTMON machine with its keys spelled out, and an 88-SIO added to show its straps.
+It loads and boots ALTMON. The built-in `altmon` (`machines/altmon.toml`) has more: a floppy disk
+controller, more RAM and the DBL PROM.
 
 ```toml
 [machine]
@@ -137,7 +190,7 @@ id       = "cpu0"
 clock_hz = 0               # 0 = run flat out, AND IT IS THE DEFAULT.
                            # 2000000 = the real 88-CPU, real time, real waiting.
 
-# Two 6850 ACIAs on one card. They share NOTHING -- separate baud jumpers,
+# Two 6850 ACIAs on one board. They share NOTHING -- separate baud jumpers,
 # separate endpoints, separate interrupt straps -- so almost everything here is a
 # UNIT property, not a board one.
 [[board]]
@@ -154,10 +207,10 @@ port = 10                  # HEX: a port is on the wire. Occupies 10-13.
 
   [board.unit.b]
   connect = "null"         # NOT an error: an unconnected 6850 sits there with TDRE
-                           #   set forever and talks to nobody, exactly as the card
+                           #   set forever and talks to nobody, exactly as the board
                            #   does with nothing in the second socket.
 
-# The OTHER serial card -- MITS's first, and the one whose status bits are
+# The OTHER serial board -- MITS's first, and the one whose status bits are
 # INVERTED (bit CLEAR = ready). One port, so unlike the 2SIO every jumper is a
 # BOARD property: that is what they are on the PCB. See docs/boards/mits-88sio.md.
 [[board]]
@@ -170,7 +223,7 @@ rev       = "1"            # 1 = the errata mod done at the factory. THE DEFAULT
 baud      = 9600           # DECIMAL. A jumper: software cannot change it.
 data_bits = 8              # the NDB1/NDB2 pads. Soldered, not programmable --
 stop_bits = 1              #   the NSB pad                 there is no control
-parity    = "none"         #   the NPB/POE pads            register on this card.
+parity    = "none"         #   the NPB/POE pads            register on this board.
 connect   = "null"         # NOT "console": sio0:a has it, and a file that cables two
                            #   units to the one keyboard is refused.
 
@@ -188,7 +241,7 @@ type = "memory"
 id   = "mem0"
 fill = "random"            # real static RAM does not come up zeroed
 
-  [[board.region]]         # A card carries one or more POPULATED regions.
+  [[board.region]]         # A board carries one or more POPULATED regions.
   type = "ram"             #   ram = writes are stored.  rom = writes are not decoded.
   at   = 0000
   size = "48K"             # ALTMON puts its stack at C000 and pushes DOWN
@@ -201,13 +254,13 @@ fill = "random"            # real static RAM does not come up zeroed
 
 **Keep `[machine]` keys above the first `[[board]]`.** This is TOML scoping, not a rule of ours:
 once a `[[board]]` (or any `[table]`) block opens, every bare key that follows belongs to *it*. A
-`startup = [...]` written **after** a board block is parsed as a property of that board and
-rejected as an unknown board key — the machine's own `startup` silently never gets set. Put
-`name` and `startup` directly under `[machine]`, before you fit the first board, as above.
+`startup = [...]` written **after** a board block is read as a property of that board, and the file
+does not load: `fp0 has no property 'startup'`. Put `name` and `startup` directly under `[machine]`,
+before the first board, as above.
 
-### The transform chain is the CONSOLE's, and only the console's
+### The transform chain belongs to a screen, and never to a line
 
-`UPPER`, `STRIP7OUT`, `CRLF`, `BSDEL` and the rest belong to `[console]` — **not** to a board and **not** to a unit. Every other endpoint (socket, serial port, tape, file) is **8-bit clean, always**, because the next thing down that line may be XMODEM and a filter would corrupt it silently (DESIGN.md §7.2).
+`UPPER`, `STRIP7OUT`, `CRLF`, `BSDEL` and the rest belong to `[console]` — **not** to a board and **not** to a unit. `[terminal]` has the same transforms for the window that `connect = "terminal"` opens, because a person reads text there too. Every other endpoint (socket, serial port, tape, file) is **8-bit clean, always**, because the next thing down that line may be XMODEM and a filter would corrupt it silently (DESIGN.md §7.2).
 
 ```toml
 [console]
@@ -233,9 +286,9 @@ parity    = "none"       # NPB/POE
 
 On a real serial port those are programmed into the real port. On the **88-2SIO** there is no such property at all: the 6850's word format is a register the *guest* writes.
 
-At the monitor that is `SET CONSOLE UPPER=ON`, and `SHOW CONSOLE` prints it. **It is not `SET sio0:a UPPER=ON`** — a transform is the console's and nothing else's, because a card's line has to stay 8-bit clean or a filter on it corrupts XMODEM, silently.
+At the monitor that is `SET CONSOLE UPPER=ON`, and `SHOW CONSOLE` prints it. **It is not `SET sio0:a UPPER=ON`** — a board's line has to stay 8-bit clean, or a filter on it corrupts XMODEM, silently. For the terminal window it is `SET TERMINAL UPPER=ON`.
 
-`[console]` holds only what is genuinely about a *terminal*:
+`[console]` also holds the settings of the monitor itself: the STOP key, the number base (`base`), the command history and the session log (`log`).
 
 ```toml
 [console]
@@ -248,6 +301,8 @@ history = 100              # command lines kept in .altairsim_history (per launc
 
 `rows`, `cols`, `pace`, `ansi` and `tabs` are specified in DESIGN.md §7.2 but **not built yet**.
 
+**`[console]`, `[display]` and `[terminal]` are not boards**, because they describe the host: your screen, your keyboard and the windows that altairsim opens. The guest cannot see them, and a machine with two video boards still has one operator.
+
 ### A second 2SIO — same type, own config, different base port
 
 ```toml
@@ -259,6 +314,8 @@ port = 14
 
 ## Example — a CP/M machine
 
+The two disk images must be in a `disks` folder beside the file, or the file does not load.
+
 ```toml
 [machine]
 name     = "cpm-dev"
@@ -268,7 +325,7 @@ startup = [                # monitor commands, run in order once the boards exis
 ]                          #   (DESIGN.md §10.0) — this is the operator's keystroke,
                            #   written down. Anything you can type, a config can do.
 
-# The CPU is a card, and THE CRYSTAL IS ON IT -- which is why clock_hz is this
+# The CPU is a board, and THE CRYSTAL IS ON IT -- which is why clock_hz is this
 # board's property and not the machine's.
 [[board]]
 type     = "8080"
@@ -291,8 +348,9 @@ type  = "fp"
 id    = "fp0"
 sense = 0x00               # SA8..SA15. Bit 4 is switch A12: up = 1 stop bit.
 
-# One card, two regions: 64K of RAM, and the DBL boot PROM sitting on top of it.
-# This is ONE physical card, so it is ONE board — DESIGN.md §4.2.1.
+# One board, two regions: 64K of RAM, and the DBL boot PROM over the top page of it.
+# The built-in `default` puts DBL on its own board, `prom0`, so that a write to FF00-FFFF
+# reaches the RAM under it. Here that write is lost. DESIGN.md §4.2 has the rule.
 [[board]]
 type    = "memory"
 id      = "mem0"
@@ -335,9 +393,9 @@ drives = 4
 
   [[board.drive]]
   unit     = 0
-  mount    = "disks/CPM22-8MB-56K-SIM.DSK"
+  mount    = "disks/CPM22-8MB-56K.DSK"
   media    = "fdc8mb"      # dcdd: 8in | fdc8mb.  mds: minidisk.  Else probed by the BOARD
-                           # from the file size. The choices are the CARD's -- `minidisk` on a
+                           # from the file size. The choices are the BOARD's -- `minidisk` on a
                            # dcdd is an error, because it is a different controller.
   readonly = false
 
@@ -345,7 +403,7 @@ drives = 4
   unit  = 1
   mount = "disks/scratch.dsk"
 
-# GUEST <-> HOST FILE TRANSFER, and it is OUR OWN CARD -- MITS never made it.
+# GUEST <-> HOST FILE TRANSFER, and it is OUR OWN BOARD -- MITS never made it.
 # It is in the DEFAULT machine, so you usually inherit it rather than write this.
 #
 # NOT PORT 0xFE, which an earlier draft of this file said and which is wrong twice
@@ -373,8 +431,11 @@ Then, at the CP/M prompt (`hostbridge/cpm/*.ASM`, assembled in the machine with
 ```
 HDIR              what is on the host
 R  FOO.ASM        host -> CP/M          R *.ASM      R SRC/FOO.ASM
-W  FOO.ASM        CP/M -> host          W *.HEX      W FOO.DAT T   (T = stop at ^Z)
+W  FOO.ASM        CP/M -> host          W *.HEX      W FOO.DAT T
 ```
+
+`T` copies text and stops at the first `^Z`. `B` copies every byte. With no switch, `R` and `W` choose
+by the extension of the CP/M name (`docs/boards/hostbridge.md`).
 
 ## The reference moved — and this file did not
 
@@ -390,9 +451,9 @@ could have "config-time properties" that are "rejected on a running machine", a 
 deleted in July 2026 and never existed in the code by the time anybody read the sentence).
 
 **What stays here is the part that is not a specification: the arguments.** The worked examples
-above, and the reasoning in them — why `clock_hz` is the CPU card's property and not the
-machine's, why the SENSE switches are the front panel's, why the transform chain belongs to the
-console and to nothing else, why a second 2SIO needs nothing but a different base port. That is
+above, and the reasoning in them — why `clock_hz` is the CPU board's property and not the
+machine's, why the SENSE switches are the front panel's, why the transform chain belongs to a
+screen and never to a line, why a second 2SIO needs nothing but a different base port. That is
 what a design document is for, and none of it belongs in a user manual.
 
 If you are looking for **what a key does**, read the manual. If you are looking for **why the
@@ -404,5 +465,5 @@ A board's `properties()` **are** its TOML keys. There is no separate schema, and
 hand-maintained table of them — `docs/manual/ref/boards.md` is *printed from the binary* by
 `tools/gen-reference.cpp`, and a test fails if it is stale.
 
-That is not a convenience. The first table of the memory card's defaults that anybody typed out
+That is not a convenience. The first table of the memory board's defaults that anybody typed out
 by hand, reading the source carefully, got three of eight rows wrong.
