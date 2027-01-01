@@ -386,7 +386,7 @@ bool loadBase(const std::string& name, const std::string& dir, Machine& m, std::
         const std::string file = resolveFrom(dir, name);
         std::ifstream     f(file);
         if (!f) {
-            err = "base: cannot open '" + file + "'";
+            err = "base: cannot open '" + file + "'" + tildeNote(name);
             return false;
         }
         std::stringstream ss;
@@ -872,10 +872,12 @@ bool loadInto(const std::string& text, const std::string& source, Machine& m,
                 // `log` is the one key that names a file, and a path in this file is
                 // relative to this file (core/paths.h, issue #1095).
                 std::string val = t.kv[i].second;
-                if (t.kv[i].first == "log" && val != "off") val = resolveFrom(dir, val);
+                const bool  log = t.kv[i].first == "log";
+                if (log && val != "off") val = resolveFrom(dir, val);
                 if (bareTextRefused(t, i, Console::instance().properties(), err) ||
                     !setPropertyIn(Console::instance().properties(), "console", t.kv[i].first, val, err)) {
                     err = at(t.kvLine[i]) + "[console]: " + err;
+                    if (log) err += tildeNote(t.kv[i].second);
                     return false;
                 }
             }

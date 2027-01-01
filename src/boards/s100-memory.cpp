@@ -528,6 +528,7 @@ std::vector<Property> MemoryBoard::regionKeys() {
         x.name = "mount";
         x.help = "The ROM image. A file (relative to THIS FILE), or builtin:<name>";
         x.kind = Kind::Str;
+        x.path = true;  // REGION ADD takes it typed
         p.push_back(std::move(x));
     }
     {

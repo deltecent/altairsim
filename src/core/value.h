@@ -123,6 +123,11 @@ struct Property {
     // boards that do not exist yet, without a board-type list anywhere.
     bool irqJumper = false;
 
+    // "THIS TEXT IS A HOST PATH." A typed value then has its leading `~` expanded before the
+    // setter sees it (expandTyped, host/endpoint.h). `connect` does not set it: its value is
+    // an endpoint, which only may have a path in it.
+    bool path = false;
+
     std::function<Value()> get;
     // Return false + err to reject. The board validates what only it can know;
     // kind/choices/range are checked generically before this is ever called.

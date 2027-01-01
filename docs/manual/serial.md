@@ -109,6 +109,9 @@ sio1:a: connected to console
 This is not an error. If two boards read one keyboard, each one would get about half the
 characters. `SHOW CONSOLE` shows which unit has the console, and the console settings.
 
+`SET sio1:a connect=console` takes the console in the same way. `BOARDS ADD` does too, when you give
+`connect=console` to a board that has that setting, such as `lpc`.
+
 The rule is the same for `console` with a log file or a mirror, such as `console|session.log`. That
 unit takes the console too. If the file or the mirror cannot open, the first unit keeps the console.
 

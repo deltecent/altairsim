@@ -1082,6 +1082,7 @@ public:
     // resolved against -- so it is the only place that can name the rule that applied.
     // APPEND IT TO AN ERROR; never build a message out of it alone.
     std::string pathNote(const std::string& p) const {
+        if (std::string t = tildeNote(p); !t.empty()) return t;
         if (configDir_.empty()) return {};    // a built-in with no directory of its own:
                                               // the launch dir stood, and nothing was re-based.
         if (resolvePath(p) == p) return {};   // absolute, or a `builtin:` scheme -- the rule

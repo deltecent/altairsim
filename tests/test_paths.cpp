@@ -34,13 +34,13 @@ void test_paths() {
     CHECK(expandUser("rom.bin") == "rom.bin", "an ordinary path is returned unchanged");
     CHECK(expandUser("") == "", "empty stays empty");
 
-    SECTION("resolveFrom -- ~ is a TYPED-path affordance only");
+    SECTION("resolveFrom -- a ~ is never expanded here, with or without a directory (#1101)");
 
-    // Empty dir == typed at the prompt: we are the shell, so ~ expands there too.
-    if (!home.empty()) {
-        CHECK(resolveFrom("", "~/rom.bin") == home + "/rom.bin",
-              "a typed ~ expands via resolveFrom");
-    }
+    // An empty dir is what dirOf() gives for a machine file in the current folder, so it
+    // cannot mean "typed". Whoever takes a typed path calls expandUser() first.
+    CHECK(dirOf("m.toml").empty(), "a file in the current folder names no directory");
+    CHECK(resolveFrom(dirOf("m.toml"), "~/rom.bin") == "~/rom.bin",
+          "a ~ in a machine file in the current folder stays literal");
 
     // A path from a machine file (dir set) is portable and must stay literal -- a
     // host-specific ~ would defeat handing the file to someone else. It is joined
@@ -49,4 +49,9 @@ void test_paths() {
           "a ~ inside a machine file is NOT expanded");
     CHECK(resolveFrom("machines", "~/rom.bin") == "machines/~/rom.bin",
           "it is joined to the config dir verbatim");
+
+    SECTION("tildeNote -- an error about a literal ~ says that it is one");
+    CHECK(!tildeNote("~/rom.bin").empty() && !tildeNote("~").empty(), "a leading ~ is explained");
+    CHECK(tildeNote("~tilde.bin").empty() && tildeNote("a/~/b").empty() && tildeNote("").empty(),
+          "a name that only contains a ~ is not");
 }

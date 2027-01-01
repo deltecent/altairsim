@@ -259,6 +259,10 @@ Use these rules for the quotes:
 A path in a `startup` command is relative to the machine file, the same as every other relative
 path. A `startup` line and the same command that you type find the same file.
 
+**Do not use `~` for your home folder in a machine file.** There it is an ordinary character, in a
+`startup` command and in every other path. Give a path that is relative to the file, or a full path.
+In a command that you type, `~` is your home folder.
+
 ### Wait for a prompt: `RUN ... UNTIL`
 
 `RUN ... UNTIL "text"` stops the run when the guest prints the text and then waits for a key.

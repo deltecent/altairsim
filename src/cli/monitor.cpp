@@ -1074,8 +1074,15 @@ bool Monitor::boardCommand(const std::vector<std::string>& a, std::ostream& out)
         return true;
     }
 
+    // EXTRACT is the one board verb with a path, and a typed `~` in it is ours to expand.
+    std::vector<std::string> args = a;
+    if (args.size() > 2 && is(def->name, "EXTRACT")) {
+        args[2] = unquote(args[2]);
+        if (fileDepth_ == 0) args[2] = expandUser(args[2]);
+    }
+
     std::string err;
-    if (!b->runCommand(def->name, a, out, err)) {
+    if (!b->runCommand(def->name, args, out, err)) {
         out << b->id << ": " << err << "\n";
         failed_ = true;
     }
@@ -2566,7 +2573,7 @@ bool Monitor::setConsoleKey(const std::string& k, const std::string& v,
     const bool        file = is(k, "LOG") && !v.empty() && v != "off";
     const std::string val  = file ? resolveInput(v) : v;
     if (!setPropertyIn(Console::instance().properties(), "console", k, val, err)) {
-        out << err << "\n";
+        out << err << (file && fileDepth_ > 0 ? tildeNote(v) : "") << "\n";
         failed_ = true;
         return false;
     }
@@ -2597,6 +2604,32 @@ std::vector<std::string> takeConsole(Machine& m, const Board* keep, const std::s
         taken.push_back("console taken from " + b->id + ":" + unit);
     }
     return taken;
+}
+
+std::string unitWiredBy(Board& b, const std::string& unit, const std::string& key) {
+    const auto      props = unit.empty() ? b.properties() : b.unitProperties(unit);
+    const Property* p     = findProperty(props, key);
+    if (!p || p->name != "connect") return "";
+    if (!unit.empty()) return unit;
+    for (const auto& u : b.units())
+        if (u.kind == UnitKind::Serial) return u.name;
+    return "";
+}
+
+// EXACTLY ONE UNIT MAY HOLD THE CONSOLE (DESIGN.md 7.2, 9). Two boards reading one keyboard
+// would each get half the characters -- which is not hypothetical, it is what happens the
+// first time a machine has two 2SIOs and you forget. So taking it says who you took it from.
+//
+// A tap is still the console (`console|FILE`, issue #1098). CALL THIS AFTER THE UNIT IS WIRED:
+// a tap can fail to open, and a command that fails must leave the console with the unit that
+// holds it. No guest runs between the two.
+void Monitor::takeConsoleFor(Board& b, const std::string& unit, const ScriptedStream* had,
+                             std::ostream& out) {
+    if (!wiredToConsole(b, unit)) return;
+    const auto taken = consoleTaker_
+                           ? consoleTaker_(&b, unit, had)
+                           : takeConsole(m_, &b, unit, consoleHolds_ ? consoleHolds_ : wiredToConsole);
+    for (const auto& t : taken) out << t << "\n";
 }
 
 void Monitor::showConsole(std::ostream& out) {
@@ -3818,6 +3851,9 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
                 failed_ = true;
                 return true;
             }
+            // A path in its settings starts from the same folder as in a SET. exec() and
+            // runLines() stamped the boards that were there before this one.
+            b->setConfigDir(inputBase());
             // A board is added whole or not at all. One bad word -- a key the board
             // does not have, a value it refuses, or a word that is not key=value --
             // takes the board out again, so no half-set board is left on the bus.
@@ -3828,6 +3864,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
                     e2 = a[i] + ": not a key=value property";
                 } else {
                     std::string k = a[i].substr(0, eq), v = a[i].substr(eq + 1);
+                    if (fileDepth_ == 0) v = expandTyped(b->properties(), k, v);
                     if (setProperty(*b, k, v, e2)) continue;
                 }
                 std::string id = b->id, e3;
@@ -3836,6 +3873,8 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
                 failed_ = true;
                 return true;
             }
+            // `connect=console` among them takes the console, as CONNECT does (issue #1100).
+            for (const auto& u : b->units()) takeConsoleFor(*b, u.name, nullptr, out);
             out << b->id << ": " << b->type() << " added\n";
             return true;
         }
@@ -3890,7 +3929,9 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
             // because of what they ARE, and the board's parser knows that -- the
             // CLI used to prepend "0x" to `at` here, which meant two places had an
             // opinion about the base and only one of them was ever right.
-            kv.push_back({a[i].substr(0, eq), a[i].substr(eq + 1)});
+            std::string k = a[i].substr(0, eq), v = a[i].substr(eq + 1);
+            if (fileDepth_ == 0) v = expandTyped(b->subUnitProperties(kRegionTable), k, v);
+            kv.push_back({std::move(k), std::move(v)});
         }
         std::string err;
         if (!b->loadSubUnit(kRegionTable, kv, err)) {
@@ -4478,10 +4519,16 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
             UnitDef u;
             if (!subunit(a[1], b, u, UnitUse::Any, out)) return true;
             std::string err;
+            if (fileDepth_ == 0) v = expandTyped(b->unitProperties(u.name), k, v);
+            // `connect=console` takes the console, as CONNECT does (issue #1100).
+            const std::string wired = unitWiredBy(*b, u.name, k);
+            const ScriptedStream* had =
+                wired.empty() ? nullptr : findStream<ScriptedStream>(b->unitStream(wired));
             if (!setUnitProperty(*b, u.name, k, v, err)) {
                 out << err << "\n";
                 failed_ = true;
             } else {
+                if (!wired.empty()) takeConsoleFor(*b, wired, had, out);
                 out << b->id << ":" << u.name << ": " << k << "=" << storedText(b->unitProperties(u.name), k, v) << "\n";
             }
             return true;
@@ -4490,10 +4537,16 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         Board* b = board(a[1], out);
         if (!b) return true;
         std::string err;
+        if (fileDepth_ == 0) v = expandTyped(b->properties(), k, v);
+        // A board with one line can have `connect` as its own setting (lpc, c700, fdcplus).
+        const std::string wired = unitWiredBy(*b, "", k);
+        const ScriptedStream* had =
+            wired.empty() ? nullptr : findStream<ScriptedStream>(b->unitStream(wired));
         if (!setProperty(*b, k, v, err)) {
             out << err << "\n";
             failed_ = true;
         } else {
+            if (!wired.empty()) takeConsoleFor(*b, wired, had, out);
             out << b->id << ": " << k << "=" << storedText(b->properties(), k, v) << "\n";
         }
         return true;
@@ -4521,7 +4574,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
         // is written in quotes, as for MOUNT, and the tokenizer keeps the opening `"` as a
         // marker -- strip it, or no endpoint matches. A second word is refused: before, the
         // rest of the line was dropped, and `out:my dir/log.txt` wrote a file named `my`.
-        const std::string ep = unquote(a[2]);
+        std::string ep = unquote(a[2]);
         if (a.size() > 3) {
             out << "CONNECT: unexpected '" << a[3]
                 << "'. An endpoint with a space in it goes in quotes: CONNECT " << a[1]
@@ -4530,27 +4583,15 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
             return true;
         }
 
-        // EXACTLY ONE UNIT MAY HOLD THE CONSOLE (DESIGN.md 7.2, 9). Two boards
-        // reading one keyboard would each get half the characters -- which is not
-        // hypothetical, it is what happens the first time a machine has two 2SIOs
-        // and you forget. So taking it says who you took it from.
-        //
-        // A tap is still the console (`console|FILE`, issue #1098). CONNECT FIRST, THEN
-        // TAKE: a tap can fail to open, and a CONNECT that fails must leave the console
-        // with the unit that holds it. No guest runs between the two.
+        if (fileDepth_ == 0) ep = rebaseEndpointPaths(ep, expandUser);  // a typed `~`
+
         const ScriptedStream* had = findStream<ScriptedStream>(b->unitStream(u.name));
         std::string           err;
         if (!b->connect(u.name, ep, err)) {
             out << err << "\n";
             failed_ = true;
         } else {
-            if (endpointIsConsole(ep)) {
-                const auto taken =
-                    consoleTaker_ ? consoleTaker_(b, u.name, had)
-                                  : takeConsole(m_, b, u.name,
-                                                consoleHolds_ ? consoleHolds_ : wiredToConsole);
-                for (const auto& t : taken) out << t << "\n";
-            }
+            takeConsoleFor(*b, u.name, had, out);
             out << b->id << ":" << u.name << ": connected to " << canonicalEndpoint(ep) << "\n";
             // A pseudo-terminal mirror's name is chosen at connect, and the operator
             // needs it now, not after the next RUN. Peel to the mirror, as above.
@@ -4737,7 +4778,7 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
                 std::string key = a[i].substr(0, eq), val = a[i].substr(eq + 1);
                 if (upper(key) == "EXTRACT") {
                     extract     = true;
-                    extractBase = val;
+                    extractBase = fileDepth_ == 0 ? expandUser(val) : val;
                     continue;
                 }
                 // NOTE (card authoring): with CREATE, format=/sector_size=/sectors= make the
@@ -7099,8 +7140,7 @@ std::string Monitor::resolveInput(const std::string& p) const {
     // A HUMAN's leading `~` (nothing running but the prompt) is the shell's to expand;
     // a `~` written in a file is left literal, as it always was. Then root against the
     // one base -- the file's directory while a file runs, the machine's directory at the
-    // prompt (inputBase). expandUser is idempotent, so re-running it inside resolveFrom's
-    // own cwd branch (when the base is "") changes nothing.
+    // prompt (inputBase).
     std::string q = (fileDepth_ == 0) ? expandUser(p) : p;
     return resolveFrom(inputBase(), q);
 }

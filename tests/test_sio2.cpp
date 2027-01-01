@@ -916,6 +916,80 @@ void test_sio2() {
         fs::remove_all(dir, ec);
     }
 
+    SECTION("SET connect=console takes the console, as CONNECT does (#1100)");
+    {
+        // SET wired the unit and took the console from nobody, so two units read one keyboard.
+        namespace fs = std::filesystem;
+        const fs::path  dir = fs::temp_directory_path() / "altair_console_set";
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        Machine m;
+        Monitor mon(m);
+        auto    say = [&](const std::string& c) {
+            std::ostringstream o;
+            mon.exec(c, o);
+            return o.str();
+        };
+        // The unit that holds the console, from SHOW CONSOLE. Two holders are both in it.
+        auto holder = [&] {
+            const std::string s = say("SHOW CONSOLE");
+            const size_t      p = s.find("held by  ");
+            return p == std::string::npos ? std::string() : s.substr(p + 9, s.find('\n', p) - p - 9);
+        };
+        auto stateOf = [&](const char* id, const char* unit) {
+            for (const auto& u : m.find(id)->units())
+                if (u.name == unit) return u.state;
+            return std::string("?");
+        };
+        say("BOARDS ADD 2sio sio0");
+        say("CONNECT sio0:a console");
+
+        // A unit's own setting.
+        std::string said = say("SET sio0:b connect=console");
+        CHECK(said == "console taken from sio0:a\nsio0:b: connect=console\n",
+              ("SET says first who it took the console from: " + said).c_str());
+        CHECK(holder() == "sio0:b", ("sio0:b alone holds it: " + holder()).c_str());
+        CHECK(stateOf("sio0", "a") == "null", "sio0:a is on null");
+        said = say("SET sio0:b connect=console");
+        CHECK(said == "sio0:b: connect=console\n" && holder() == "sio0:b",
+              "the holder takes it from nobody");
+
+        // A tap on the console. One that cannot open takes nothing.
+        const std::string bad = (dir / "no-such-folder" / "t.txt").generic_string();
+        said = say("SET sio0:a connect \"console|" + bad + "\"");
+        CHECK(said.find("taken") == std::string::npos && said.find(bad) != std::string::npos,
+              ("a tap that cannot open is refused: " + said).c_str());
+        CHECK(holder() == "sio0:b", "and leaves the console with sio0:b");
+        said = say("SET sio0:a CONNECT \"CONSOLE|" + (dir / "t.txt").generic_string() + "\"");
+        CHECK(said.rfind("console taken from sio0:b\n", 0) == 0, "a tap takes it, in any case");
+        CHECK(holder() == "sio0:a", ("sio0:a alone holds it: " + holder()).c_str());
+
+        // Another endpoint, and another setting, take nothing.
+        CHECK(say("SET sio0:b connect=loopback").find("taken") == std::string::npos &&
+                  say("SET sio0:a baud=9600").find("taken") == std::string::npos &&
+                  holder() == "sio0:a",
+              "only the console is taken");
+
+        // `connect` as a setting of the BOARD: the board has one line.
+        say("BOARDS ADD lpc lpt0");
+        CHECK(say("SET lpt0 connect=console") ==
+                  "console taken from sio0:a\nlpt0: connect=console\n",
+              "a board's own connect takes the console");
+        CHECK(holder() == "lpt0:prn", ("lpt0:prn alone holds it: " + holder()).c_str());
+
+        // On the line that adds the board. A board that is not added takes nothing.
+        CHECK(say("BOARDS ADD c700 c0 port=04 connect=console nosuch=1").find("taken") ==
+                      std::string::npos &&
+                  holder() == "lpt0:prn",
+              "a board that is refused leaves the console where it was");
+        said = say("BOARDS ADD c700 c0 port=04 connect=console");
+        CHECK(said == "console taken from lpt0:prn\nc0: c700 added\n",
+              ("BOARDS ADD takes it: " + said).c_str());
+        CHECK(holder() == "c0:prn", ("c0:prn alone holds it: " + holder()).c_str());
+        say("CONNECT c0:prn null");  // closes the console; the tap closed with its unit
+        fs::remove_all(dir, ec);
+    }
+
     SECTION("88-2SIO -- an INTERRUPT-DRIVEN echo, end to end, with no VI board");
     {
         // ACCEPTANCE TEST 4 (docs/boards/mits-2sio.md), and the one the whole

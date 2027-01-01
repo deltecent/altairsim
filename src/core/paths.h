@@ -39,10 +39,16 @@ namespace altair {
 //   - if the home directory cannot be found, the `~` is left in place, so the
 //     error the operator sees still shows exactly what they typed.
 //
-// A `~` written INSIDE a machine file is NOT expanded -- that path is meant to be
-// portable and handed to someone else, and `~` is host-specific. resolveFrom()
-// applies this only on the typed (empty-dir) side for that reason.
+// A `~` written INSIDE a machine file or a script is NOT expanded -- that path is meant
+// to be portable and handed to someone else, and `~` is host-specific. Nothing below the
+// prompt can tell the two apart, so whoever TAKES a typed path calls this at once: the
+// monitor's commands when no file is running, and the --mcp tools. What a board stores is
+// then the full path, and CONFIG SAVE writes no `~` (issue #1101).
 std::string expandUser(const std::string& path);
+
+// For the end of an error about `path`: why a `~` in it named nothing. "" when `path` has
+// no leading `~`. A typed `~` is expanded before it can fail, so one that did came from a file.
+std::string tildeNote(const std::string& path);
 
 // The directory `file` lives in, or "" if it names no directory at all.
 //
@@ -54,7 +60,8 @@ std::string dirOf(const std::string& file);
 
 // `path`, as seen from `dir`. Returns `path` untouched when there is nothing to do:
 //
-//   - `dir` is empty          -- no config directory; the shell's cwd stands.
+//   - `dir` is empty          -- no config directory; the shell's cwd stands. This is NOT
+//                                "somebody typed it": dirOf("x.toml") is empty too.
 //   - `path` is absolute      -- it already says where it is.
 //   - `path` has a SCHEME     -- `builtin:dbl` is not a file and must never become
 //                                one. Two or more letters before the ':', so a

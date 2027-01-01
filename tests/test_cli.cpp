@@ -26,6 +26,7 @@
 #include "host/speaker.h"
 #include "host/stream.h"
 #include "host/terminal/stream.h"
+#include "platform/home.h"
 #include "platform/pty.h"
 #include "platform/socket.h"
 #include "test.h"
@@ -5538,6 +5539,44 @@ void test_achieved_hz() {
         CHECK(loadToml((dir / "s" / "m.toml").string(), mf, why), ("it loads: " + why).c_str());
         CHECK(isOnly("file1095.log", dir / "s"), "a [console] log is beside the machine file");
         run("SET CONSOLE log=off");
+        fs::remove_all(dir, ec);
+    }
+
+    SECTION("a typed ~ is the home folder; a ~ in a script is not (#1101)");
+    if (const std::string home = platform::homeDir(); !home.empty()) {
+        // Nothing here makes a file in the real home folder: `hostdir` opens nothing, and the
+        // endpoint names a folder that is not there. acceptance-tilde opens real files.
+        namespace fs = std::filesystem;
+        const fs::path  dir = fs::temp_directory_path() / "altairsim-tilde";
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+        for (const std::string& base : {std::string(), dir.generic_string()}) {
+            Machine mt;
+            Monitor mont(mt);
+            mt.dir   = base;
+            auto run = [&](const std::string& c) {
+                std::ostringstream os;
+                mont.exec(c, os);
+                return os.str();
+            };
+            run("BOARDS ADD 2sio sio0");
+            run("BOARDS ADD hostbridge hb0 hostdir=~/x");
+            auto hostdir = [&] { return storedText(mt.find("hb0")->properties(), "hostdir", "?"); };
+            CHECK(hostdir() == home + "/x", "BOARDS ADD stores the full path");
+            run("SET hb0 hostdir=~/y");
+            CHECK(hostdir() == home + "/y", "SET stores the full path");
+
+            const std::string want = home + "/no-such-dir-1101/t.tap";
+            CHECK(run("CONNECT sio0:b in:~/no-such-dir-1101/t.tap").find(want) != std::string::npos,
+                  "CONNECT looks in the home folder");
+            CHECK(run("SET sio0:b connect=in:~/no-such-dir-1101/t.tap").find(want) != std::string::npos,
+                  "SET connect= looks in the home folder");
+
+            { std::ofstream(dir / "t.do") << "SET hb0 hostdir=~/z\n"; }
+            run("DO " + (dir / "t.do").generic_string());
+            CHECK(hostdir() == "~/z", "a ~ in a script is an ordinary character");
+        }
         fs::remove_all(dir, ec);
     }
 

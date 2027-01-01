@@ -92,7 +92,9 @@ sub/n.toml: line 5: dsk0: 'sub/nope.dsk': no such file
 
 **What is stored is what you wrote.** `SHOW` prints, and `CONFIG SAVE` saves, the path *as it appears in the file* — so a machine saved out of `disks/mits-88mds/cpm22/` still says `mount = "CPM56K-1.DSK"` and still loads from its own directory. Only the *narration* ("`mounted …`", "`loaded …`") names where the file actually was, because that is a report of what happened rather than a record of what was asked for.
 
-Absolute paths and the `builtin:` scheme are never re-based: `mount = "builtin:dbl"` is a ROM in the binary, not a file, and must never become one. A leading `~` is your home directory in a path that you type. In a `mount` it is an ordinary character, because a machine file is for other people's computers too.
+Absolute paths and the `builtin:` scheme are never re-based: `mount = "builtin:dbl"` is a ROM in the binary, not a file, and must never become one.
+
+**A leading `~` is your home directory only in a path that you type, or in a path that you give to an `--mcp` tool.** In a machine file or a script it is an ordinary character, because a machine file is for other people's computers too. This is true for every path in the file: `mount`, `hostdir`, `connect`, `log`, `base` and a path in a `startup` command. The monitor replaces a `~` that you type before it stores the path. `SHOW` prints the full path, and `CONFIG SAVE` writes it.
 
 ### This is not a sandbox
 
