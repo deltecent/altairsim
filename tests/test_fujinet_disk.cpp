@@ -115,6 +115,12 @@ struct Rig {
     void put(int n, uint8_t v) {
         for (int i = 0; i < n; ++i) out(2, v);
     }
+    // Sector `n` of drive 0 when the guest wrote only its first `len` bytes.
+    Bytes part(uint32_t n, int len, uint8_t v) const {
+        Bytes b(kSector);
+        for (int i = 0; i < kSector; ++i) b[static_cast<size_t>(i)] = i < len ? v : pattern(0, n, i);
+        return b;
+    }
     void step(int n, uint8_t cmd = 0x01) {
         for (int i = 0; i < n; ++i) {
             out(1, cmd);
@@ -397,17 +403,19 @@ void writing() {
         r.out(1, 0x80);
         CHECK((r.in(0) & 1) == 0, "ready for write data");
         r.put(136, 0x5A);
+        CHECK(!r.disk.dirty() && !r.disk.next(true, r.ns), "136 bytes are not sent");
         r.put(1, 0xA5);
+        CHECK(r.disk.dirty(), "the 137th byte makes the sector whole");
         r.put(20, 0xEE);
-        CHECK((r.in(0) & 1) == 0, "still, after the 137th byte");
-        CHECK(!r.disk.dirty() && !r.disk.next(true, r.ns), "not sent before the write ends");
-        r.in(1);
-        CHECK((r.in(0) & 1) == 1 && r.disk.dirty(), "the next sector read ends it");
+        CHECK((r.in(0) & 1) == 0, "still ready for write data");
         const auto q = r.disk.next(false, r.ns);
         CHECK(q && q->kind == Kind::Write && q->block == 6, "the write goes out");
         CHECK(r.disk.dirty(), "it is not with FujiNet until the answer");
         r.answer(*q);
-        CHECK(!r.disk.dirty() && !r.disk.next(false, r.ns), "once");
+        CHECK(!r.disk.dirty() && !r.disk.next(false, r.ns), "then it is");
+        r.in(1);
+        CHECK((r.in(0) & 1) == 1, "the next sector read ends the write");
+        CHECK(!r.disk.dirty() && !r.disk.next(false, r.ns), "the sector is sent once");
         Bytes want(kSector, 0x5A);
         want.back() = 0xA5;
         CHECK(r.block(0, 6) == want, "137 bytes, and the rest were dropped");
@@ -424,9 +432,7 @@ void writing() {
         r.put(10, 0x77);
         r.in(1);
         r.serve();
-        Bytes want(kSector);
-        for (int i = 0; i < kSector; ++i) want[static_cast<size_t>(i)] = i < 10 ? 0x77 : pattern(0, 2, i);
-        CHECK(r.block(0, 2) == want, "a short write keeps the rest of the sector");
+        CHECK(r.block(0, 2) == r.part(2, 10, 0x77), "a short write keeps the rest of the sector");
         CHECK(r.seek(3), "sector 3");
         r.out(1, 0x80);
         r.in(1);
@@ -434,11 +440,11 @@ void writing() {
 
         CHECK(r.seek(4), "sector 4");
         r.out(1, 0x80);
-        r.put(137, 0x44);
+        r.put(136, 0x44);
         r.out(1, 0x01);
         CHECK(r.disk.dirty(), "a step ends a write");
         r.serve();
-        CHECK(r.block(0, 4) == Bytes(kSector, 0x44), "on the old track");
+        CHECK(r.block(0, 4) == r.part(4, 136, 0x44), "on the old track");
         CHECK(r.seek(4), "track 1, sector 4");
         r.out(1, 0x01);
         r.out(1, 0x80);
@@ -448,23 +454,23 @@ void writing() {
         r.step(1, 0x02);
         CHECK(r.seek(5), "track 1, sector 5");
         r.out(1, 0x80);
-        r.put(137, 0x55);
+        r.put(136, 0x55);
         r.out(0, 0x80);
         r.serve();
-        CHECK(r.block(0, 32 + 5) == Bytes(kSector, 0x55), "a select ends a write");
+        CHECK(r.block(0, 32 + 5) == r.part(32 + 5, 136, 0x55), "a select ends a write");
         r.out(0, 0);
         CHECK(r.seek(8), "sector 8");
         r.out(1, 0x80);
-        r.put(137, 0x66);
+        r.put(136, 0x66);
         r.disk.reset(r.now());
         CHECK(r.in(0) == 0xFF && r.disk.selected() < 0, "RESET* deselects");
         CHECK(r.disk.dirty() && r.disk.drive(0).track == 1, "ends a write, and the head stays");
-        CHECK(r.serve() == 1 && r.block(0, 32 + 8) == Bytes(kSector, 0x66), "tracks stay too");
+        CHECK(r.serve() == 1 && r.block(0, 32 + 8) == r.part(32 + 8, 136, 0x66), "tracks stay too");
         r.out(0, 0);
         CHECK(r.in(0) == 0xE5, "and the mount");
         CHECK(r.seek(9), "sector 9");
         r.out(1, 0x80);
-        r.put(137, 0x99);
+        r.put(136, 0x99);
         r.disk.finishWrite();
         CHECK(r.disk.dirty(), "the end of the machine ends a write");
         r.step(1);
@@ -634,7 +640,7 @@ void failing() {
     }
 
     SECTION("fujinet_disk: a write to a disk that went away");
-    // The guest ends a write while a mount check is out. The answer to the check is `p`.
+    // The guest writes a sector while a mount check is out. The answer to the check is `p`.
     const auto during = [](const Bytes& p, bool good) {
         Rig r = mounted();
         watch(r);
@@ -642,9 +648,9 @@ void failing() {
         r.seek(3);
         r.serve(5000, false);
         r.out(1, 0x80);
-        r.put(137, 0x33);
         r.ns += FujiDisk::kCheckNs;
         const auto q = r.disk.next(true, r.ns);
+        r.put(137, 0x33);
         r.in(1);
         CHECK(q && q->kind == Kind::Geometry && r.disk.dirty(), "a sector waits");
         r.disk.reply(good, p, r.ns);
@@ -755,11 +761,23 @@ void idling() {
         CHECK(r.block(0, 3) == Bytes(kSector, 0x33), "and sent");
         r.seek(3);
         r.out(1, 0x80);
-        r.put(137, 0x44);
+        r.put(136, 0x44);
         r.after(0);
         for (int i = 0; i < 20; ++i) r.after(100'000);
         CHECK(!r.disk.dirty() && r.lost == std::vector<std::string>{"0/0/3"},
-              "a write that did not end is lost, and reported");
+              "a sector written in part is lost, and reported");
+        r.lost.clear();
+        // As a BIOS does it: load the head, write, unload the head.
+        r.out(1, 0x04);
+        r.seek(4);
+        r.out(1, 0x80);
+        r.put(137, 0x55);
+        r.out(1, 0x08);
+        r.after(0);
+        for (int i = 0; i < 20; ++i) r.after(100'000);
+        CHECK(r.disk.dirty() && r.lost.empty(), "a whole one is kept, with no sector read after it");
+        r.serve();
+        CHECK(r.block(0, 4) == Bytes(kSector, 0x55), "and sent");
     }
 
     SECTION("fujinet_disk: the minidisk's motor");
@@ -770,6 +788,45 @@ void idling() {
         r.after(0);
         CHECK(forgets(r) == 1600, "tracks: 1.6 s");
         r.disk.reply(true, percom(35, 16, kSector), r.ns);
+    }
+    {
+        // The guest stops for 3 s in the middle of a sector. The motor runs for 6.4 s.
+        Rig r = mounted(35, 16);
+        watch(r);
+        r.out(0, 0);
+        r.seek(3);
+        r.serve();
+        r.out(1, 0x84);
+        r.put(100, 0x33);
+        for (int i = 0; i < 30; ++i) r.after(100'000);
+        r.put(37, 0x33);
+        CHECK(r.disk.dirty() && r.lost.empty(), "1.6 s does not pass in the middle of a sector");
+        r.serve();
+        CHECK(r.block(0, 3) == Bytes(kSector, 0x33), "the sector arrives whole");
+        r.after(0);
+        r.in(1);
+        CHECK(r.serve(5000, false) == 16, "the tracks are forgotten after it");
+    }
+    {
+        Rig r = mounted(35, 16);
+        watch(r);
+        r.out(0, 0);
+        r.seek(3);
+        r.serve();
+        r.out(1, 0x84);
+        r.put(136, 0x33);
+        for (int i = 0; i < 65; ++i) r.after(100'000);
+        CHECK(r.disk.selected() < 0, "the motor does not wait for the end of a sector");
+        CHECK(!r.disk.dirty() && r.lost == std::vector<std::string>{"0/0/3"}, "that sector is lost");
+        r.lost.clear();
+        r.out(0, 0);
+        r.seek(3);
+        r.out(1, 0x84);
+        r.put(137, 0x44);
+        for (int i = 0; i < 65; ++i) r.after(100'000);
+        CHECK(r.disk.selected() < 0 && r.disk.dirty() && r.lost.empty(), "a whole one is kept");
+        r.serve();
+        CHECK(r.block(0, 3) == Bytes(kSector, 0x44), "and sent");
     }
     {
         Rig r = mounted(35, 16);

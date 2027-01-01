@@ -182,7 +182,7 @@ private:
     int  pointer_ = 0;
     int  count_   = 0;
     bool writing_ = false;  // write enable was given
-    bool wrote_   = false;  // and at least one byte came
+    bool wrote_   = false;  // and the sector is written in part
 
     // ---- emulated time ----
     uint64_t last_     = 0;

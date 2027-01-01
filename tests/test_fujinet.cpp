@@ -1242,11 +1242,12 @@ struct DiskRig : Rig {
         for (auto& x : got) x = in(0x0A);
         return got;
     }
-    // Write all of sector `s`. It is not ended: that is the next sector read.
-    void put(int s, uint8_t v) {
+    // Write sector `s`. A whole one goes to FujiNet at its last byte. One byte less, and it waits
+    // for the next sector read.
+    void put(int s, uint8_t v, int len = kSec) {
         CHECK(seek(s), "the sector to write comes");
         out(0x09, 0x80);
-        for (int i = 0; i < kSec; ++i) out(0x0A, v);
+        for (int i = 0; i < len; ++i) out(0x0A, v);
     }
 };
 
@@ -1393,13 +1394,16 @@ void diskSectors() {
     }
     CHECK(r.seek(31) && r.sector() == r.fuji.block(0, 3 * 32 + 31), "sector 31 of track 3");
 
-    r.put(7, 0xC0);
+    r.put(7, 0xC0, kSec - 1);
     r.later(6'000);
-    CHECK(r.fuji.count("W0/103") == 0, "a write goes out only when it has ended");
-    (void)r.in(0x09);
+    CHECK(r.fuji.count("W0/103") == 0, "136 bytes of a sector do not go out");
+    r.out(0x0A, 0xC0);
     r.pump();
     CHECK(r.fuji.count("W0/103") == 1 && r.fuji.block(0, 103) == Bytes(kSec, 0xC0),
-          "FujiNet has the sector");
+          "FujiNet has the sector after its last byte");
+    (void)r.in(0x09);
+    r.pump();
+    CHECK(r.fuji.count("W0/103") == 1, "once");
     CHECK(r.fuji.block(0, 102)[0] == Slots::pattern(102 * kSec) &&
               r.fuji.block(0, 104)[0] == Slots::pattern(104 * kSec),
           "and its neighbours are as they were");
@@ -1541,11 +1545,13 @@ void diskGoesHome() {
     const auto home = [](const char* how, const std::function<void(DiskRig&)>& end) {
         DiskRig r;
         r.out(0x08, 0);
-        r.put(4, 0x44);  // the guest does not end it
+        r.put(4, 0x44, kSec - 1);  // the guest does not end it
+        Bytes want(kSec, 0x44);
+        want.back() = r.fuji.block(0, 4).back();
         const size_t reads = static_cast<size_t>(
             std::count_if(r.fuji.seen.begin(), r.fuji.seen.end(), [](const auto& s) { return s[0] == 'R'; }));
         end(r);
-        CHECK(r.fuji.block(0, 4) == Bytes(kSec, 0x44), how);
+        CHECK(r.fuji.block(0, 4) == want, how);
         const size_t now = static_cast<size_t>(
             std::count_if(r.fuji.seen.begin(), r.fuji.seen.end(), [](const auto& s) { return s[0] == 'R'; }));
         CHECK(now == reads, "with no reads that nobody waits for");
@@ -1631,7 +1637,8 @@ void diskSnapshot() {
         DiskRig r;
         r.ready();
         r.fuji.quiet = true;
-        for (const int s : {2, 3, 6}) r.put(s, static_cast<uint8_t>(0x20 + s));
+        for (const int s : {2, 3}) r.put(s, static_cast<uint8_t>(0x20 + s));
+        r.put(6, 0x26, kSec - 1);
         CHECK(r.fuji.count("W0/2") == 1 && r.fuji.count("W0/3") == 0, "2 is out, 3 waits");
 
         DiskRig q;
@@ -1640,7 +1647,7 @@ void diskSnapshot() {
         CHECK(q.fuji.block(0, 2) == Bytes(kSec, 0x22) && q.fuji.block(0, 3) == Bytes(kSec, 0x23),
               "both are sent after the RESTORE");
         CHECK(q.fuji.count("W0/6") == 0, "6 is still being written");
-        (void)q.in(0x09);
+        q.out(0x0A, 0x26);
         q.pump(10);
         CHECK(q.fuji.block(0, 6) == Bytes(kSec, 0x26), "and goes when it ends");
 

@@ -4173,8 +4173,8 @@ A program for the 88-2SIO works with these ports if you can set its port address
 the printer is at `16`. The CP/M in the steps above does not send its printer output to these ports.
 
 - **The printer:** open `http://localhost:8000` in a browser, and select *Download your current
-  print-out*. This is the web page of `fujinet-pc`. Print a line feed after each line. `fujinet-pc` loses a
-  block of 256 bytes that has no line feed.
+  print-out*. This is the web page of `fujinet-pc`. A `fujinet-pc` from before 2027
+  can lose a block of 256 bytes that has no line feed. A newer one prints it.
 - **The modem:** to call another computer, the guest sends a command such as `ATDTexample.com:23` and a
   carriage return. The guest must send the whole command with no pause. `fujinet-pc` does not
   understand a command that you type one key at a time.
