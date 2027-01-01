@@ -108,6 +108,8 @@ every bus cycle, such as `tarbell`, gains less.
   Flashwriter II counted one vertical blanking start too many after a gap in status reads, so `run`
   could stop as `idle` too early.
 
+- **`Tab` completes `SHOW CLOCK`.** Before, `SHOW CL` and `Tab` did nothing, because the list of
+  words for `SHOW` did not have `CLOCK`.
 - **The `#>` notes of a built-in machine print when it loads.** Before, only the notes of a machine
   file printed. `altairsim fujinet` now prints that you must start `fujinet-pc` first.
 
@@ -117,6 +119,22 @@ every bus cycle, such as `tarbell`, gains less.
   from `RMAC` (issue #1062). The `.PRN` and the `.SYM` from `RMAC` have addresses from before the
   link, and `SYMBOLS LOAD` accepts both. For example, `START` is at `0000` in these files and at
   `0100` in the linked program. Load the `.SYM` that `LINK` or `L80` writes.
+- The Monitor guide agrees with the program again. It said that the `memory` board clears a bank
+  latch on `RESET`, but only `bankmem` has one. Its `HELP` list now has `DISPLAY`, `FAULT`, `PASTE`
+  and `NOPASTE`. It also tells you what `Tab` completes after `SHOW`, `MOUNT`, `CONNECT` and `BOARDS`.
+- The Debugger guide agrees with the program again. It said that `DUMP` runs no bus cycle, but `DUMP
+  20/1` switches off the boot PROM of the `tarbell` machine. It said that `RESTORE` refuses a snapshot
+  of a machine with other boards, but `RESTORE` restores the boards that match. It now says that `BREAK
+  MEM` or `BREAK IO` with an `IF` stops after the access. New samples show `HISTORY` and `SET BUS
+  UNCLAIMED`.
+- The User Manual now says that the `startup` list of a machine file can run programs on your computer.
+  For example, `startup = ["!ls"]` runs `ls` when the file loads. The manual also agrees with the
+  program again. `UNCLAIMED=WARN` prints its warnings when the run stops, and `CONFIG LOAD` loses the
+  memory. The MCP chapter says how a `run` stops, and that `RUN` in the `monitor` tool only sets the PC.
+- `DRIVING-WITH-AI.md` now says when a disk image is safe to copy. A `run` with `until: "A>"` stops
+  before the BIOS writes its buffer, so the assistant must send one more `run {}`. The document also
+  has a table of the folder that each relative path starts from, and its samples for a `.imd` disk and
+  a serial capture are correct. `cheatsheet.md` gives the correct folder for a path that you type.
 
 ## 1.5.0
 

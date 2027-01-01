@@ -86,9 +86,9 @@ back what the terminal received.
 
 ## The optional video backend (SDL3)
 
-**Still no *required* dependency.** The graphics boards — the [VDM-1](../boards/proctech-vdm1.md),
-and the Dazzler to follow — draw into a host `Display` (`src/host/display.h`). That interface has
-two backends: a headless `NullDisplay` (draws into memory, shows nothing) that is always
+**Still no *required* dependency.** The video boards, such as the
+[VDM-1](../boards/proctech-vdm1.md), draw into a host `Display` (`src/host/display.h`). That
+interface has two backends: a headless `NullDisplay` (draws into memory, shows nothing) that is always
 available, and an `SdlDisplay` (a real window) compiled **only when SDL3 is found**. So a plain
 `cmake -S . -B build` on a machine with no SDL3 still configures, builds, and passes every test —
 the video boards are simply headless, which is exactly what CI and a scripted run want.

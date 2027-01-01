@@ -106,6 +106,10 @@ On **Windows**:
 
 The examples stay in the package folder. Give their path when you start one.
 
+**Many commands in this manual start with `altairsim`.** If you did not copy the program to a folder
+on your `PATH`, type the commands in the package folder. Type `./altairsim` in place of `altairsim`
+on macOS and Linux, and `altairsim.exe` on Windows.
+
 ## macOS: the first run
 
 The macOS program is signed with a Developer ID, and Apple has checked it (notarized it). When
@@ -123,7 +127,11 @@ the internet. If the Mac is offline, macOS can refuse to start the program. The 
 |---|---|
 | `HELP` | list every command |
 | `HELP DUMP` | show the usage and examples for one command |
+| `Ctrl-E` | stop a guest that runs, and get the `altairsim>` prompt |
 | `QUIT` | leave the program |
+
+**`HELP` and `QUIT` work at the `altairsim>` prompt.** While a guest runs, it gets every key that you
+type, except `Ctrl-E`. Press `Ctrl-E` first, and then type `QUIT`.
 
 **There is no `EXIT` command.** Type `QUIT`, or only `Q`.
 
@@ -158,7 +166,8 @@ $ altairsim basic4k -x BOARDS
 ```
 
 To get a built-in machine as a file that you can edit, type `CONFIG SAVE mine.toml`. This
-command writes the machine that you are running to a file, and that file boots.
+command writes the machine that you are running to a file. Type `altairsim mine.toml` to start the
+same machine from that file.
 
 The machines chapter describes every command-line option. It also tells you how `altairsim`
 decides if a word is the name of a built-in machine or the name of a file.

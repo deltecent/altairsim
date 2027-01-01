@@ -32,7 +32,8 @@ There are four ways to load a machine file:
 - **Name nothing.** If the working folder has a file called `altairsim.toml`, `altairsim` with
   no arguments loads it. If it has none, you get the built-in `default` machine.
 - **Type `CONFIG LOAD mine.toml`** at the monitor, in a machine that is already running. The
-  file **replaces** that machine, and it loads all of the file or nothing.
+  file **replaces** that machine, and it loads all of the file or nothing. The program then runs
+  the `startup` list of the file.
 - **Name it as the `base` of another file** (`base = "mine.toml"`). The other file starts from
   this one and gives only what is different.
 
@@ -62,9 +63,10 @@ id = "dsk0"
 ```
 
 The `default` machine already has everything that a 56K CP/M machine needs. It has a front
-panel, an 8080, a 2SIO console, a floppy disk controller, 64K of RAM and the boot PROM at
-`FF00`. This file adds three things: the disk in drive 0, the `RUN FF00` command, and the
-Backspace setting that CP/M expects.
+panel, an 8080, a 2SIO console, a floppy disk controller, the host bridge, 64K of RAM and the boot
+PROM at `FF00`. This file adds two things: the disk in drive 0 and the `RUN FF00` command. The
+`bsdel` line makes the Backspace key send the code that CP/M expects. `default` has the same
+setting, so the file also loads correctly without this line.
 
 The `[[board]]` has no `type`, because `dsk0` is already in the machine, and the file changes
 it. With `type = "dcdd"`, the file would remove the controller of the base and add a new one
@@ -75,10 +77,11 @@ Leave the `type` out.
 
 **A machine file can do what you can type, and nothing more.** It cannot boot a disk, because
 there is no `BOOT` command. It can type `RUN FF00` for you, which is what the operator did.
-Every key on a board is a property that `SET` changes at the monitor, and every property is a
-key that you can write in the file. The board reference at the back of this manual lists every
-property of every board. The program prints that reference from the same table that `SET` uses,
-so it is always current.
+Every key on a board is a property that `SET` changes at the monitor, and every property that `SET`
+changes is a key that you can write in the file. `SHOW` marks some properties `(show-only)`, such as
+`achieved_hz` on a processor board. They are readings, and a file that sets one does not load. The
+board reference at the back of this manual lists every property of every board. The program prints
+that reference from the same table that `SET` uses, so it is always current.
 
 **An unknown table or key is an error, and the machine does not load.** The program tells you
 which key it did not know, and the line of the file that the key is on:
@@ -237,7 +240,13 @@ startup = ["RUN FF00"]
 ```
 
 `startup` is a list of **ordinary monitor commands**. The program runs them in order after it
-builds the machine, and it shows each one on a `startup>` line.
+builds the machine, and it shows each one on a `startup>` line. A command that fails does not stop
+the list. The program shows the error and runs the next command.
+
+**Read the `startup` list of a machine file from another person before you load the file.** A command
+that starts with `!` runs in the shell of your computer, with your permissions. For example,
+`startup = ["!ls"]` runs `ls` as soon as the file loads. A base can have such a list too. The file
+runs the list of its base if it has no list of its own.
 
 Use these rules for the quotes:
 
@@ -373,6 +382,8 @@ that the base made on `cpu0` stay. Only the clock changes.
 
 ### REMOVE: `remove = true`
 
+This sample is for a file whose base has the board `acr0`, such as `base = "basic4k"`:
+
 ```toml
 [[board]]
 id     = "acr0"
@@ -459,15 +470,17 @@ id   = "mem0"
 | `at` | the address where the region starts. **Hex** |
 | `size` | the size of a `ram` region. **Decimal**. You can use the `K` and `M` suffixes. A `rom` region takes its size from its image, rounded up to a page, so it ignores `size` |
 | `mount` | a ROM image: a file path, or `builtin:<name>` |
+| `relocate` | `true` or `false`. With `true`, a HEX or S-record image goes to the address in `at`, not to the address in its own records |
 
-A size with a suffix needs quotes, as in `size = "56K"`, because TOML does not accept `56K` as a
-number. A plain number needs no quotes: `size = 256`.
+Put quotes around a size that has a suffix, as in `size = "56K"`. The program also accepts `56K`
+without quotes, but it is not a number in standard TOML, and an editor can mark it as an error. A
+plain number needs no quotes: `size = 256`.
 
 ### An empty socket
 
 **A `rom` region with no `mount` is an empty socket**, even when it has a `size`. It decodes
-nothing, so a read there gets `FF`. That is what an S-100 bus gives when no board drives it. It is not zero, and it is not an
-error. A real board with an empty PROM socket gives the same result.
+nothing, so a read there gets `FF`. That is what an S-100 bus gives when no board drives it. It is
+not zero, and it is not an error. A real board with an empty PROM socket gives the same result.
 
 ## `[[board.drive]]`: disks
 
@@ -490,6 +503,7 @@ id = "dsk0"
 | `readonly` | refuse every write at the controller, so that the file cannot change. The disks chapter tells you more. `writeprotect` is the same key |
 | `media` | the disk format. Use it when the controller cannot detect the format from the image |
 | `create` | make an empty file if the file is not there, and then mount it. This is `MOUNT … CREATE` in the file |
+| `faults` | the bad sectors of the disk, to test a guest. This is `FAULT … ADD` in the file. The disks chapter describes them |
 
 The controller usually detects the format from the image. Use `media` when it cannot, for
 example for an image with no header or with an unusual layout. `media` also sets the size of a
@@ -563,10 +577,11 @@ about it.
 | `bell` | let the guest ring the bell of the console |
 | `bsdel` | `off`, `bs` or `del`: what your Backspace key sends |
 
-**These settings are the only part of the program that changes a byte.** They belong to the
-console, because a person reads text there. **Every serial line is 8-bit clean.** No board has a
-setting that clears bit 7, because a line can carry XMODEM, and a line that clears bit 7 cannot
-carry a file. For example, to fix the garbled `MEMORY SIZ?` prompt of MITS BASIC, set
+**These settings, and the same settings of the terminal window, are the only part of the program that
+changes a byte.** They belong to the console and to that window, because a person reads text there.
+The settings of the terminal window are in `[terminal]`. **Every serial line is 8-bit clean.** No
+board has a setting that clears bit 7, because a line can carry XMODEM, and a line that clears bit 7
+cannot carry a file. For example, to fix the garbled `MEMORY SIZ?` prompt of MITS BASIC, set
 `strip7out` on the console. Do not set `data_bits = 7` on the board.
 
 When you connect a unit to something other than the console, these settings do not apply to it.
@@ -613,7 +628,8 @@ console. This is correct for a **Sol-20**. Set `none` for a board that only show
 as a **Dazzler**. The window still shows the picture and still comes to the front, but its keys
 do **not** go to the guest. They control a joystick, if the machine has a `d7a`, or an `edacvs` with
 a joystick setting that is not `none`. Only `Ctrl-E` works in the window, to stop the machine and
-give you the monitor. The `keyboard` setting applies only to the windows of video boards. A terminal window always sends its keys to its unit.
+give you the monitor. The `keyboard` setting applies only to the windows of video boards. A terminal
+window always sends its keys to its unit.
 
 **`crt`** changes how the window shows the picture. It does not change what the machine draws.
 With `crt = false`, the default, each pixel is a sharp square, scaled by a whole number. With
@@ -709,6 +725,7 @@ writes these keys every time, with their values at that moment:
 
 - `[display]`: `focus`, `keyboard` and `crt`
 - `[console]` and `[terminal]`: `upper`, `strip7in`, `strip7out`, `crlf`, `echo`, `bell` and `bsdel`
+- `[terminal]` only: `titlebar`
 
 It does not mark the defaults in these three sections. It does not save the `stop`, `base`,
 `history` and `log` keys of `[console]`. These four keys belong to the person at the keyboard, not
@@ -740,7 +757,7 @@ To keep that file as it is, save to a different name.
 **`CONFIG LOAD` replaces the machine that you have**, the same as a machine file on the command
 line. You cannot undo it, except with a file that you saved. It **loads all of the file or
 nothing**. The program builds the new machine first. If the file does not load, you keep the
-machine that you had.
+machine that you had. If it loads, the program runs its `startup` list.
 
 **`CONFIG LOAD` also replaces the settings that `CONFIG SAVE` writes.** It sets the `[display]` and
 `[terminal]` keys and the transform keys of `[console]` to their defaults, and then applies the

@@ -101,16 +101,16 @@ altairsim> HELP
 
   BO[ARDS]          B[REAK]           COM[PARE]         C[ONFIG]
   CONN[ECT]         CONS[OLE]         DE[POSIT]         DI[SASM]
-  DISC[ONNECT]      DO                D[UMP]            E[DIT]
-  EX[AMINE]         F[ILL]            HE[LP]            H[ISTORY]
-  I[N]              L[OAD]            MA[CHINE]         M[OUNT]
-  MOV[E]            N[EXT]            NO[BREAK]         NOP[ASTE]
-  O[UT]             PA[STE]           P[OWER]           Q[UIT]
-  REGI[ON]          RE[GS]            RES[ET]           REST[ORE]
-  R[UN]             SA[VE]            SEA[RCH]          SE[T]
-  SH[OW]            SN[APSHOT]        STA[RTUP]         S[TEP]
-  SY[MBOLS]         T[RACE]           TY[PE]            U[NMOUNT]
-  W[HO]
+  DISC[ONNECT]      DISP[LAY]         DO                D[UMP]
+  E[DIT]            EX[AMINE]         FA[ULT]           F[ILL]
+  HE[LP]            H[ISTORY]         I[N]              L[OAD]
+  MA[CHINE]         M[OUNT]           MOV[E]            N[EXT]
+  NO[BREAK]         NOP[ASTE]         O[UT]             PA[STE]
+  P[OWER]           Q[UIT]            REGI[ON]          RE[GS]
+  RES[ET]           REST[ORE]         R[UN]             SA[VE]
+  SEA[RCH]          SE[T]             SH[OW]            SN[APSHOT]
+  STA[RTUP]         S[TEP]            SY[MBOLS]         T[RACE]
+  TY[PE]            U[NMOUNT]         W[HO]
 
   Type the part before the [brackets].
   HELP <command> for the usage and examples -- e.g. HELP DUMP.
@@ -171,7 +171,7 @@ altairsim> EX
 
 The bits are there because the panel showed them on eight LEDs, and because when you are down to one byte you are usually looking at a flag.
 
-EXAMINE keeps **its own cursor**, separate from DUMP's. They step by different amounts — a byte versus a page — and sharing one latch would mean a `D` silently threw your examine position 256 bytes down the road.
+EXAMINE and DUMP do not share a cursor. EXAMINE's is the program counter (below), and DUMP has a resume mark of its own. They step by different amounts — a byte versus a page — and sharing one latch would mean a `D` silently threw your examine position 256 bytes down the road.
 
 ### EXAMINE *is* the CPU
 
@@ -198,7 +198,7 @@ no CPU in this machine.  BOARDS ADD 8080 cpu0
 
 There is no exception any more. `EX 0 RAW mem0` was one — the PROM burner reaching behind the bus, needing no CPU because it ran no cycle — and it went when `RAW` did (§10.2). Reading behind the bus bought nothing: a ROM answers reads like any other chip, and a bank or a board the CPU cannot see is one you *select* (`SET mem0 bank=3`). Writing behind it is real and survives, as `LOAD … ROM`.
 
-**EXAMINE is the only memory command that needs a CPU.** DUMP, DEPOSIT, FILL, SEARCH, COMPARE and MOVE all work on an empty backplane, because you have to be able to debug the simulator without a processor in it (Patrick, 2026-07-11).
+**EXAMINE and DEPOSIT are the only memory commands that need a CPU.** DUMP, EDIT, FILL, SEARCH, COMPARE and MOVE all work on an empty backplane, because you have to be able to debug the simulator without a processor in it (Patrick, 2026-07-11).
 
 ## BOARDS is the backplane
 
@@ -247,7 +247,7 @@ altairsim> MOUNT ACR:TAPE tape.bin          (with two cassettes in the machine)
 ACR: ambiguous -- acr0 acr1. Name the one you mean.
 ```
 
-**All of this is the *prompt's* grammar, and it stops at the prompt.** A machine file is matched exactly: an `[[board]] id = "acr"` that silently reached into the base and modified `acr0` would be a config that does something other than what it says. Same line this project already draws for relative paths (`docs/config.md`) — what you *type* and what a *file* says are resolved by different rules, on purpose. The machine files shipped in `machines/` all spell their units out in full.
+**All of this is the *prompt's* grammar, and it stops at the prompt.** A machine file is matched exactly: an `[[board]] id = "acr"` that silently reached into the base and modified `acr0` would be a config that does something other than what it says. What you *type* can be short, because you see the answer at once. What a *file* says must be exact, because nobody is there to see it. The machine files shipped in `machines/` all spell their units out in full.
 
 ## SHOW BUS IRQ is the only window onto the interrupt wiring
 

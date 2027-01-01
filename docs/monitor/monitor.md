@@ -34,8 +34,9 @@ a board. The front panel was also made for a machine with the power on and the p
 ## Commands resolve by prefix
 
 The monitor finds a command from the first letters that you type. It has **no aliases and no
-abbreviations to learn**. Type enough letters to make the command unambiguous. The first command
-that matches is the one that runs.
+abbreviations to learn**. The commands have a fixed order, and the first command in that order that
+matches your letters is the one that runs. For example, `DUMP`, `DEPOSIT` and `DISASM` all start
+with `D`, and `D` runs `DUMP`.
 
 `HELP` prints the full list of commands, with the shortest form of each command outside the
 brackets:
@@ -43,10 +44,11 @@ brackets:
 ```
   BO[ARDS]          B[REAK]           COM[PARE]         C[ONFIG]
   CONN[ECT]         CONS[OLE]         DE[POSIT]         DI[SASM]
-  DISC[ONNECT]      DO                D[UMP]            E[DIT]
-  EX[AMINE]         F[ILL]            HE[LP]            H[ISTORY]
-  I[N]              L[OAD]            MA[CHINE]         M[OUNT]
-  MOV[E]            N[EXT]            NO[BREAK]         O[UT]
+  DISC[ONNECT]      DISP[LAY]         DO                D[UMP]
+  E[DIT]            EX[AMINE]         FA[ULT]           F[ILL]
+  HE[LP]            H[ISTORY]         I[N]              L[OAD]
+  MA[CHINE]         M[OUNT]           MOV[E]            N[EXT]
+  NO[BREAK]         NOP[ASTE]         O[UT]             PA[STE]
   P[OWER]           Q[UIT]            REGI[ON]          RE[GS]
   RES[ET]           REST[ORE]         R[UN]             SA[VE]
   SEA[RCH]          SE[T]             SH[OW]            SN[APSHOT]
@@ -90,14 +92,22 @@ history file.
 ### Completing with `Tab`
 
 `Tab` completes the word that you are typing. It gets the possible words from the current
-machine. When you add a board, `Tab` can complete the board's id at once. There is no list to keep up to date. `Tab` completes these words:
+machine. When you add a board, `Tab` can complete the board's id at once. There is no list to keep
+up to date. `Tab` completes these words:
 
 - at the start of a line, a **command**: `SH`⇥ → `SHOW`
-- after `SET`, a **board id**, or `CONSOLE` or `DISPLAY`: `SET me`⇥ → `SET mem0`
+- after `SET`, a **board id**, or a word such as `CONSOLE`, `DISPLAY` or `MACHINE`:
+  `SET me`⇥ → `SET mem0`
 - after a board id, one of **the board's property names**, with the `=` added:
   `SET mem0 fi`⇥ → `SET mem0 fill=`
 - after the `=`, one of **the property's legal values**: for `SET mem0 fill=`⇥ the choices
   are `zero` and `random`
+- after `SHOW`, a **board id**, or a word such as `BUS`, `MOUNTS` or `CLOCK`: `SHOW MO`⇥ →
+  `SHOW MOUNTS`
+- after `MOUNT`, `UNMOUNT`, `FAULT`, `CONNECT` or `DISCONNECT`, a **board id** and then a **unit**:
+  `MOUNT ds`⇥ → `MOUNT dsk0:`
+- after `BOARDS ADD`, a **board type**: `BOARDS ADD 2s`⇥ → `BOARDS ADD 2sio`
+- after `BOARDS REMOVE` or `NOBREAK`, a **board id**: `BOARDS REMOVE sio`⇥ → `BOARDS REMOVE sio0`
 
 When more than one word fits, `Tab` adds the letters that all of the words share, and then
 stops. Press `Tab` again to see the list. When no word fits, `Tab` does nothing.
@@ -289,7 +299,10 @@ on the lines below it. A line breaks only after a comma or between two fields.
 | `BOARDS` | the backplane |
 | `SHOW <id>` | one board: each setting, its value, and the values that it accepts |
 | `SHOW <id>:<unit>` | one unit: what it holds and its settings. For a serial unit, also the bytes that wait for the guest (`rx waiting`) and for the host (`tx waiting`) |
+| `SHOW BOARD <type>` | one type of board: its description and its settings. Add `UNITS` for the keys of its units, such as a drive or a memory region |
 | `SHOW MACHINE` | the whole machine |
+| `SHOW MOUNTS` | every disk, tape and ROM socket in the machine, and what is in it |
+| `SHOW PATHS` | the folder that a path in a command or a machine file starts from |
 | `SHOW CONSOLE` | which unit has your keyboard, and which transforms apply to its bytes |
 | `SHOW DISPLAY` | the windows altairsim opens: whether a window comes to the front when it opens, where its keys go, and whether the CRT look is on |
 | `SHOW JOYSTICKS` | the host game controllers that a board can read, such as a D+7A (needs an SDL3 build) |
@@ -300,11 +313,14 @@ on the lines below it. A line breaks only after a comma or between two fields.
 | `SHOW BUS IRQ` | which board is strapped to each interrupt line, and which board asserts it |
 | `SHOW BUS CONTENTION` | where two boards decode the same address or port |
 
-Look closely at `SHOW <id>`, because it is the **only** command that you need to configure a
-board. It lists every property, its value and its legal values. The property names **are** the
-keys that you write in a machine file. `altairsim` has no second schema. The board reference
-in the *User Manual* is printed from the same tables. (The reference at the end of this document
-is for the monitor's commands.)
+Look closely at `SHOW <id>` when you configure a board. It lists every property that `SET` can
+change, its value and its legal values. The property names **are** the keys that you write in a
+machine file. Some boards also have tables in a machine file, such as `[[board.region]]` for the
+memory regions of a memory board. `SHOW <id>` names each table, and the command that lists its keys.
+For example, `SHOW mem0` names `SHOW BOARD memory UNITS`.
+
+`altairsim` has no second schema. The board reference in the *User Manual* is printed from the
+same tables. (The reference at the end of this document is for the monitor's commands.)
 
 ## Changing the machine
 
@@ -364,6 +380,10 @@ A `RUN` ends when it reaches a **breakpoint**, or a `HLT` that no interrupt can 
 tells you which. If no board holds the console, the guest does not get the keyboard. To stop
 that run, press `Ctrl-C`.
 
+If a video board has a window open, the close box of that window also stops the machine. It does
+not quit `altairsim`. `RUN` continues in the same window. The Boards chapter of the *User Manual*
+has the details.
+
 Two words after `RUN` add two more ways for the run to end:
 
 ```
@@ -377,13 +397,15 @@ seconds of real time, and the number is decimal. A timeout is a failure, so a sc
 ends with `QUIT` exits with status 1. The *User Manual* shows a machine file that uses both.
 
 ```
-UNTIL "A>" matched -- the guest waits for a key at CA7C.
-timeout after 2 s -- UNTIL "NEVER" did not match. The machine is still at CA7C. RUN resumes.
+UNTIL "A>" matched -- the guest waits for a key at CA9C.
+timeout after 2 s -- UNTIL "NEVER" did not match. The machine is still at CA9C. RUN resumes.
 ```
 
-After a `HLT`, the processor stays halted until `RESET`. On a halted processor, `RUN`,
-`EXAMINE` and `DEPOSIT` do nothing, as the front-panel switches do. The monitor tells you:
-*"processor halted at PC=0101 -- RESET ends the halt."* *The Debugger* has the details.
+After a `HLT`, the processor stays halted until an interrupt or a `RESET`. `POWER` also ends the
+halt. On a halted processor, `RUN <addr>`, `EXAMINE` and `DEPOSIT` do nothing, as the front-panel
+switches do. The monitor tells you: *"processor halted at PC=0101 -- RESET ends the halt."* A bare
+`RUN` does the same when nothing can end the halt. If a board can still interrupt, a bare `RUN`
+continues, and the interrupt ends the halt. *The Debugger* has the details.
 
 **`RUN` and `Ctrl-E` are the front panel's RUN and STOP switches.** `RUN` starts the processor. STOP, a
 breakpoint or a `HLT` stops the processor and starts the monitor. **The monitor is
@@ -415,15 +437,17 @@ needs the real clock speed, and a cassette does not. For more information, see `
 | | |
 |---|---|
 | `RESET` | the bus's RESET* line. The processor restarts at `0000`. **Memory stays the same**, and the disks stay mounted. |
-| `POWER` | a power cycle. **This is the only command that loses the contents of RAM.** It also reads the ROM images again. |
+| `POWER` | a power cycle. **RAM loses its contents.** It also reads the ROM images again. |
 
 `RESET` does not clear memory, because RESET on a real Altair did not clear memory. Much period
 software needs this behavior.
 
 `RESET*` is a **line on the backplane**. It is not an instruction that `altairsim` does for
-you. Every board receives it, and each board does what its real hardware did. The result is different for each board. The memory board clears its bank latch, but it does not change RAM, because a
-RAM chip has no reset pin. The floppy controller flushes the sector that it was writing and
-deselects the drive.
+you. Every board receives it, and each board does what its real hardware did. The result is
+different for each board. The `memory` board does nothing, because a RAM chip has no reset pin. The
+bank-switched memory board, `bankmem`, goes back to the banks that it selects at reset, and its RAM
+does not change. The floppy controller flushes the sector that it was writing and deselects the
+drive.
 
 The 2SIO does **nothing**, because the 6850 has no reset pin for `RESET*`. Its baud rate, word
 format and interrupt enables stay the same after a reset, as on real hardware. If you type
@@ -436,9 +460,9 @@ Clear), which is a separate backplane line. A board can respond to `POC*` and `R
 different ways, because the real cards did. The 88-VI/RTC is an example. `POC*` disables the
 board, and `RESET*` is not connected to it. If a crashed guest left the interrupt controller armed, the controller **stays armed after a `RESET`**. Only `POWER` clears it.
 
-`POC*` is also the only time when RAM loses its contents. On `POWER`, the memory board fills RAM
-again, with **random bytes by default**, because static RAM does not start with zeros. It also
-reads every ROM image again.
+RAM loses its contents when the power goes off. On `POWER`, the memory board fills RAM again, with
+**random bytes by default**, because static RAM does not start with zeros. It also reads every ROM
+image again. `CONFIG LOAD` replaces the whole machine, and the new machine also starts with new RAM.
 
 | | The processor | The boards | RAM |
 |---|---|---|---|

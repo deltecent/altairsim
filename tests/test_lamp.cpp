@@ -16,6 +16,7 @@
 #include "./boards/lamp/lamp.h"   // tests/boards/, not src/boards/
 #include "boards/mits-frontpanel.h"
 #include "core/machine.h"
+#include "core/statefile.h"
 
 using namespace altair;
 
@@ -125,5 +126,23 @@ void test_lamp() {
         m.bus.ioWrite(0xFF, 0x11);
         CHECK(lamp->properties()[1].get().i() == 0x77,
               "...and NOT at its old one -- the bus's decode cache was invalidated");
+    }
+
+    {
+        // The latch travels in a snapshot, and the port does not: it is a strap, and the
+        // machine file sets it.
+        LampBoard a;
+        a.write(BusCycle{Cycle::IoWrite, 0xFF, 0x5A});
+        std::string err;
+        CHECK(setProperty(a, "port", "FE", err), "strap the saved lamp to FE");
+        StateWriter w;
+        a.serialize(w);
+
+        LampBoard b;
+        StateReader r(w.data());
+        b.deserialize(r);
+        CHECK(r.ok() && r.remaining() == 0, "the lamp's state reads back whole");
+        CHECK(b.properties()[1].get().i() == 0x5A, "RESTORE lights the same lamps");
+        CHECK(b.properties()[0].get().i() == 0xFF, "...and leaves the port strap alone");
     }
 }

@@ -700,7 +700,8 @@ void cheatsheet(const std::string& dir) {
          "base      = \"octal\"        # read/print the wire class in split octal (MITS style)\n"
          "```\n\n"
          "**Paths:** a path *inside* a machine file is relative to **that file**. A path you\n"
-         "*type* is relative to **your shell**.\n\n";
+         "*type* at the prompt is relative to the folder of **the machine file** that you loaded, or for\n"
+         "a built-in machine, to the folder that you started altairsim in. `SHOW PATHS` prints it.\n\n";
 
     o << "## Endpoints — `CONNECT <id>:<unit> <endpoint>`\n\n"
          "| Endpoint | Is |\n|---|---|\n"
