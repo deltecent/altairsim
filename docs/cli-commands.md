@@ -101,16 +101,16 @@ altairsim> HELP
 
   BO[ARDS]          B[REAK]           COM[PARE]         C[ONFIG]
   CONN[ECT]         CONS[OLE]         DE[POSIT]         DI[SASM]
-  DISC[ONNECT]      DO                D[UMP]            E[DIT]
-  EX[AMINE]         F[ILL]            HE[LP]            H[ISTORY]
-  I[N]              L[OAD]            MA[CHINE]         M[OUNT]
-  MOV[E]            N[EXT]            NO[BREAK]         NOP[ASTE]
-  O[UT]             PA[STE]           P[OWER]           Q[UIT]
-  REGI[ON]          RE[GS]            RES[ET]           REST[ORE]
-  R[UN]             SA[VE]            SEA[RCH]          SE[T]
-  SH[OW]            SN[APSHOT]        STA[RTUP]         S[TEP]
-  SY[MBOLS]         T[RACE]           TY[PE]            U[NMOUNT]
-  W[HO]
+  DISC[ONNECT]      DISP[LAY]         DO                D[UMP]
+  E[DIT]            EX[AMINE]         FA[ULT]           F[ILL]
+  HE[LP]            H[ISTORY]         I[N]              L[OAD]
+  MA[CHINE]         M[OUNT]           MOV[E]            N[EXT]
+  NO[BREAK]         NOP[ASTE]         O[UT]             PA[STE]
+  P[OWER]           Q[UIT]            REGI[ON]          RE[GS]
+  RES[ET]           REST[ORE]         R[UN]             SA[VE]
+  SEA[RCH]          SE[T]             SH[OW]            SN[APSHOT]
+  STA[RTUP]         S[TEP]            SY[MBOLS]         T[RACE]
+  TY[PE]            U[NMOUNT]         W[HO]
 
   Type the part before the [brackets].
   HELP <command> for the usage and examples -- e.g. HELP DUMP.

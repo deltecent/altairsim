@@ -5216,6 +5216,7 @@ void test_achieved_hz() {
 
         // SHOW keyword set includes DEBUG.
         CHECK(has(cmon.complete("SHOW "), "DEBUG"), "SHOW offers the DEBUG keyword");
+        CHECK(has(cmon.complete("SHOW CL"), "CLOCK"), "SHOW offers the CLOCK keyword");
 
         // -------- DEBUG on a channel: the facility's keys ride with the board's --------
         // disk0 is a dcdd, a channel carrying `sector`/`seek`. Its word-2 keys are its

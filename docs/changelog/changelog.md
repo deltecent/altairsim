@@ -108,6 +108,8 @@ every bus cycle, such as `tarbell`, gains less.
   Flashwriter II counted one vertical blanking start too many after a gap in status reads, so `run`
   could stop as `idle` too early.
 
+- **`Tab` completes `SHOW CLOCK`.** Before, `SHOW CL` and `Tab` did nothing, because the list of
+  words for `SHOW` did not have `CLOCK`.
 - **The `#>` notes of a built-in machine print when it loads.** Before, only the notes of a machine
   file printed. `altairsim fujinet` now prints that you must start `fujinet-pc` first.
 
@@ -117,6 +119,9 @@ every bus cycle, such as `tarbell`, gains less.
   from `RMAC` (issue #1062). The `.PRN` and the `.SYM` from `RMAC` have addresses from before the
   link, and `SYMBOLS LOAD` accepts both. For example, `START` is at `0000` in these files and at
   `0100` in the linked program. Load the `.SYM` that `LINK` or `L80` writes.
+- The Monitor guide agrees with the program again. It said that the `memory` board clears a bank
+  latch on `RESET`, but only `bankmem` has one. Its `HELP` list now has `DISPLAY`, `FAULT`, `PASTE`
+  and `NOPASTE`. It also tells you what `Tab` completes after `SHOW`, `MOUNT`, `CONNECT` and `BOARDS`.
 
 ## 1.5.0
 

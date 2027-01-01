@@ -138,8 +138,9 @@ disassembles, annotated with symbols. `BREAK <addr>` sets a breakpoint and `BREA
 every bus cycle, and `HISTORY` is a flight recorder you read back after the fact — so a crash
 is a thing you rewind into, not a thing you try to reproduce. `SYMBOLS LOAD` pulls names from
 a `.PRN` or `.SYM` listing so addresses read as labels everywhere. `SNAPSHOT` and `RESTORE`
-freeze and thaw the entire machine to a file. `SET CONSOLE DEBUG` turns on a per-facility
-trace log. [`docs/debugger/`](docs/debugger/) walks through all of it.
+freeze and thaw the entire machine to a file. `SET <channel> DEBUG=<flag>` turns on a
+trace log for one board or chip, and `SHOW DEBUG` lists the channels.
+[`docs/debugger/`](docs/debugger/) walks through all of it.
 
 **An MCP server is built in** (`altairsim --mcp`), so Claude can drive the machine through
 typed, structured tools instead of screen-scraping a text CLI. It runs on the *same*

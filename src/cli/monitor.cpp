@@ -996,7 +996,7 @@ Completions Monitor::complete(const std::string& line) {
                 return comp;
             }
             for (const auto& b : m_.boards()) keep(b->id);
-            for (const char* kw : {"BOARD", "BOARDS", "BUS", "CONSOLE", "DEBUG", "DISPLAY",
+            for (const char* kw : {"BOARD", "BOARDS", "BUS", "CLOCK", "CONSOLE", "DEBUG", "DISPLAY",
                                    "JOYSTICKS", "MACHINE", "MACHINES", "MOUNTS", "PATHS",
                                    "ROMS", "SERIAL", "SYMBOLS", "TERMINAL", "VERSION"})
                 keep(kw);
