@@ -202,8 +202,15 @@ jobs:
       # (set here because the runner context is not available in job-level env), and the
       # restore below fills that directory from the newest entry for this leg. The Configure
       # step points CMake's compiler launcher at it on every leg.
+      #
+      # ITS OWN ANNOTATION IS OFF, BECAUSE IT COULD ONLY SAY 0%. The action reads the counters
+      # when the job ends, and the "Stop sccache" step below has ended the server by then: every
+      # run page said "0% - 0 hits, 0 misses", on a 99% run too. The "sccache stats" step posts
+      # the rate instead, while the server still has it.
       - name: Set up sccache
         uses: mozilla-actions/sccache-action@v0.0.9
+        with:
+          disable_annotations: true
 
       - name: Compiler cache directory
         shell: bash
@@ -220,10 +227,10 @@ jobs:
       # first turned out to be the one that pays: Ninja is simply faster than MSBuild here (leg
       # 258s->188s). The second was the original motive -- sccache hooks in through CMake's
       # COMPILER_LAUNCHER, which the VS/MSBuild generator ignores while Ninja and Makefiles
-      # honor it -- but MSVC+sccache gets 0% against the Actions cache today, so on this leg
-      # the launcher is wired and waiting rather than helping. Ninja is a single-config
-      # generator, which is why the Windows binary is build/altairsim.exe (no Release/ subdir)
-      # above. msvc-dev-cmd puts cl.exe and the MSVC environment into GITHUB_ENV so every later
+      # honor it. With the cache in a local directory, this leg gets the same hit rate as the
+      # others (it got 0% from the Actions-cache backend). Ninja is a single-config generator,
+      # which is why the Windows binary is build/altairsim.exe (no Release/ subdir) above.
+      # msvc-dev-cmd puts cl.exe and the MSVC environment into GITHUB_ENV so every later
       # step -- Configure, Build, Test -- sees the toolchain without a vcvars dance of its own.
       - name: Set up MSVC (Windows)
         if: runner.os == 'Windows'
@@ -293,8 +300,18 @@ jobs:
       # What the cache actually did this run. A near-100% hit rate on a warm run is the
       # payoff; a run that shows all misses (a new compiler image, a cache eviction) is the
       # cold case this is meant to make rare, and this line is where you see which you got.
+      # The full table goes to the log, and the rate goes to the run page. A low rate is not a
+      # fault: a change to a header that most files include compiles most files again.
       - name: sccache stats
-        run: sccache --show-stats
+        shell: bash
+        run: |
+          sccache --show-stats | tee sccache-stats.log
+          awk -v leg="${{ matrix.name }}" '
+            /^Cache hits  /      { h = $NF }
+            /^Cache misses  /    { m = $NF }
+            /^Cache hits rate  / { r = ($NF == "%") ? $(NF-1) "%" : "no compiles" }
+            END { printf "::notice title=sccache %s::%s (%s hits, %s misses)\n", leg, r, h, m }
+          ' sccache-stats.log
 
       # Stop the server so every object is on disk, then save. Saved after the build, not at
       # the end of the job, so a red test still leaves the next push a warm cache. A red build
