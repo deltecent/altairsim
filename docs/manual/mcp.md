@@ -25,7 +25,7 @@ the command line.
 `--mcp` and stops. The assistant sends monitor commands with the `monitor` tool.
 
 **Claude Code** (the command line) takes it as one command. Everything after `--` is what it
-runs. Run it from the folder that you want the machine's files to resolve against:
+runs. Run it from the folder that has the machine file and your source files:
 
 ```
 claude mcp add altairsim -- altairsim <machine> --mcp

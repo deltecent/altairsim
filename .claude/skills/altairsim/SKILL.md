@@ -63,6 +63,15 @@ run {input: "ASM FOO\r", until: "A>", timeout_ms: 120000}
 the CPU. `monitor {command}` runs any one monitor command (`MOUNT`, `SET`, `DISASM`, `IN`,
 `OUT`, `CONNECT`, …) and returns its text — the escape hatch for anything without a tool.
 
+**Before you copy or read a disk image on the host, send one more `run {}`** and wait for
+`stopped: "idle"`. A `run` that stops on `until: "A>"` stops before the BIOS writes its track
+buffer, so the `.dsk` file can miss the last changes.
+
+**A relative path in `mount`, `connect` or a `monitor` command starts from the folder of the
+machine file.** A relative path in `mem_load`, `mem_save`, `snapshot` or `restore` starts from the
+folder that the server was started in, and so does the host bridge folder. When the two folders
+are different, give a full path.
+
 **When the guest must keep running between calls** — a server on the guest, two machines that
 talk to each other, a person taking over through `--mirror` — use `start {from?, input?}`. It
 returns at once and the guest runs until `stop {}`, a HLT or a breakpoint. Every other tool

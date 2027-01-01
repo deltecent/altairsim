@@ -9,8 +9,8 @@ program over a real serial port — all through typed tools.
 This works with **any MCP-capable assistant**. The examples below use **Claude** as the concrete
 client, but the server speaks the open Model Context Protocol and the same steps apply elsewhere.
 
-Every recipe below was **verified end to end** against the CP/M machine that ships in this
-package (`examples/cpm/cpm22-buffered.toml`). Point at the `altairsim` you were given.
+Most examples use the CP/M machine that ships in this package
+(`examples/cpm/cpm22-buffered.toml`). Point at the `altairsim` you were given.
 
 **New to this?** The `examples/ai-mcp/` folder is a ready-made working directory: register the
 server there (below) and ask your assistant to build and fix the little program waiting in it —
@@ -47,10 +47,12 @@ altairsim <machine> --mcp        # <machine>: a built-in name, or a path to a .t
 It speaks line-delimited **JSON-RPC 2.0 on stdio**. Send `initialize`, then `tools/call`.
 A machine named on the command line is loaded (disks mounted, boards fitted) but **its
 `startup` is NOT run** — under `--mcp` you boot it yourself with the `run` tool, so nothing
-blocks before you have control. Switching machines mid-session with `CONFIG LOAD` is safe the
-same way: its `startup` runs up to the boot `RUN`, which under `--mcp` **parks** the PC rather
-than entering the run loop — so `CONFIG LOAD anymachine.toml` never wedges the server. Advance
-it with `run {from: …}` afterward.
+blocks before you have control.
+
+You can change to another machine in the session with `monitor {command: "CONFIG LOAD
+other.toml"}`. This command does run the `startup` list of the file. Under `--mcp`, a `RUN` in the
+list sets the PC and returns, and the lines after it run too. A `!` line is refused. Use the `run`
+tool to run the guest.
 
 **On macOS, start a downloaded copy from a terminal, not with a double-click.** Finder opens a
 plain executable as a document, and macOS refuses that even when the copy is notarized. The
@@ -73,7 +75,9 @@ p = subprocess.Popen(["altairsim", "examples/cpm/cpm22-buffered.toml", "--mcp"],
                      cwd=WORKDIR, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                      text=True, bufsize=1)
 # write {"jsonrpc":"2.0","id":N,"method":"tools/call","params":{"name":..,"arguments":..}}\n
-# read one JSON line back per call.  results are in result.structuredContent
+# read one JSON line back per call.
+# result.content[0].text is the text, and result.structuredContent has the values as JSON.
+# monitor, send and reset give the text only.
 ```
 
 `cwd` matters: the host-bridge sandbox (`hb0`) defaults to the directory you launch from, so
@@ -87,9 +91,11 @@ register `altairsim --mcp` as an MCP server with your client **once**, and from 
 talk to the assistant. A client needs two things: the command to run, and to know it speaks over
 stdio — both of which `altairsim --mcp` satisfies.
 
-**Register it from the directory you want as the sandbox** — the host bridge (`R`/`W`) and any
-relative paths resolve against wherever the server is launched, so launch it where your files
-are. If `altairsim` is not on your `PATH`, use its full path in place of `altairsim` below.
+**Register it from the folder that has the machine file and your source files.** The host bridge
+(`R`/`W`) uses the folder that the server starts in, and the other relative paths start from the
+folder of the machine file. When the two are the same folder, each path has one meaning. See
+*Where a relative path starts* below. If `altairsim` is not on your `PATH`, use its full path in
+place of `altairsim` below.
 
 **Claude Code (the CLI).** One command, with the machine you want it to drive after the `--`
 (everything after `--` is the command the client will run):
@@ -160,13 +166,29 @@ it comes too) — the right choice for a self-contained machine directory like `
 **`--scope user`** makes one entry for every project, which suits a fixed machine that needs no
 project files (a built-in like `altmon`).
 
-**The working directory is where your files are.** altairsim's host-bridge sandbox — and any
-relative `<machine>` path — resolve against the *server's* working directory. From the **`claude`
-CLI** that is the directory you started `claude` in, which is why registering and running from the
-machine's own folder just works, and why relative paths in a committed `.mcp.json` stay portable
-(use `${CLAUDE_PROJECT_DIR}` in the paths to be robust even when `claude` is started from a
-subfolder). The **Desktop app** is the exception noted above — it starts the server in your home
-directory — so there, use absolute paths.
+### Where a relative path starts
+
+Two folders are important: the **launch folder**, which is the working directory of the server, and
+the **machine folder**, which has the machine file in it. For a built-in machine, they are the same.
+
+| Path | Starts from |
+|---|---|
+| The `<machine>` on the command line, and the file for `--log` and `--tool-log` | the launch folder |
+| The host bridge folder, when no `hostdir` is set | the launch folder |
+| `path` in `mem_load`, `mem_save`, `snapshot` and `restore` | the launch folder |
+| A path in the machine file, which includes `hostdir` | the machine folder |
+| `path` in `mount`, and a file in the `endpoint` of `connect` | the machine folder |
+| A path in a `monitor` command: `MOUNT`, `LOAD`, `SAVE`, `SNAPSHOT`, `SYMBOLS LOAD`, `TRACE ON` | the machine folder |
+
+For example, `monitor {command: "SAVE code.bin 100-1FF"}` writes `code.bin` in the machine folder.
+`mem_load {path: "code.bin", at: 256}` looks for it in the launch folder. If the two folders are
+different, give a full path. `monitor {command: "SHOW PATHS"}` prints the machine folder, as `base
+directory`, and the host bridge folder.
+
+The `claude` CLI starts the server in the directory that you started `claude` in. Use
+`${CLAUDE_PROJECT_DIR}` in the paths of a shared `.mcp.json`, so that they also work when `claude`
+starts in a subfolder. The **Desktop app** starts the server in your home directory, as noted above,
+so there, use absolute paths.
 
 ## Your own project
 
@@ -197,7 +219,8 @@ invisible to it — while whatever it types and whatever the guest prints also c
 you. Type there and the guest reads it as if you had reached over and used the keyboard.
 Add `?ro` to watch without being able to type — quote it (`--mirror 'socket:2323?ro'`), since
 `?` is a shell wildcard and an unquoted `socket:2323?ro` makes the shell fail with `no matches
-found`. One watcher at a time.
+found`. One watcher at a time. If the mirror cannot open, for example because another program uses
+the port, the server prints a message on stderr and starts without the mirror.
 
 `nc` and `telnet` exit each time you restart the simulator, and Windows installs neither. For a
 person who wants one window that stays open, the package has `tools/mirror-watch.sh` (macOS,
@@ -253,7 +276,8 @@ to read. A call is a `>` line with the time, the tool and its arguments (cut at 
 Its result is a `<` line, `(error)` when it failed, and the result text indented, cut at 24
 lines. `status` is not shown. The sink is a file (emptied at each start, followed with
 `tail -f`), or `pty`, `pty:LINK`, `socket:PORT` or `serial:DEVICE` as for `--mirror`. It is
-watch-only. On Windows use a file or `socket:PORT`.
+watch-only. On Windows use a file or `socket:PORT`. If it cannot open, that is an error before the
+session starts.
 
 ```
 altairsim examples/cpm/cpm22-buffered.toml --mcp --tool-log calls.log
@@ -281,7 +305,7 @@ the guest met each fault, so a test can check how many times the driver tried.
 
 | Tool | Args | Does |
 |---|---|---|
-| `run` | `from?`, `input?`, `until?`, `timeout_ms?` (2000, max 600000), `max_steps?`, `stop_at?` | Type `input`, advance the guest, return what it printed. Stops on `until` match, `stop_at` reached (`stopped: "stop-at"`, a one-shot PC stop for this call only), a **prompt** (guest idle on console input), `timeout_ms`, `max_steps`, HLT, a breakpoint, a port no board decodes under `SET BUS UNCLAIMED=HALT` (`unclaimed`), a `BREAK TAPE STOP` (`tape-stop`), or a cancel of the request (`notifications/cancelled`) or a ^C sent to the altairsim process (both give `stopped: "interrupted"`) — see `stopped`. `timeout_ms` is a ceiling, not a wait: the call returns as soon as one of the others fires. `from` sets PC first (that is how you boot). Bus and board messages from the run, such as a `SET BUS UNCLAIMED=WARN` line, come back in `warnings`. **Never blocks.** |
+| `run` | `from?`, `input?`, `until?`, `timeout_ms?` (2000, max 600000), `max_steps?`, `stop_at?` | Type `input`, advance the guest, return what it printed. Stops on `until` match, `stop_at` reached (`stopped: "stop-at"`, a one-shot PC stop for this call only), a **prompt** (guest idle on console input), `timeout_ms`, `max_steps`, HLT, a breakpoint, a port no board decodes under `SET BUS UNCLAIMED=HALT` (`unclaimed`), a `BREAK TAPE STOP` (`tape-stop`), or a cancel of the request (`notifications/cancelled`) or a ^C sent to the altairsim process (both give `stopped: "interrupted"`) — see `stopped`. `timeout_ms` is a ceiling, not a wait: the call returns as soon as one of the others fires. `max_steps` rounds up to a multiple of 2000. For an exact count, use `step`. `from` sets PC first (that is how you boot). Bus and board messages from the run, such as a `SET BUS UNCLAIMED=WARN` line, come back in `warnings`. **Never blocks.** |
 | `send` | `text` | Type at the console without running. |
 | `recv` | — | Drain output since last read, without running. |
 | `regs` | — | CPU registers now (`pc`, `halted`, `registers{}`). |
@@ -346,9 +370,8 @@ run {input: "DIR\r", until: "A>"}                # a command, read the reply
 run {input: "ASM FOO\r", until: "A>", timeout_ms: 20000}
 ```
 
-**Match the prompt that your BIOS prints.** The prompt comes from the BIOS, not from CP/M.
-The 8 MB Altair hard disk prints `A0>`, and `A0>` does not contain `A>`. On that disk, use
-`until: "A0>"`.
+**Match the prompt that your disk prints.** It is not the same on every CP/M disk. The 8 MB Altair
+hard disk prints `A0>`, and `A0>` does not contain `A>`. On that disk, use `until: "A0>"`.
 
 `\r` submits a CP/M line. `run` also returns on its own when the guest reaches a prompt
 (`stopped: "idle"`), so you rarely need to guess a timeout for interactive commands.
@@ -444,7 +467,7 @@ stop   {}                          # stopped: "requested", steps, t_states
   `status` gives `running`, and once it has stopped, `stop_reason` says why.
 - **Every other tool works while it runs.** The server runs the guest in short slices, and
   answers each request between two slices, with the guest paused. `send`, `recv`, `regs`,
-  `mem_dump`, `breakpoints`, `monitor` — all answer in well under a millisecond. Only `run`,
+  `mem_dump`, `breakpoints` and `monitor` answer at once. Only `run`,
   `step` and `start` are refused until you `stop`, because they move the guest themselves.
 - **Output collects until `recv`.** The server holds the newest 1 MiB. If a guest prints more
   than that before you read it, `recv` reports how many older bytes it let go, in `dropped`.
@@ -487,10 +510,21 @@ write in anger.
 guest's.** The BIOS of this machine is **track-buffered**: it holds the current track in RAM,
 and writes it to the disk when CP/M asks for another track or drive, or waits for a key. Not
 every CP/M BIOS buffers, and you cannot tell from the prompt which kind you have. **Assume that
-the BIOS buffers.** A guest at the `A>` prompt is waiting for a key, so end at `A>` before you
-read the image on the host, unmount it or take a snapshot; a guest stopped in the middle of a
-program can still hold the last track. altairsim adds no buffer of its own: each sector the
-guest writes goes into the host `.dsk` at once, so no `UNMOUNT` is needed first.
+the BIOS buffers.** altairsim adds no buffer of its own: each sector the guest writes goes into
+the host `.dsk` at once, so no `UNMOUNT` is needed first.
+
+**A `run` that stops on `until: "A>"` stops too early for the disk.** It stops when the guest
+prints `A>`. The BIOS writes its buffer a moment later, when it starts to wait for a key. Before you
+read or copy the image on the host, unmount it, take a snapshot or stop the server, send one more
+`run` with no `until`:
+
+```
+run {input: "ERA OLD.ASM\r", until: "\nA>"}    # stopped: "match" -- the .dsk file is not changed yet
+run {}                                         # stopped: "idle"  -- now it is
+```
+
+If the second `run` does not give `stopped: "idle"`, the guest is not at a prompt yet. Run it
+again. On a machine with `idle = false`, which never gives `idle`, use `run {timeout_ms: 1000}`.
 
 **One altairsim per image.** Each process reads the image into memory when it mounts it, so a
 second altairsim on the same `.dsk` does not see what the first one wrote, and its own writes
@@ -499,15 +533,17 @@ go on top of them.
 ## From a bare disk image to a booting machine
 
 The build skill starts from a machine that already has its disk wired in. When all you have
-is a **bare image** — a `.dsk` or a `.imd` off a real machine — and no machine file, three
-things trip up a cold start:
+is a **bare image** — a `.dsk` or a `.imd` off a real machine — and no machine file, these
+points are important:
 
-- **`.imd` converts to `.dsk` on MOUNT.** `monitor {command: "MOUNT dsk0:drive0 mydisk.imd"}`
-  converts the ImageDisk to a raw `mydisk.dsk` beside it (asking the controller for geometry)
-  and mounts *that*; a raw `.dsk` mounts as-is. The convert happens **only in the `MOUNT`
-  command** — a TOML `mount = "mydisk.imd"` line does **not** convert. So the from-cold path
-  is: `MOUNT` the `.imd` once to produce the `.dsk`, then reference that `.dsk` in the machine
-  file.
+- **`.imd` converts to `.dsk` in the `MOUNT` command.** On the `tarbell` machine, `monitor
+  {command: "MOUNT fdc0:drive0 mydisk.imd"}` converts the ImageDisk file to a raw `mydisk.dsk`
+  beside it, and mounts the `.dsk`. The `mount` tool and a `mount = "mydisk.imd"` line in a machine
+  file do **not** convert. `MOUNT` the `.imd` one time, and then name the `.dsk` in the machine
+  file. If `mydisk.dsk` is already there, `MOUNT` refuses the `.imd`. Mount the `.dsk`.
+- **Mount a `.imd` on the controller that the disk was written for.** An ImageDisk file holds a
+  soft-sector disk. `dsk0` of the `default` machine is the 88-DCDD, a hard-sector controller. It
+  accepts the converted file, and the guest cannot read it.
 - **Drive units are `drive0..driveN`, not `0`.** `MOUNT dsk0:0 …` is rejected — a disk
   controller names its units `drive0`, `drive1`, … (unlike a serial card's `a`/`b`/`tty`).
   When in doubt, `monitor {command: "SHOW MOUNTS"}` prints every mountable unit spelled out as
@@ -597,10 +633,11 @@ minutes. Reach for the trace first.
 
 ### The debugger commands — reach for the one that fits
 
-The whole debugger is reachable over MCP, nearly all of it through `monitor {command: …}`; only
-`regs` and `mem_dump` have dedicated tools. You do not memorize these — `monitor {command: "HELP
-<cmd>"}` prints any one's syntax — but you do need to know they *exist*, because the right command
-turns a guess into a fact. Grouped by what you are trying to see:
+The whole debugger is reachable over MCP through `monitor {command: …}`. The common commands also
+have a tool of their own, which gives JSON: `regs`, `step`, `disasm`, `breakpoints`, `bus_trace`,
+`bus_irq`, `who`, `mem_dump`, `mem_deposit`, `mem_fill` and `mem_search`. You do not memorize these
+— `monitor {command: "HELP <cmd>"}` prints any one's syntax — but you do need to know they *exist*,
+because the right command turns a guess into a fact. Grouped by what you are trying to see:
 
 **Where the processor is, and moving it forward**
 
@@ -618,7 +655,7 @@ turns a guess into a fact. Grouped by what you are trying to see:
 | Reach a code address | `BREAK <addr>` / `BREAK <lo>-<hi>` | PC lands **on** it, nothing there has run yet — `STEP` runs it fresh. |
 | Catch whatever writes/reads memory | `BREAK MEM W <addr>` / `BREAK MEM R <addr>` | Watches the **bus**, not an instruction — so it catches a DMA write no CPU instruction made, and works unchanged on any processor. This is how you find who clobbers a byte. |
 | Catch a port access | `BREAK IO R <port>` / `BREAK IO W <port>` | The same, on I/O — break on the read/write itself, no address to reverse-engineer. |
-| Stop only in the case you care about | `BREAK <addr> IF <expr>` | Condition on the registers. **A bare word is that register; a literal needs a leading zero** — `0A` is ten, `A` is the accumulator. `== != < > <= >= && \|\| & \|` and parens. Works on `MEM`/`IO` breaks too. |
+| Stop only in the case you care about | `BREAK <addr> IF <expr>` | Condition on the registers. **A bare word is that register; a literal needs a leading zero** — `0A` is ten, `A` is the accumulator. `== != < > <= >= && \|\| & \|` and parens. Works on `MEM`/`IO` breaks too, and there it stops just **after** the access. Without `IF`, such a break stops just before it. |
 | Stop on the byte an `IN` **read** | `BREAK IO R <port> LOADS <expr>` | Judged *after* the instruction, so the register holds the byte that just arrived. `IF` sees the inputs, `LOADS` the result. |
 | Stop when a cassette auto-stops | `BREAK TAPE STOP` | A device watch — halts inside the loader the moment the tape parks, without knowing the loader's end address. |
 | List / clear | `BREAK` / `NOBREAK [id]` | Ids are plain decimals, not bus addresses. |
@@ -640,7 +677,7 @@ turns a guess into a fact. Grouped by what you are trying to see:
 | Poke a board like the guest would | `IN <port>` / `OUT <port> <val>` | **Real** bus cycles with every side effect — consumes a UART byte, advances a sector counter. Poke a board without writing guest software. |
 | Ask who answers | `WHO <addr>` / `WHO IO <port>` | No cycle run. When an `IN` gives you `FF`, `WHO` tells you whether a board answered with that byte or **the bus floated because nobody decodes it** — the single most useful disambiguation on this machine. Also flags contention and `PHANTOM*`. |
 | See the whole backplane | `SHOW BUS MAP\|IO\|IRQ\|CONTENTION` | `IRQ` is the *only* window on interrupt wiring — a board strapped to a line nobody listens to fails in total silence. `CONTENTION` finds two boards on one port in a machine you built yourself. |
-| Hear a board narrate itself | `SHOW DEBUG`, then `SET <ch> DEBUG=<flag>` | Instrumented parts (`dsk0` sector/seek, `6850` serial, `socket` connect) describe what they do in their own terms, each line prefixed with the PC that drove it. |
+| Hear a board narrate itself | `SHOW DEBUG`, then `SET <ch> DEBUG=<flag>` | Instrumented parts (`dsk0` sector/seek, `6850` serial, `socket` connect) describe what they do in their own terms, each line prefixed with the PC that drove it. The lines go to stderr, which you do not see. Send `SET CONSOLE DEBUG=debug.log` first, and read that file. |
 
 **The machine over time**
 
@@ -648,7 +685,7 @@ turns a guess into a fact. Grouped by what you are trying to see:
 |---|---|---|
 | See what led to the stop | `HISTORY [n]` / `HISTORY BUS [n]` | A flight recorder that is **always on** — the run-up to any break is already recorded. Each `HISTORY` line reads like a `STEP`; `HISTORY BUS` is raw cycles naming *who drove* and *who answered* (DMA names the board; a floated read shows `--`). |
 | Trace a region as it runs | `TRACE ON [file] [MASK=IN,OUT,IRQ,DMA,CONTENTION]` | Logs every matching cycle. A **tracepoint** — `BREAK <addr> TRACE ON` and `BREAK <addr> TRACE OFF` — flips tracing on entering a subroutine and off leaving it, without ever stopping the machine. An assistant has no console to trace to, so through the `monitor` tool the file is necessary: `TRACE ON <file>`, and for a tracepoint `TRACE ON <file>` then `TRACE OFF` first. The `bus_trace` tool gives the same cycles with no file. |
-| Copy the whole session | `SET CONSOLE log=session.txt` | Guest output and your input to a host file as they happen. |
+| Copy the whole session | `--log FILE` at the start | What the guest prints, to a host file, as it happens. `SET CONSOLE log=` is for the host terminal, and records nothing under `--mcp`. |
 | Save and return to a moment | `SNAPSHOT <file>` / `RESTORE <file>` | Saves *state*, not configuration — build the machine first with a machine file or `CONFIG LOAD`; `RESTORE` matches boards by id and type, and names (in `not_restored`) each board it could not restore. |
 
 The full reference, with a worked session for each, is the **Debugger** document
@@ -715,8 +752,9 @@ each is the **Debugger** document (`altairsim-debugger.pdf`), and every command'
 
 ## Attaching a serial port to a card
 
-A serial channel `CONNECT`s to an endpoint: `console | null | loopback | serial:/dev/tty… |
-socket:PORT | socket:HOST:PORT`.
+A serial channel `CONNECT`s to an endpoint. The usual ones are `console`, `null`, `loopback`,
+`serial:DEVICE`, `socket:PORT` and `socket:HOST:PORT`. `monitor {command: "HELP CONNECT"}` prints
+all of them.
 
 ```
 board_add {type: "2sio", id: "sio1"}                                # a second 88-2SIO card
@@ -727,7 +765,7 @@ monitor  {command: "CONNECT sio1:b loopback"}                       # TX->RX plu
 ```
 
 One 88-2SIO is **two channels**: `a` at `base+0/base+1`, `b` at `base+2/base+3`. Address them
-`sio1:a` / `sio1:b` (the SIMH-style `2SIO1:B` is the same thing). Base ports do not collide —
+`sio1:a` / `sio1:b`. Base ports do not collide —
 each card owns four ports, so `sio0` at 0x10 and `sio1` at 0x14 coexist.
 
 Framing (8N1 …) is **not** a setting — the guest writes it into the 6850 control register and a
@@ -755,10 +793,10 @@ The moment the far end is real hardware with real reply latency, the CPU clock s
 performance knob and becomes a **timing** one. A period BIOS times a serial read with an
 instruction-count busy-loop calibrated for one clock — Mike Douglas's `srByte` does `LXI B,41667`
 = "1 s at 2 MHz". `clock_hz` rescales that constant: `SET cpu0 clock_hz=4000000` halves the
-timeout, `clock_hz=0` (flat-out, the default) burns it in microseconds. Run the guest too fast
-and its timeout shrinks below the device's actual reply latency — the read times out, retries,
-and desyncs **before the answer arrives**. Pin `clock_hz` to the clock the guest's constants
-assume — **2 MHz for classic Altair code** — unless you have measured headroom.
+timeout, `clock_hz=0` (flat-out, the default) uses it up in a few milliseconds. Run the guest
+too fast and its timeout shrinks below the device's actual reply latency — the read times out,
+retries, and desyncs **before the answer arrives**. Pin `clock_hz` to the clock the guest's
+constants assume — **2 MHz for classic Altair code** — unless you have measured headroom.
 
 **`clock_hz` changes on a running machine.** Build flat out, then set the period clock before
 you test against the device:
@@ -783,24 +821,24 @@ margin. Don't reach for a faster clock to "speed up" a wire-bound transfer.
 interleaving and timing:
 
 ```
-monitor {command: "CONNECT sio0:b serial:/dev/cu.usbserial-XXXX |cap.log?fmt=dump&ts=elapsed&gap=50"}
+monitor {command: "CONNECT sio0:b serial:/dev/cu.usbserial-XXXX|cap.log?fmt=dump&ts=elapsed&gap=50"}
 ```
 
-`gap` is a bare millisecond integer (`gap=50`, not `50ms`; `0` = never break a row on a pause).
-The tap lives **in the sim process**, so it stops on `QUIT` — a late reply a device streams after
-you have quit never reaches the log.
+Put no space before the `|`, or the command is refused. `gap` is a bare millisecond integer
+(`gap=50`, not `50ms`; `0` = never break a row on a pause). The tap lives **in the sim process**,
+so it stops on `QUIT` — a late reply a device streams after you have quit never reaches the log.
 
 **One owner per host port.** Exactly one process may hold `/dev/cu.…`; close any `pyserial` (or
 other altairsim) that has it, or the attach fails busy. altairsim already flushes stale RX on open
 (`tcflush`), so an external flush is redundant — and worse, opening the port from pyserial toggles
 DTR/RTS, which can knock a device out of its current mode. Let the sim own the port.
 
-**`timeout_ms` bounds a live transfer too.** Traffic on a real device does not extend the budget —
-it never has since #487. Give a streaming read a `timeout_ms` as long as its worst case (up to
-600000 ms) and let `until` end the call early, same as any other command; a call that hits
-`timeout_ms` mid-transfer returns `stopped: "timeout"` with what it read so far, which is a normal
-result to resume `run` (no new `from`) on, not a failure. Watch a destination pointer climb via
-`regs`/`mem_dump` if you want to confirm it is still making progress rather than stuck.
+**`timeout_ms` bounds a live transfer too.** Traffic on a real device does not extend the budget.
+Give a streaming read a `timeout_ms` as long as its worst case (up to 600000 ms) and let `until`
+end the call early, same as any other command; a call that hits `timeout_ms` mid-transfer returns
+`stopped: "timeout"` with what it read so far, which is a normal result to resume `run` (no new
+`from`) on, not a failure. Watch a destination pointer climb via `regs`/`mem_dump` if you want to
+confirm it is still making progress rather than stuck.
 
 ## A host program on a serial socket
 
@@ -866,8 +904,9 @@ it there, and when they disagree you have a known-good side to compare against.
   the next port, `0x17`. Feeding a program a card base instead aims it two ports high — at
   undecoded I/O that floats to `0xFF`, so it "receives" an endless stream of `0xFF`.
 - **Disk units are `driveN`, and `.imd` converts on MOUNT** — `MOUNT dsk0:0 …` is rejected;
-  the unit is `drive0`. `SHOW MOUNTS` spells them out. A `.imd` becomes a raw `.dsk` on
-  interactive `MOUNT` only, not through a TOML `mount =` line (see the bare-image section).
+  the unit is `drive0`. `SHOW MOUNTS` spells them out. A `.imd` becomes a raw `.dsk` in the
+  `MOUNT` command only, not through the `mount` tool or a TOML `mount =` line (see the bare-image
+  section).
 - **A disk image can live on a TNFS server.** `MOUNT dsk0:drive1 tnfs://<host>[:<port>]/<path>`
   (default port 16384) reads the whole image at mount; changes go back to the server when the
   guest flushes and at `UNMOUNT`. A machine file takes the same URL in `mount =`.
@@ -880,13 +919,17 @@ it there, and when they disagree you have a known-good side to compare against.
 If you cannot run the MCP server, the same machine answers the monitor:
 
 ```
-altairsim examples/cpm/cpm22-buffered.toml -x 'BOARDS' -i          # run a command, then stay interactive
-altairsim examples/cpm/cpm22-buffered.toml -s script.cmd           # run a command script, exit with status
+altairsim default -x 'BOARDS' -i          # run a command, then stay interactive
+altairsim default -s script.cmd           # run a command script, exit with status
 ```
 
-But note: a bare monitor **`RUN` blocks on stdin under a pipe** (stdin is the script/JSON-RPC
-channel), so anything that reads the guest console wants the MCP `run` tool or a real TTY /
-`expect`. `STOP` = **`^E`** returns from a running guest to the monitor; **`^C` belongs to
+Without `--mcp`, the `startup` list of the machine runs before `-x` and `-s`. A machine such as
+`examples/cpm/cpm22-buffered.toml` boots CP/M first, and the guest then reads stdin. The monitor
+command runs when the guest stops.
+
+When stdin is a pipe, `RUN` gives its bytes to the guest, and the run ends when the input ends. A
+pipe cannot wait for a prompt before it sends the next line. To answer what the guest prints, use
+the MCP `run` tool. `STOP` = **`^E`** returns from a running guest to the monitor; **`^C` belongs to
 CP/M** (warm boot), so the guest keeps it. There is no `BOOT` verb — the DBL boot PROM at
 `FF00` is the boot command (`RUN FF00`).
 

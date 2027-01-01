@@ -131,6 +131,10 @@ every bus cycle, such as `tarbell`, gains less.
   For example, `startup = ["!ls"]` runs `ls` when the file loads. The manual also agrees with the
   program again. `UNCLAIMED=WARN` prints its warnings when the run stops, and `CONFIG LOAD` loses the
   memory. The MCP chapter says how a `run` stops, and that `RUN` in the `monitor` tool only sets the PC.
+- `DRIVING-WITH-AI.md` now says when a disk image is safe to copy. A `run` with `until: "A>"` stops
+  before the BIOS writes its buffer, so the assistant must send one more `run {}`. The document also
+  has a table of the folder that each relative path starts from, and its samples for a `.imd` disk and
+  a serial capture are correct. `cheatsheet.md` gives the correct folder for a path that you type.
 
 ## 1.5.0
 

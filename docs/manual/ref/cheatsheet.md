@@ -307,7 +307,8 @@ base      = "octal"        # read/print the wire class in split octal (MITS styl
 ```
 
 **Paths:** a path *inside* a machine file is relative to **that file**. A path you
-*type* is relative to **your shell**.
+*type* at the prompt is relative to the folder of **the machine file** that you loaded, or for
+a built-in machine, to the folder that you started altairsim in. `SHOW PATHS` prints it.
 
 ## Endpoints — `CONNECT <id>:<unit> <endpoint>`
 
