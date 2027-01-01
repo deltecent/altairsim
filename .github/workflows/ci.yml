@@ -4,21 +4,30 @@ name: CI
 # The ~10-min 8080 exerciser (label "slow") is NOT run here -- see cpu-exerciser.yml,
 # which runs it only when CPU/ISA code changes.
 #
-# A PR RUNS THREE LEGS ONLY WHEN IT TOUCHES CORE. MASTER RUNS THREE AFTER EVERY CODE MERGE.
+# A PR BUILDS ON WINDOWS ONLY WHEN IT TOUCHES src/platform/win32/. MASTER BUILDS ALL THREE
+# PLATFORMS AFTER EVERY CODE MERGE.
 #
 #   change (tools/ci-changed-code.sh)   pull request    push to master
 #   docs                                Linux           Linux, or nothing if the PR tested it
 #   code  (boards, cli, mcp, tests...)  Linux           Linux + macOS + Windows
-#   core  (core, cpu, platform, host,   Linux + macOS   Linux + macOS + Windows -- build only,
-#          build, CI, anything new)     + Windows       no tests, if the PR tested it
+#   core  (core, cpu, platform, host,   Linux + macOS   Linux + macOS + Windows -- a leg that
+#          build, CI, anything new)                     the PR tested builds only, no tests
+#   windows  (src/platform/win32/)      Linux + macOS   the same as core
+#                                       + Windows
 #
 # Most PRs are a board, a monitor command or a test: portable C++ above the platform layer.
 # Building those on three operating systems before the merge made every PR wait on the
-# slowest leg (Windows, ~5 min) to learn what Linux had already said. They now build on Linux,
+# slowest leg (Windows) to learn what Linux had already said. They now build on Linux,
 # and the run on master after the merge builds all three. Nobody waits on that run, and an
 # MSVC- or Clang-only warning in a board shows up minutes after the merge, not at release.
 # A change to the core -- the bus, the CPU, the platform layer, the SDL host, the build --
-# is where the platforms really differ, so it still builds three before the merge.
+# is where the platforms really differ, so it builds on a second compiler before the merge.
+#
+# WINDOWS IS NOT THAT SECOND COMPILER. It took 8m46s on PR #1110 where macOS took 2m17s, and in
+# 68 three-leg runs it was never the only leg to fail. So a core PR leaves it to the master run,
+# which always TESTS on Windows when the PR did not. A red Windows leg there is an issue to fix
+# before the next release, and it must be green before a tag (the release-coordinator skill).
+# For a Windows answer on a branch: gh workflow run ci.yml --ref <branch>
 #
 # The fast suite VALIDATES the documentation -- docs-manual (the User Manual names nothing
 # outside the shipped package) and docs-reference (the committed docs/manual/ref/*.md matches
@@ -41,9 +50,10 @@ on:
 # sees that (tools/ci-merge-already-tested.sh) and `build` is skipped (issue #543). A CODE merge
 # builds three legs even then: its PR may have built only Linux, and master's cache needs it.
 #
-# A CORE MERGE THAT CHANGED NO FILES BUILDS BUT DOES NOT TEST AGAIN. Its PR passed the suite on
-# all three platforms with these exact files, so the tests would prove nothing new (issue #641).
-# The build still runs, on all three, because it is what saves master's compiler cache.
+# A CORE MERGE THAT CHANGED NO FILES DOES NOT TEST AGAIN WHERE ITS PR DID. The PR passed the
+# suite on Linux and macOS with these exact files, so the tests would prove nothing new there
+# (issue #641). Windows does test, unless the PR built it. The build runs on all three, because
+# it is what saves master's compiler cache.
 #
 # A NEWER PUSH TO A PR CANCELS THE OLDER RUN, which nobody will read. Pushes to master are
 # grouped by commit instead, so no master run ever cancels or queues behind another.
@@ -61,7 +71,6 @@ jobs:
       matrix: ${{ steps.pick.outputs.matrix }}
       level: ${{ steps.pick.outputs.level }}
       tested: ${{ steps.pick.outputs.tested }}
-      build_only: ${{ steps.pick.outputs.build_only }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -87,14 +96,14 @@ jobs:
           #   with that same MSVC. Named outright so a moved -latest label cannot quietly put CI
           #   and the release on different compilers again -- the 2022/2026 split let a warning
           #   through that only the release compiler reported.
-          linux='{"name":"linux-x86_64","os":"ubuntu-latest","artifact":"altairsim-linux-x86_64","binary":"build/altairsim"}'
-          macos='{"name":"macos-arm64","os":"macos-15","artifact":"altairsim-macos-arm64","binary":"build/altairsim"}'
-          windows='{"name":"windows-x86_64","os":"windows-2025-vs2026","artifact":"altairsim-windows-x86_64","binary":"build/altairsim.exe"}'
-          full="{\"include\":[$linux,$macos,$windows]}"
-          linuxonly="{\"include\":[$linux]}"
+          #
+          # Each leg also gets a "test" flag, added below: false means build only.
+          linux='"name":"linux-x86_64","os":"ubuntu-latest","artifact":"altairsim-linux-x86_64","binary":"build/altairsim"'
+          macos='"name":"macos-arm64","os":"macos-15","artifact":"altairsim-macos-arm64","binary":"build/altairsim"'
+          windows='"name":"windows-x86_64","os":"windows-2025-vs2026","artifact":"altairsim-windows-x86_64","binary":"build/altairsim.exe"'
 
-          # What kind of change? The path rule lives in tools/ci-changed-code.sh (docs, code or
-          # core), so it can be run against any commit locally.
+          # What kind of change? The path rule lives in tools/ci-changed-code.sh (docs, code,
+          # core or windows), so it can be run against any commit locally.
           #   - a PR: everything the PR adds to its base.
           #   - a pushed merge: what the merge added to master, HEAD^1..HEAD. A docs PR cut from
           #     an old master is still docs this way, because master already has the rest.
@@ -125,29 +134,37 @@ jobs:
           # empty -- so hand over the one-leg one. A code merge is never skipped: its PR may have
           # built Linux only, and the master run is what refreshes master's compiler cache.
           #
-          # A core merge of such a tree is not skipped either, but it builds only: its PR ran the
-          # suite on all three platforms, so the build job leaves out the tests and the binary
-          # upload and keeps the build, which saves the cache (issue #641).
+          # A core merge of such a tree is not skipped either, but a leg that its PR ran builds
+          # only: the build saves the cache, and the tests would repeat (issue #641). A core PR
+          # ran Linux and macOS. Only a windows PR ran Windows too, so after a core merge the
+          # Windows leg is the first test on that platform and it keeps its tests.
           tested=false
-          build_only=false
+          test_unix=true
+          test_windows=true
           if [ "$level" = "docs" ]; then
             tested=$(bash tools/ci-merge-already-tested.sh "$event")
-          elif [ "$level" = "core" ]; then
-            build_only=$(bash tools/ci-merge-already-tested.sh "$event")
+          elif [ "$level" = "core" ] || [ "$level" = "windows" ]; then
+            if [ "$(bash tools/ci-merge-already-tested.sh "$event")" = "true" ]; then
+              test_unix=false
+              [ "$level" = "core" ] || test_windows=false
+            fi
           fi
           echo "tested=$tested" >> "$GITHUB_OUTPUT"
-          echo "build_only=$build_only" >> "$GITHUB_OUTPUT"
-          if [ "$build_only" = "true" ]; then
-            echo "core merge of a tree its PR already tested -- build only, no tests"
-          fi
 
-          if [ "$level" = "core" ] || { [ "$event" != "pull_request" ] && [ "$level" = "code" ]; }; then
-            echo "$level change on $event -- Linux, macOS and Windows"
-            echo "matrix=$full" >> "$GITHUB_OUTPUT"
-          else
-            echo "$level change on $event -- Linux only (master builds all three after a code merge)"
-            echo "matrix=$linuxonly" >> "$GITHUB_OUTPUT"
+          legs="{$linux,\"test\":$test_unix}"
+          names="Linux (tests: $test_unix)"
+          if [ "$level" = "core" ] || [ "$level" = "windows" ] ||
+             { [ "$event" != "pull_request" ] && [ "$level" = "code" ]; }; then
+            legs="$legs,{$macos,\"test\":$test_unix}"
+            names="$names, macOS (tests: $test_unix)"
           fi
+          if [ "$level" = "windows" ] ||
+             { [ "$event" != "pull_request" ] && [ "$level" != "docs" ]; }; then
+            legs="$legs,{$windows,\"test\":$test_windows}"
+            names="$names, Windows (tests: $test_windows)"
+          fi
+          echo "$level change on $event -- $names"
+          echo "matrix={\"include\":[$legs]}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: scope
@@ -174,10 +191,9 @@ jobs:
     # every new PR starts cold.
     env:
       SCCACHE_CACHE_SIZE: 1G
-    # All legs that run are required to pass. Windows was advisory (continue-on-error) while
-    # src/platform/win32/ was being brought up; it now compiles, links, and passes the full
-    # suite on MSVC, so a Windows regression blocks a PR like any other. fail-fast is off so
-    # one platform's failure does not cancel the others.
+    # All legs that run are required to pass, and none is advisory (continue-on-error): a Windows
+    # failure on master must show as a red run, or nobody fixes it before the release. fail-fast
+    # is off so one platform's failure does not cancel the others.
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
@@ -349,14 +365,15 @@ jobs:
       # test that fails only when run beside others has a real bug, and gets it fixed -- never
       # RUN_SERIAL to hide it.
       #
-      # NOT ON A BUILD-ONLY RUN (see the scope job): the PR run passed this suite on this
-      # platform with the same files, and it holds the binary.
+      # NOT ON A BUILD-ONLY LEG (see the scope job): the PR run passed this suite on this
+      # platform with the same files.
       - name: Test (fast)
-        if: needs.scope.outputs.build_only != 'true'
+        if: matrix.test
         run: ctest --test-dir build -C Release -LE slow --output-on-failure --parallel 4
 
+      # On every leg, tested here or on the PR, so a master run after a code merge always holds
+      # all three binaries (tools/fetch-ci-binaries.sh). A core PR has no Windows one.
       - name: Upload binary
-        if: needs.scope.outputs.build_only != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}

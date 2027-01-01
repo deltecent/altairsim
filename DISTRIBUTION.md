@@ -299,9 +299,9 @@ writes backslash separators that Unix `unzip` cannot extract.
 
 ### 4.4 Windows: MSVC, and only MSVC
 
-**MSVC is the only supported Windows toolchain.** It is what the Windows CI leg builds on every
-push, and what `src/platform/win32/` is proven against. **Specifically Visual Studio 2026**, the
-one on CI's image, so a release is built by the compiler every PR is checked with. Name the
+**MSVC is the only supported Windows toolchain.** It is what the Windows CI leg builds after
+every code merge, and what `src/platform/win32/` is proven against. **Specifically Visual Studio
+2026**, the one on CI's image, so a release is built by the compiler that CI checks with. Name the
 generator (`-G "Visual Studio 18 2026"`): without it CMake picks the newest Visual Studio *it*
 knows, and an old CMake builds with 2022 without a word.
 
@@ -366,8 +366,10 @@ The `release-coordinator` skill has the commands. Steps 1–4 can be done ahead 
    them as *"Rebuild the PDFs for `<sha>`"*. **Tag that commit**, not the merge, or the tagged
    tree carries a stale manual. The manual goes to `build-package.sh` with `--pdf`; the
    changelog, monitor and debugger PDFs are copied straight from the tagged tree.
-3. **Preflight, then tag and push.** Run `tools/release-drive.sh preflight` at the commit
-   that you will tag. It builds a package of HEAD in a temporary clone on the coordinator and
+3. **Check the Windows CI leg, preflight, then tag and push.** The `CI` run on `master` for the
+   last code merge in the release must be green on Windows. A PR does not build on Windows, so
+   this is the one place that waits for that leg. Then run `tools/release-drive.sh preflight` at
+   the commit that you will tag. It builds a package of HEAD in a temporary clone on the coordinator and
    runs §7 on it. Next, it resets each worker's checkout and proves that the worker can `scp` a
    file to the coordinator's `dist/`. On each Mac it makes a test signature, which must finish
    in 60 seconds: in 1.4.0 a keychain that asked "allow codesign?" passed the other checks and

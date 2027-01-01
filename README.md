@@ -60,7 +60,7 @@ stays optional; add `--with-sdl` to link a private static SDL3 and get a window.
 > is nothing else to install. To build it yourself, see
 > [`docs/building-windows.md`](docs/building-windows.md) and the other build documents.
 
-**CI runs the suite on every push.** GitHub Actions builds `altairsim` and runs the tests on all three platforms — Linux, macOS, and Windows are each a required check, each configured with `-Werror`/`/WX` so a warning on any toolchain reds the PR. The tests below are the same ones; you can run them yourself with `ctest`.
+**CI runs the suite on every push.** GitHub Actions builds `altairsim` and runs the tests on Linux for every pull request, and on macOS too when the change is in the core. After a code merge it builds all three platforms — Linux, macOS, and Windows. Each build uses `-Werror` or `/WX`, so a warning fails it, and a release needs all three green. The tests below are the same ones; you can run them yourself with `ctest`.
 
 ## What is in the box
 

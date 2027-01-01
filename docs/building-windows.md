@@ -37,9 +37,9 @@ compiler:
 | **Build Tools for Visual Studio 2026** | Command-line MSVC toolchain, **no IDE** — all you need to build from CMake | Free, no conditions |
 | **Visual Studio Community 2026** | Full IDE + the same MSVC compiler | Free for individuals, open source, and small orgs |
 
-**Visual Studio 2026, not 2022 (since 2026-09-21).** CI builds every PR on GitHub's
+**Visual Studio 2026, not 2022 (since 2026-09-21).** CI's Windows leg runs on GitHub's
 `windows-2025-vs2026` image, and the release is built with the same Visual Studio, so what ships
-comes from the compiler every PR was checked with. When they differed, a warning that only 2022's
+comes from the compiler that CI checks with. That leg runs on `master` after every code merge. When they differed, a warning that only 2022's
 compiler reports got through CI. VS 2022 still compiles the tree, but it is no longer what anything
 here is checked with. If both are installed, make sure the build uses 2026's (§2).
 

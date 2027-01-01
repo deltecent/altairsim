@@ -3,9 +3,10 @@
 # What kind of change is this, between <base> and HEAD? Prints one word on stdout, and the
 # path that decided it goes to stderr so it lands in the run log:
 #
-#   docs   documentation only                         -- the Linux leg is enough
-#   code   code, but none of it core                  -- the Linux leg on a PR
-#   core   something every platform can see differently -- all three legs
+#   docs      documentation only                           -- the Linux leg is enough
+#   code      code, but none of it core                    -- the Linux leg on a PR
+#   core      something the platforms can see differently  -- Linux and macOS on a PR
+#   windows   the Windows platform layer, src/platform/win32/ -- all three on a PR
 #
 #   usage: bash tools/ci-changed-code.sh <base-commit>
 #
@@ -38,6 +39,10 @@
 # macOS leg compiles), config, util, src/main.cpp, the build (CMakeLists.txt, cmake/), the
 # workflows and the CI scripts. AN UNRECOGNIZED PATH IS CORE, so a new directory is never built
 # on fewer platforms than it needs.
+#
+# WINDOWS = src/platform/win32/, the one directory that only MSVC compiles. It is the only change
+# a PR builds on Windows. That leg was the last to finish in 43 of 68 three-leg runs, and it was
+# never the only one to fail, so every other PR leaves it to the run on master after the merge.
 #
 # ADDING A BOARD EDITS CMakeLists.txt, AND THAT ALONE DOES NOT MAKE IT CORE. Sources are listed,
 # not globbed, so every new board adds lines there -- its source under src/boards/, its unit
@@ -80,6 +85,10 @@ while IFS= read -r f; do
     case "$f" in
         docs/*|reference/*|.claude/*|LICENSE) continue ;;  # documentation
         */README.md) continue ;;          # a directory's README, at any depth, is documentation
+        src/platform/win32/*)             # only MSVC compiles this; nothing outranks it
+            echo "ci-changed-code: $f changed since $short -- windows" >&2
+            echo windows
+            exit 0 ;;
         tools/ci-*) ;;                    # the CI scripts are core -- they decide what CI builds
         CMakeLists.txt)                   # core, unless it only lists a new non-core source
             if cmake_lists_only_noncore; then
@@ -92,12 +101,12 @@ while IFS= read -r f; do
         *.md) continue ;;                 # a top-level .md (README, DESIGN) is documentation
         *) ;;                             # anything else is core
     esac
-    echo "ci-changed-code: $f changed since $short -- core" >&2
-    echo core
-    exit 0
+    # Core. Keep reading: a later path can still be the Windows platform layer.
+    if [ "$level" != core ]; then level=core; why="$f"; fi
 done < <(git diff --name-only "$base" HEAD)
 
 case "$level" in
+    core) echo "ci-changed-code: $why changed since $short -- core" >&2 ;;
     code) echo "ci-changed-code: $why changed since $short -- code, nothing core" >&2 ;;
     docs) echo "ci-changed-code: documentation only since $short" >&2 ;;
 esac

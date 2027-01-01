@@ -58,7 +58,21 @@ is a different document.
 
 ## 2a. Preflight, before the tag
 
-Run it with this checkout at the commit that you will tag:
+**First, the Windows leg of CI must be green.** No PR waits for it, so this is the check that
+stops a release with a Windows failure. Find the `CI` run of the version-bump merge. If another
+code merge landed after it and is in the commit that you will tag, use the run of that merge:
+
+```sh
+gh run list --workflow=ci.yml --branch master -L 10 --json databaseId,headSha,displayTitle
+gh run watch <id> --interval 20 --exit-status
+gh run view <id> --json jobs --jq '.jobs[] | .name + " " + (.conclusion // "")'
+```
+
+**CHECK that `linux-x86_64`, `macos-arm64` and `windows-x86_64` each say `success`.** **STOP if
+one does not, or if there is no `windows-x86_64` line.** The fix goes through `work-task` and
+`ship-change`, and then this step starts again with the run of that merge.
+
+Then run the preflight with this checkout at the commit that you will tag:
 
 ```sh
 tools/release-drive.sh preflight

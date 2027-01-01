@@ -41,8 +41,8 @@ CI builds the PDFs and commits them. If you run `build-docs.sh`, restore the PDF
 
 | File | What it does |
 |---|---|
-| `ci-changed-code.sh` | Tells CI if a change is documentation, code or core. A PR runs all three platforms only for a core change. |
-| `ci-merge-already-tested.sh` | Tells CI if the tree of a merge was already tested. A documentation merge is then skipped; a core merge builds without the tests. |
+| `ci-changed-code.sh` | Tells CI if a change is documentation, code, core or the Windows platform layer. A PR runs on Linux and macOS for a core change, and on Windows only for a change in `src/platform/win32/`. |
+| `ci-merge-already-tested.sh` | Tells CI if the tree of a merge was already tested. A documentation merge is then skipped; a core merge builds without the tests on the platforms that the PR ran. |
 | `ci-apt-install.sh` | Installs packages on a Linux runner with a timeout. |
 | `fetch-ci-binaries.sh` | Waits for a CI run, then downloads the binaries it built into `artifacts/`. |
 

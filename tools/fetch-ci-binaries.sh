@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Wait for CI, then put the three platform binaries it built into ./artifacts.
+# Wait for CI, then put the platform binaries it built into ./artifacts.
 #
 #   usage: tools/fetch-ci-binaries.sh [PR-number | run-id]
 #
@@ -14,8 +14,9 @@
 #
 # THE POINT OF WAITING. `gh run watch --exit-status` fails when CI fails, so this script
 # cannot hand you binaries from a red run -- and the download is a natural gate before
-# `gh pr merge`: if it printed three files, the code that produced them passed on three
-# platforms. It does not merge for you. Deciding to merge stays a person's job.
+# `gh pr merge`: each file it printed is a platform that the code passed on. A PR builds only the
+# platforms it needs (see ci.yml), and a master run after a code merge builds all three. It does
+# not merge for you. Deciding to merge stays a person's job.
 #
 # ./artifacts IS SCRATCH. It is .gitignore'd, it is overwritten on every fetch, and
 # nothing in the build or the test suite reads from it. These are the binaries CI built,
@@ -72,12 +73,11 @@ gh run watch "$run" --exit-status
 # binary at all, because it looks exactly like a current one.
 rm -rf "$OUT"
 
-# A GREEN RUN WITH NO BINARIES IS A MERGE CI DID NOT TEST AGAIN. When a merge to master changes
-# no files (tools/ci-merge-already-tested.sh), ci.yml skips the build for a documentation merge
-# and builds without uploading for a core merge: the PR's run already built those exact bytes,
-# and it holds the binary.
+# A GREEN RUN WITH NO BINARIES IS A DOCUMENTATION MERGE THAT CI DID NOT BUILD AGAIN. When one
+# changes no files (tools/ci-merge-already-tested.sh), ci.yml skips the build: the PR's run
+# already built those exact bytes, and it holds the binary.
 if [ "$(gh api "repos/{owner}/{repo}/actions/runs/$run/artifacts" -q .total_count)" = "0" ]; then
-    echo "fetch-ci-binaries: run $run uploaded no binaries -- a merge whose tree its PR run already" >&2
+    echo "fetch-ci-binaries: run $run uploaded no binaries -- a documentation merge whose tree its PR run already" >&2
     echo "  tested. Fetch from that PR instead: tools/fetch-ci-binaries.sh <PR-number>" >&2
     exit 1
 fi
