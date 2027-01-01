@@ -127,6 +127,10 @@ every bus cycle, such as `tarbell`, gains less.
   of a machine with other boards, but `RESTORE` restores the boards that match. It now says that `BREAK
   MEM` or `BREAK IO` with an `IF` stops after the access. New samples show `HISTORY` and `SET BUS
   UNCLAIMED`.
+- The User Manual now says that the `startup` list of a machine file can run programs on your computer.
+  For example, `startup = ["!ls"]` runs `ls` when the file loads. The manual also agrees with the
+  program again. `UNCLAIMED=WARN` prints its warnings when the run stops, and `CONFIG LOAD` loses the
+  memory. The MCP chapter says how a `run` stops, and that `RUN` in the `monitor` tool only sets the PC.
 
 ## 1.5.0
 

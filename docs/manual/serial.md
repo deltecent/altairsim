@@ -824,8 +824,9 @@ the fault in the wrong place.
 
 ## The console settings change bytes, and a line does not
 
-**The console settings are the only part of the program that changes a byte. Every serial line
-is 8-bit clean.** No board has a setting that clears a bit.
+**The console settings, and the same settings of the terminal window, are the only part of the
+program that changes a byte. Every serial line is 8-bit clean.** No board has a setting that clears
+a bit.
 
 | Setting | What it does |
 |---|---|

@@ -120,9 +120,8 @@ altairsim> MOUNT dsk0:drive0 file.dsk WP
 
 `WP` refuses every write at the controller, so your file is safe whatever the guest does. Use it
 for a disk that you only want to **read**. The guest is never told that the disk is
-write-protected. The controller has no bit for it, and CP/M has no error for it. For this
-reason, a program that tries to write to a `WP` disk does not fail in a controlled way. The
-disks chapter tells you why.
+write-protected. The controller has no bit for it, and CP/M has no error for it. CP/M reports
+`Bad Sector` when a program writes to a `WP` disk. The disks chapter tells you why.
 
 The other answer is to copy the folder. It has a machine file and an image in it, and it boots
 from any place:
@@ -163,6 +162,9 @@ altairsim> CONSOLE strip7out=on
 The real Teletype ignored bit 7 and printed the `E`. `strip7out` makes your terminal do the
 same. The serial chapter tells you why the fix belongs on the console, and **never** on the
 board.
+
+If the guest prints in a terminal window, type `SET TERMINAL strip7out=on`. That window has its own
+settings.
 
 ## Nothing appears when I type, or the guest does not see my keys
 
@@ -251,19 +253,27 @@ altairsim> WHO IO 10
 
 A **hang** can have the same cause. A machine that you built yourself starts, prints nothing,
 and never returns. It reads a port for a board that is not there, and gets `FF` forever. Tell
-the bus to report it:
+the bus to stop the machine when this occurs. In this example, the guest reads port `50`:
 
 ```
-altairsim> SET BUS UNCLAIMED=WARN
-bus: unclaimed=WARN
-altairsim> RUN
-warning: IN 10 -> FF at PC=0043: no board decodes port 0x10. it floated to 0xFF.
+altairsim> SET BUS UNCLAIMED=HALT
+bus: unclaimed=HALT
+altairsim> RUN 0
+[console -- ^E returns to the monitor]
+
+stopped: IN from port 0x50, which no board decodes -- see the warning below. RUN resumes.
+1 instructions, 10 T-states.
+warning: IN 50 -> FF at PC=0000: no board decodes port 0x50. it floated to 0xFF.
+C0Z0M0E0I0 A=FF BC=0000 DE=0000 HL=0000 SP=0000 IE=0 PC=0002  JMP 0000
 ```
 
-`WARN` prints the port and the address of the instruction, and the machine continues. `HALT`
-stops the machine at that instruction, so that `REGS` and `DUMP` show it as it stopped. The
-setting watches I/O only, because a program often reads memory where nothing is. It reports each
-missing port once in each run. The default is `SILENT`. Turn it on when you need it.
+- **`HALT` stops the machine after the instruction.** The warning gives the address of the
+  instruction, and the `PC` in the last line is the address of the next one.
+- **`WARN` lets the machine continue.** The program prints the warnings when the run stops. If the
+  guest hangs, press `Ctrl-E` to see them.
+- **The setting watches I/O only**, because a program often reads memory where nothing is.
+- **It reports each missing port once in each run**, and it reports an `IN` and an `OUT` separately.
+- **The default is `SILENT`.** Turn the setting on when you need it.
 
 ## `RESET` did not clear memory
 
@@ -273,8 +283,9 @@ It is not supposed to.
 address zero, and the boards go back to their power-on state. RAM keeps its contents. The real
 machine did not clear it, and the program does not clear it.
 
-**Only `POWER` loses memory.** That is the difference between pressing a button and pulling the
-plug, and the program keeps that difference.
+**To clear the memory of this machine, type `POWER`.** That is the difference between pressing a
+button and pulling the plug, and the program keeps that difference. `CONFIG LOAD` and `MACHINE`
+also lose the memory, because they replace the machine with a different one.
 
 ## macOS refuses to run the program
 

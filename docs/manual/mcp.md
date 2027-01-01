@@ -34,12 +34,16 @@ claude mcp list                       # confirm it registered and is reachable
 
 **Claude Desktop, or any client that reads a JSON configuration**, needs an `mcpServers` entry
 with the command and its arguments. A `cwd` sets the working folder, because a desktop
-application has no shell to get one from:
+application has no shell to get one from. Give the full path of a machine file:
 
 ```json
 {
   "mcpServers": {
-    "altairsim": { "command": "altairsim", "args": ["<machine>", "--mcp"] }
+    "altairsim": {
+      "command": "altairsim",
+      "args": ["/full/path/to/my-project/cpm-ai.toml", "--mcp"],
+      "cwd": "/full/path/to/my-project"
+    }
   }
 }
 ```
@@ -74,8 +78,8 @@ program, `HELLO.ASM`, with one bug in it. Its README has the steps. In short:
 2. Start your assistant in the same folder, and give it the job in one sentence:
 
    > *Using the altairsim MCP tools, boot the CP/M machine and assemble and run HELLO.ASM off
-   its > disk. It should print HELLO, WORLD. If it does not, debug it in the simulator and fix
-   the > source.*
+   > its disk. It should print HELLO, WORLD. If it does not, debug it in the simulator and fix
+   > the source.*
 
 The assistant boots the machine, assembles and runs the program, sees the wrong output, steps
 through the loop to find the fault, corrects the source and assembles it again. It does all of
@@ -103,6 +107,21 @@ wildcard:
 $ altairsim examples/cpm/cpm22-buffered.toml --mcp --mirror 'socket:2323?ro'
 ```
 
+Without the quotes, the shell tries to find a file called `socket:2323?ro`, and fails before
+`altairsim` sees it. (zsh reports `no matches found`.)
+
+One watcher can connect at a time. If the program cannot open the mirror, for example because
+another program uses the port, it prints a message to stderr, and the session starts without the
+mirror.
+
+### Take over the console
+
+After a `run`, the guest stops until the assistant runs it again. A character that you type
+while the guest is stopped waits on the line. To take over the console, ask the assistant to
+**`start`** the guest. After `start`, the guest runs all the time, as it does after `RUN` at the
+monitor, and it answers what you type at once. The assistant can still use its other tools. The
+guest runs until the assistant uses `stop`.
+
 ### A watcher that connects again
 
 `nc` and `telnet` stop each time the assistant starts the simulator again, and Windows installs
@@ -116,9 +135,8 @@ again after the simulator starts again. With no argument it watches `localhost:2
 port, or a host and a port, to watch a different mirror. `tools/README.pdf` gives the commands,
 and tells you how to let Windows run the script.
 
-The scripts only watch. They do not send the keys that you type. One watcher can connect at a
-time. The guest prints only while it runs. Until then, the script shows `Connected` and nothing
-more.
+The scripts only watch. They do not send the keys that you type. The guest prints only while it
+runs. Until then, the script shows `Connected` and nothing more.
 
 ### A mirror for a terminal program: `--mirror pty`
 
@@ -151,15 +169,6 @@ watch-only, with quotes as for a socket: `--mirror 'pty?ro'`.
 When no program has the name open, the mirror discards what the guest prints. You see the
 output from the time that you open it. Windows has no pseudo-terminal, and `--mirror pty` is
 refused there. Use `--mirror socket:PORT`.
-
-Without the quotes, the shell tries to find a file called `socket:2323?ro`, and fails before
-`altairsim` sees it. (zsh reports `no matches found`.) One watcher can connect at a time.
-
-After a `run`, the guest stops until the assistant runs it again. A character that you type
-while the guest is stopped waits on the line. To take over the console, ask the assistant to
-**`start`** the guest. After `start`, the guest runs all the time, as it does after `RUN` at the
-monitor, and it answers what you type at once. The assistant can still use its other tools. The
-guest runs until the assistant uses `stop`.
 
 ### A mirror for a hardware terminal: `--mirror serial:DEVICE`
 
@@ -303,7 +312,8 @@ assistant first tries the way that it has seen most often, even when the files i
 say something else. For example, when you ask it to get a program onto a disk, it tries a host
 tool such as `cpmtools`. That tool does not understand the hard-sectored disks of the Altair.
 The way that works is to build inside the machine over the host bridge, as
-`skills/altairsim-cpm-build/SKILL.md` says. The longer a session runs, the more the assistant goes back to the common way.
+`skills/altairsim-cpm-build/SKILL.md` says. The longer a session runs, the more the assistant goes
+back to the common way.
 
 For this reason:
 
@@ -342,7 +352,9 @@ The tools let an assistant operate the whole machine:
 - Mount a disk or a tape, and connect a serial line to an endpoint.
 - Make a sector of a disk bad, to test the retry code of a guest. The tools `disk_fault_add`,
   `disk_fault_list` and `disk_fault_clear` do what `FAULT` does at the monitor.
-- Examine, deposit, fill, search, save and disassemble memory.
+- Examine, deposit, fill, search and disassemble memory. Load memory from a file, and save it to a
+  file.
+- Reset the machine, or turn its power off and on.
 - Run the machine, type at its console and read what it prints.
 - Start the machine and let it run between tool calls, for example to run a server on the guest,
   or two machines that talk to each other. Then stop it.
@@ -350,9 +362,12 @@ The tools let an assistant operate the whole machine:
 - Save the state of the whole machine in a snapshot, and restore it.
 
 When no tool does what it needs, such as a conditional breakpoint or an octal listing, the
-`monitor` tool runs any monitor command and returns its text. The tool
-refuses a `!` command, because the output of a host shell command would go between the server's
-messages.
+`monitor` tool runs any monitor command and returns its text. Two commands are different there:
+
+- **`RUN` sets the PC and returns.** The guest runs when the assistant uses the `run` or the `start`
+  tool.
+- **A `!` command is refused**, because the output of a host shell command would go between the
+  server's messages.
 
 This manual has no tool reference, because the server describes its own tools. `tools/list`
 returns every tool, and `board_types` returns every board type. Their answers always match your
@@ -378,8 +393,9 @@ are the most important:
   in the monitor. To take the console back after you connect its unit to another endpoint,
   such as `pty`, connect the unit to `console` again. The server writes only JSON-RPC to
   stdout.
-- A `run` **never blocks**. It stops when `until` matches, when the guest waits at a prompt, or
-  at `timeout_ms`. `timeout_ms` is a limit, not a wait.
+- A `run` **never blocks**. It stops when `until` matches, when the guest waits at a prompt, at a
+  `HLT`, at a breakpoint, or at `timeout_ms`. The `stopped` field gives the reason. `timeout_ms` is
+  a limit, not a wait.
 - `stop_at` stops a `run` when the PC gets to an address. The instruction at that address does
   not run. The reply gives `stopped` as `stop-at`. The stop is for that one `run` only. It is
   not a breakpoint, and `BREAK` does not list it. If the PC is already at the address, the
