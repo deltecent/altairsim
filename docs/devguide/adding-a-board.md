@@ -106,9 +106,10 @@ void power() override      { latch_ = 0; }
 ```
 
 These are **two different events** and a board is entitled to treat them differently.
-`Reset::Bus` is the RESET* line — the button on the panel. `Reset::PowerOn` is the power
-coming up, and it is the only thing that loses RAM. For our lamps they mean the same thing:
-the lights go out. For a memory board they emphatically do not.
+`reset()` is a signal on the bus. `Reset::Bus` is the RESET* line, the button on the panel.
+`Reset::PowerOn` is POC*, which the power supply pulses. Neither one clears RAM. `power()` is the
+power itself coming on, and it is the only thing that loses RAM. For our lamps they mean the same
+thing: the lights go out. For a memory board they emphatically do not.
 
 ### Its state — SNAPSHOT and RESTORE
 
@@ -129,7 +130,7 @@ void deserialize(StateReader& r) override {
 
 `StateWriter`/`StateReader` (`core/statefile.h`) are explicit and little-endian — `u8`,
 `u16`, `u32`, `u64`, `boolean`, `str`, `blob`, and `raw` for a fixed array — so a snapshot
-reads back byte-for-byte on every target. Three rules decide what goes in:
+reads back byte-for-byte on every target. These rules decide what goes in:
 
 - **Write runtime state, not configuration.** A snapshot is RESTOREd into a machine built
   from the same machine file, so your straps (the port, a baud rate, a jumper) are already
@@ -187,7 +188,7 @@ registration call, and nowhere else to declare anything. `SET`, `SHOW`, the TOML
 `CONFIG SAVE`, the MCP tool schemas, tab completion, and the User Manual's generated board
 reference are all written **once**, against this, and know nothing about any particular board.
 
-Two details worth stealing:
+Details to copy:
 
 - **`radix = 16`**, because a port is a thing the processor can see. On the wire → hex; never
   on the wire → decimal. Get this wrong and `port = 10` in a machine file quietly means ten
@@ -297,10 +298,11 @@ altairsim> BOARDS ADD lamp lamp0
 lamp0: lamp added
 
 altairsim> WHO IO FF
+port FF IN:  fp0
 port FF OUT: lamp0
 ```
 
-It said `nobody` an hour ago. Now light the lamps:
+The `OUT` line said `nobody` before. Now light the lamps:
 
 ```
 altairsim> OUT FF 55
@@ -474,10 +476,19 @@ let the store move, also not in `deserialize()`: copy the bytes into the store t
 A board that watches every cycle makes the whole machine slower. If the board needs only the last
 cycle of a run slice, return true from `snoopsLastCycleOnly()`. `FrontPanelBoard` is the example.
 
+To tell an opcode fetch or a DMA cycle from a data read, see "Which cycle is this?" in
+[Theory of operation](theory.md#which-cycle-is-this). The North Star FPB-A is the example.
+
 ### Regenerate the reference, ship a machine, and mind the two unguarded docs
 
-Three loose ends after the board itself compiles:
+More work after the board itself compiles:
 
+- **The source files.** Add the `.cpp` to `altair_core` and the test to `altair_tests`, both in
+  `CMakeLists.txt`.
+- **The test suite.** Declare `void test_<board>();` in `tests/test.h`, and add its row to the table
+  in `tests/main.cpp`. A suite with no row never runs.
+- **The board's category.** Add the type to `boardCategory()` in `tools/gen-reference.cpp`. Without
+  it, the reference does not build: `board 'lamp' has no category -- add it to boardCategory()`.
 - **The generated board reference.** After editing `registry.cpp`, `commands.cpp`, or a machine
   file, regenerate `docs/manual/ref/*.md` — `cmake --build build --target docs-reference` — and
   commit the result. A ctest byte-diffs the committed files and goes red until you do. **Edit
@@ -488,8 +499,7 @@ Three loose ends after the board itself compiles:
   (`docs/manual/boards.md`) and the changelog's `Unreleased` section are *not* test-enforced —
   the manual guard only checks self-containment and `ORDER` membership, nothing checks that the
   prose lists every registered board. The authoritative list is `registry.cpp`'s `boardTypes()`;
-  the generated `ref/boards.md` is guarded, but the hand-written chapter is not, and it once
-  drifted nine boards behind before anyone noticed.
+  the generated `ref/boards.md` is guarded, but the hand-written chapter is not.
 
 > **When you add a board, update the prose chapter and add an `Unreleased` changelog line by
 > hand. No build will remind you.** A release removes the `## Unreleased` header, so add it
@@ -508,6 +518,10 @@ Our board answers a cycle. A more interesting one **asks for something**:
   could move.** A needless call costs a virtual call. A missing one hangs the guest forever.
 - **Time.** A board with a deadline uses the `Clock` it was handed. A UART absolutely needs
   one: transmit-buffer-empty is a deadline, not a flag.
+  [Theory of operation](theory.md#clock--emulated-time) has the conversions, and says which boards
+  count real time instead.
+- **The bus itself.** A board that does DMA overrides `requestsBus()` and `busMaster()`, and calls
+  `holdChanged()`. See [Theory of operation](theory.md#dma--a-board-that-asks-for-the-bus).
 - **The outside world.** Anything that talks to a socket, a file or a keyboard does it in
   `pump()` — **never inside a bus cycle**. That seam is what keeps `read()` and `write()` pure
   computation over state, and it is what a deterministic replay would be built on. The

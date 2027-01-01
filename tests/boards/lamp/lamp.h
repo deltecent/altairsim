@@ -9,7 +9,7 @@
 //
 // IT IS NOT IN THE SHIPPING REGISTRY, AND THAT IS THE POINT.
 //
-// Every type in `BOARDS TYPES` is hardware somebody could buy in 1976 -- except the Host
+// Every type in `SHOW BOARDS` is hardware somebody could buy in 1976 -- except the Host
 // Bridge, which earns its place by doing real work and says in its own blurb that it is
 // ours. A lamp latch does no work. It exists to be read about. Putting it in the registry
 // would also spoil the tutorial's last step, which is "now add one line to
@@ -32,13 +32,14 @@
 // sit on the same port number and do not contend, and the machine will tell you so:
 //
 //     altairsim> WHO IO FF
-//     port FF IN:  fp0    (the SENSE switches)
-//     port FF OUT: lamp0  (lamp latch -- D0..D7)
+//     port FF IN:  fp0
+//     port FF OUT: lamp0
 //
 // That is the lesson the card is really for. THE BUS ROUTES BY CYCLE TYPE, NOT JUST BY
 // ADDRESS -- and a board that decodes on the address alone would have broken the panel.
 
 #include "core/board.h"
+#include "core/statefile.h"
 
 namespace altair {
 
@@ -73,6 +74,19 @@ public:
     // thing -- the lamps go out -- but a memory card, for one, must not confuse them.
     void reset(Reset) override { latch_ = 0; }
     void power() override { latch_ = 0; }
+
+    // ---- SNAPSHOT and RESTORE ---------------------------------------------------
+    //
+    // The latch is state, so it travels. The port is a strap: the machine file already
+    // gave it to the board that RESTORE fills in, so it is not written here.
+    void serialize(StateWriter& w) const override {
+        Board::serialize(w);
+        w.u8(latch_);
+    }
+    void deserialize(StateReader& r) override {
+        Board::deserialize(r);
+        latch_ = r.u8();
+    }
 
     // ---- Reflection -------------------------------------------------------------
     //

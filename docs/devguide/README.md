@@ -15,6 +15,11 @@ board without the source in front of you.
 | [Theory of operation](theory.md) | The bus, boards, memory, I/O, interrupts and reset. |
 | [Writing a board](adding-a-board.md) | A board at port FFh, end to end — and it compiles. |
 | [Writing a video board](video-board.md) | The nine questions, the three gates, the one `acquire()` call, and proving a picture with no window. CADzilla is the example. |
+| [Serial I/O](serial-io.md) | The board, the line and the endpoint, and where each setting belongs. |
+| [The terminal](terminal.md) | The terminal windows, and the escape sequences they answer. |
+| [Soft-sector floppy controllers](soft-sector-floppy.md) | The FD17xx chips, the disk image, and the faults a test can put in it. |
+| [Banked RAM](banked-ram.md) | The audit of bank switching against the real boards, and the `bankmem` board that came from it. |
+| [The PS2 loader](ps2-loader.md) | How MITS Programming System II loads its monitor from cassette. |
 | [Assembling a ROM](assembling-roms.md) | Turning a period `.ASM` listing into a built-in `.HEX` with M80/L80 inside the simulator. |
 | [Review comments](doc-review-comments.md) | Leaving `@claude` notes on a document and having them applied to the master. |
 
