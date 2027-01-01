@@ -1,0 +1,28 @@
+# An EDA Color Video & Sound board in an Altair, for the test of tools/record.cpp.
+#
+#     altair_record tone.toml 0100 1 out TONE.HEX
+#
+# No crystal is set, on purpose: the recorder must set one, or there is no sound.
+
+[machine]
+name = "tone"
+
+[[board]]
+type     = "8080"
+id       = "cpu0"
+clock_hz = 0
+
+[[board]]
+type = "edacvs"
+id   = "cvs0"
+port = 80
+
+[[board]]
+type = "memory"
+id   = "mem0"
+fill = "zero"
+
+  [[board.region]]
+  type = "ram"
+  at   = 0000
+  size = "32K"

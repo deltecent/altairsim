@@ -117,6 +117,7 @@ The palette RAM and the overlay registers stay separate, as they are in the part
 | `CMakeLists.txt` | the `.cpp`s in `altair_core`; the test in `altair_tests` |
 | `src/boards/registry.cpp` | `boardTypes()` and `makeBoard()` |
 | `src/main.cpp` **and** `tests/main.cpp` | `YourBoard::setDisplay(&g_display)` — miss the second and the board draws into nothing in every test |
+| `tools/record.cpp` | the same `setDisplay` line, so that the video recorder can record the board |
 | `tests/test.h`, `tests/main.cpp` | the suite's declaration and its table row |
 | `machines/<name>.toml` | a sample machine |
 | `docs/boards/<name>.md` | from `_TEMPLATE.md`; Limitations and Quirks are the load-bearing sections |

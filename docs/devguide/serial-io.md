@@ -504,7 +504,7 @@ The general playbook is `adding-a-board.md`; the serial-specific steps on top of
 3. **Expose one serial unit** per channel (`units()` → `UnitKind::Serial`), wire
    `connect`/`disconnect`/`unitStream`, and route `pump()` to the stream.
 4. **Install the resolver in both mains** — `src/main.cpp` and `tests/main.cpp` — via your
-   board's (or `Sio2Port`'s) `setResolver`.
+   board's (or `Sio2Port`'s) `setResolver`. Add the line to `tools/record.cpp` too.
 5. **If you touch a real serial port**, push `LineParams` through `setParams` on connect and on
    any baud change, and surface a refusal through `drainLog()`.
 6. **If you model real silicon**, put the chip in `src/chips/` from its data sheet, keep the

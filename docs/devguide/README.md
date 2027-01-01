@@ -21,6 +21,7 @@ board without the source in front of you.
 | [Banked RAM](banked-ram.md) | The audit of bank switching against the real boards, and the `bankmem` board that came from it. |
 | [The PS2 loader](ps2-loader.md) | How MITS Programming System II loads its monitor from cassette. |
 | [Assembling a ROM](assembling-roms.md) | Turning a period `.ASM` listing into a built-in `.HEX` with M80/L80 inside the simulator. |
+| [Recording a video](recording-video.md) | Recording the picture and the sound of a guest in files, with no window. |
 | [Review comments](doc-review-comments.md) | Leaving `@claude` notes on a document and having them applied to the master. |
 
 ## Where the rest of it lives
