@@ -54,6 +54,7 @@ CI builds the PDFs and commits them. If you run `build-docs.sh`, restore the PDF
 | `install-hostbridge-utils.sh` | Puts `R.COM`, `W.COM` and `HDIR.COM` on a CP/M disk image. |
 | `make-drawdemo-disk.sh` | Builds the CP/M disk that the CADzilla test boots. |
 | `tapetool.cpp` | Builds to `altair_tapetool`, which reads and writes cassette audio with no simulator attached. |
+| `record.cpp` | Builds to `altair_record`, which records the picture and the sound of a guest in files. See [Recording a video](../docs/devguide/recording-video.md). |
 
 ## Build helper
 

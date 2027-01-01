@@ -866,6 +866,11 @@ target_link_libraries(altair_genref PRIVATE altair_core)
 add_executable(altair_tapetool tools/tapetool.cpp)
 target_link_libraries(altair_tapetool PRIVATE altair_core)
 
+# record -- a guest's picture and sound to a file, with no window. Built here so that CI
+# compiles it: it wires every board, as src/main.cpp does. See tools/record.cpp.
+add_executable(altair_record tools/record.cpp)
+target_link_libraries(altair_record PRIVATE altair_core)
+
 add_custom_target(docs-reference
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_SOURCE_DIR}/docs/manual/ref"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_SOURCE_DIR}/docs/monitor/ref"
@@ -1198,6 +1203,16 @@ add_test(NAME acceptance-basic4k-wav
                  -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tape-acceptance
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/acceptance/basic4k-wav.cmake)
 set_tests_properties(acceptance-basic4k-wav PROPERTIES LABELS acceptance TIMEOUT 120)
+
+# The video recorder (tools/record.cpp): the number of frames, the times they are taken, the
+# sound, and that two runs are the same.
+add_test(NAME acceptance-record
+         COMMAND ${CMAKE_COMMAND}
+                 -DRECORD=$<TARGET_FILE:altair_record>
+                 -DSRC=${CMAKE_CURRENT_SOURCE_DIR}
+                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/record-acceptance
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/acceptance/record.cmake)
+set_tests_properties(acceptance-record PROPERTIES LABELS acceptance TIMEOUT 120)
 
 # ...and the same tape drive against the OTHER console card. 8K BASIC 3.2 wants an
 # 88-2SIO (a 6850, at 0x10) where 4K BASIC 3.1 wanted an 88-SIO (a COM2502, at 0), and

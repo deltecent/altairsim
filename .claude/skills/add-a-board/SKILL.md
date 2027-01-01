@@ -64,7 +64,8 @@ reads to decide a `HLT` has finished, so an idle card must let the machine stand
    that reds every CI leg, and the failure names a doc target, not your board.
 4. **The endpoint resolver, in BOTH composition roots** — `src/main.cpp` *and* `tests/main.cpp` —
    if the board has a line. Only `main.cpp` and every test that `CONNECT`s it gets a null
-   resolver and fails somewhere unhelpful.
+   resolver and fails somewhere unhelpful. Add the same line to `tools/record.cpp`, and a video
+   board's `setDisplay` line too, so that the video recorder can use the board.
 5. **Path as written.** Look through `resolvePath()`; **remember the spec the user typed**. Store
    the resolved path and `CONFIG SAVE` rebases it, then the next load rebases it again.
 6. **`tests/test_<board>.cpp`**, plus its `void test_<board>();` in `tests/test.h` and its row in

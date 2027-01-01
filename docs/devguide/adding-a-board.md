@@ -419,6 +419,9 @@ are the models). The trap is that this is wired at the **composition root**, and
 > to only `main.cpp` works in the running program and then every test that `CONNECT`s it gets a
 > null resolver and fails somewhere unhelpful. Copy the line into both.
 
+`tools/record.cpp`, the video recorder, has the same block. Add the line there too, or a machine
+with the board does not load in the recorder.
+
 ### Remember the path as written, not as resolved
 
 If your endpoint is a path (`file:`, a disk image), resolve it through the board's
