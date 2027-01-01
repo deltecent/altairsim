@@ -231,6 +231,11 @@ change when the guest writes a port. A board with a PROM that the guest can swit
 the PROM always. `SHOW BUS MAP` asks the bus which of those addresses the board answers now,
 and takes only the text from `memMap()`, so the board needs no code for that.
 
+If your board uses a range but does not drive each address in it, set `whole` in the `MapEntry`.
+`SHOW BUS MAP` then prints one row for the range. Without `whole`, it prints a row for each run of
+addresses that the board answers. The North Star FPB-A is the example: it drives only the odd
+addresses of its block.
+
 A board with a PROM, or with any memory that a read does not change, also gives `peek()`.
 Without it, `DISASM` shows `FF` there, and `HISTORY` decodes `FF`, while the processor reads the
 correct bytes. `NEXT` reads the `FF` as an `RST`, which is a call, and runs the guest. The MCP tool

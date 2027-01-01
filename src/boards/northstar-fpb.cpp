@@ -9,36 +9,37 @@ namespace altair {
 // ---------------------------------------------------------------------------
 // Bus: memory reads of xFF0-xFFF. reference/NorthStar FPB-A Manual.md §1, §2.
 // A1 is RESTART and A0 is DATAIN, from the schematic: see ALIASES in the header.
+//
+// Only A0 enables the board's drivers (schematic, p. 25), so the board answers only a
+// read with A0 set. RESTART alone, and A1 A0 = 00, drive nothing: the board does not
+// decode them, and the byte is the bus's. snoop() still sees them, and RESTART acts there.
 // ---------------------------------------------------------------------------
 bool NorthStarFpb::decodes(const BusCycle& c) const {
     if (!enabled_) return false;
-    return c.type == Cycle::MemRead && (c.addr & 0xFFF0) == base_;
+    return c.type == Cycle::MemRead && (c.addr & 0xFFF0) == base_ && isDatain(c.addr);
 }
 
-uint8_t NorthStarFpb::read(const BusCycle& c) {
-    // Only A0 enables the board's drivers (schematic, p. 25). The other reads, RESTART
-    // included, drive nothing, and read FF, as a bus with nothing driving it does. A read
-    // with A1 and A0 both set gives the response here, then restarts in snoop(), which
-    // the bus calls after read().
-    if (!isDatain(c.addr)) return 0xFF;
-
+uint8_t NorthStarFpb::read(const BusCycle&) {
+    // A read with A1 and A0 both set gives the response here, then restarts in snoop(),
+    // which the bus calls after read().
+    //
     // Before the answer, DATAIN is the "busy response": RD = 0, and the other bits are
     // not valid (§4.2). After the last result byte it is busy again until a RESTART.
-    if (phase_ != Phase::Done) return 0x00;
+    if (phase_ != Phase::Done) return kFpbBusy;
     const int n = fpbBytes(cmd_);
     if (out_ == 0) {
         out_ = 1;
         return (uint8_t)(kFpbReady | result_.flags);
     }
     if (out_ <= n) return result_.value[(size_t)(out_++ - 1)];
-    return 0x00;
+    return kFpbBusy;
 }
 
 void NorthStarFpb::snoop(const BusCycle& c) {
     if (c.type != Cycle::MemRead) return;
 
-    // A read of the board's own block: the board drove it, so it is no operand. RESTART
-    // starts a new operation from any state (GO forces the microprogram counter to 0).
+    // A read of the board's own block is no operand (see the header). RESTART starts
+    // a new operation from any state (GO forces the microprogram counter to 0).
     if ((c.addr & 0xFFF0) == base_) {
         if (isRestart(c.addr)) {
             phase_ = Phase::Intake;
@@ -206,7 +207,8 @@ std::vector<MapEntry> NorthStarFpb::memMap() const {
     return {
         {(uint32_t)base_, (uint32_t)(base_ + 0xF), "read",
          "FPB-A -- DATAIN at +1/5/9/D, RESTART at +2/6/A/E, both at +3/7/B/F; operands are "
-         "taken from data reads"},
+         "taken from data reads",
+         true},
     };
 }
 

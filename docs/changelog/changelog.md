@@ -131,6 +131,10 @@ every bus cycle, such as `tarbell`, gains less.
   the PROM. `NEXT` took the `FF` for a call. For example, `NEXT` at `0000` in the `tarbell` machine
   ran the guest, and now stops at `0002`. Under `--mcp`, `mem_save` wrote `FF` for the PROM, and
   `mem_search` did not find its bytes.
+- **The `fpb` board drives only the lines that the real FPB-A drives** (issue #1107). Before, a DATAIN
+  read of a busy board gave `00`, and now gives `7F`: the board pulls bit 7 low, and the other bits
+  float high. `FPBASIC` tests only bit 7, so it works as before. The board also answered a RESTART
+  read itself. Now `WHO EFF2` says `nobody`, and RAM at that address answers the read.
 - **`Tab` completes `SHOW CLOCK`.** Before, `SHOW CL` and `Tab` did nothing, because the list of
   words for `SHOW` did not have `CLOCK`.
 - **The `#>` notes of a built-in machine print when it loads.** Before, only the notes of a machine

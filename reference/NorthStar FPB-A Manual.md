@@ -365,7 +365,8 @@ PROM against the others.
 Source: `North_Star_Floating_Point_Board_FPB-A_Rev_5_1978.pdf`, North Star Computers, Inc.
 (Berkeley, CA), *Floating Point Board FPB-A*, © 1978, Revision 5, 27 PDF pages. Appendix C is
 on PDF pp. 24–26, and p. 27 is the example listing (`FPGO EQU 0DFF2H`). Only the address
-decode on p. 25 was read. The rest of the schematics is not transcribed.
+decode on p. 25 and the DI drivers on p. 24 were read. The rest of the schematics is not
+transcribed.
 
 **Address decode (p. 25):**
 
@@ -384,8 +385,18 @@ decode on p. 25 was read. The rest of the schematics is not transcribed.
 | 1 1 | +3, +7, +B, +F | Both: DATAIN drives the bus, and GO restarts the board |
 | 0 0 | +0, +4, +8, +C | Nothing. The board drives nothing |
 
-**Operand snoop.** ARGS-AV is gate 3A pin 6. Its inputs include XRDY and PRDY, and a gate on
-PHLDA and SM1 (3A pin 12, through an RC delay). The board takes no operand from an M1 cycle or
+**DI drivers (p. 24):**
+
+- **BUSY RESPONSE** goes to one open-collector inverter (OC, 7405, pin 5 in and pin 6 out). Its
+  output is on **DI7** (pin 43). It pulls DI7 low, which is RD = 0. Nothing drives DI6–DI0, so a
+  bus that floats high gives **7F**. That is why the other bits are not valid while busy (§4.2).
+- **DONE RESPONSE** makes /DRIVE-DI, which turns on the eight 74367 drivers (LD and RD). LD puts
+  F3–F0 on DI7–DI4, and RD puts T3–T0 on DI3–DI0.
+
+**Operand snoop.** ARGS-AV is gate 3A pin 6. Its three inputs are PDBIN with SMEMR, XRDY with
+PRDY, and a gate on PHLDA and SM1 (3A pin 12, through an RC delay). **MATCH is not an input**, so
+the schematic does not show that a read of the board's own block is left out. The handshake with
+the microprogram (SELA8, SY, DS) was not traced. The board takes no operand from an M1 cycle or
 a DMA cycle. An
 interrupt routine's data reads during intake are taken as operands, so a program must disable
 interrupts until the last operand byte.

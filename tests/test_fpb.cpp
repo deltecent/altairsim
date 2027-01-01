@@ -3,11 +3,13 @@
 #include "boards/northstar-fpb-math.h"
 #include "boards/northstar-fpb.h"
 #include "boards/s100-memory.h"
+#include "cli/monitor.h"
 #include "core/debug.h"
 #include "core/machine.h"
 #include "core/statefile.h"
 
 #include <initializer_list>
+#include <sstream>
 #include <string>
 
 using namespace altair;
@@ -28,6 +30,9 @@ bool same(const FpbResult& r, const FpbValue& want, uint8_t flags = 0) {
 }
 
 constexpr uint8_t P6 = 0x60, P8 = 0x80;  // the PREC nibble for 6 and 8 digits
+
+// A busy DATAIN: the board pulls DI7 low, and nothing drives the other seven lines.
+constexpr uint8_t kBusy = 0x7F;
 
 // A machine with RAM from 0000 to just below the FPB's page, a processor and the board.
 // No RAM may decode the page of the block, because the decode is per page.
@@ -172,7 +177,16 @@ void busTests() {
         CHECK(g.m.bus.memRead(0xDFF0) == 0xFF && g.m.bus.memRead(0xDFF4) == 0xFF &&
                   g.m.bus.memRead(0xDFFC) == 0xFF,
               "the A1 A0 = 00 addresses of the block read FF");
-        CHECK(g.m.bus.lastResponder() == g.fpb, "and the board decodes them");
+        for (uint16_t a : {0xDFF0, 0xDFF4, 0xDFF8, 0xDFFC, 0xDFF2, 0xDFF6, 0xDFFA, 0xDFFE}) {
+            CHECK(g.m.bus.memRead(a) == 0xFF && g.m.bus.lastResponder() == nullptr,
+                  "with A0 = 0 the board drives nothing, and the FF is the bus's");
+        }
+        g.fpb->power();  // the loop read RESTART
+        for (uint16_t a : {0xDFF1, 0xDFF5, 0xDFF9, 0xDFFD, 0xDFF3, 0xDFF7, 0xDFFB, 0xDFFF}) {
+            g.m.bus.memRead(a);
+            CHECK(g.m.bus.lastResponder() == g.fpb, "with A0 = 1 the board answers");
+        }
+        g.fpb->power();
         CHECK(g.m.bus.memRead(0xDFEF) == 0xFF && g.m.bus.lastResponder() == nullptr,
               "DFEF, below the block, is not decoded");
         CHECK(g.m.bus.memRead(0xE000) == 0xFF && g.m.bus.lastResponder() == nullptr,
@@ -180,7 +194,7 @@ void busTests() {
         g.m.bus.memWrite(0xDFF1, 0x55);
         CHECK(g.m.bus.lastResponder() == nullptr, "a write is not decoded");
 
-        CHECK(g.datain() == 0x00, "after power, DATAIN is busy");
+        CHECK(g.datain() == kBusy, "after power, DATAIN is busy");
         g.feed(0x64);
         g.feed(one, 4);
         g.feed(one, 4);
@@ -191,17 +205,17 @@ void busTests() {
         CHECK(g.m.bus.memRead(0xDFF2) == 0xFF, "the RESTART read itself reads FF");
         g.feed(P6 | kFpbDiv);
         g.feed(three, 4);
-        CHECK(g.datain() == 0x00, "DATAIN is busy while the operands come in");
+        CHECK(g.datain() == kBusy, "DATAIN is busy while the operands come in");
         g.feed(one, 3);
-        CHECK(g.datain() == 0x00, "busy until the last left byte");
+        CHECK(g.datain() == kBusy, "busy until the last left byte");
         g.feed(one[3]);
         CHECK(g.datain() == 0x80, "then the status: RD, no error");
         CHECK(g.datain() == 0x40 && g.datain() == 0x33 && g.datain() == 0x33 &&
                   g.datain() == 0x33,
               "then the N result bytes, in bus order");
-        CHECK(g.datain() == 0x00, "after the result, DATAIN is busy again");
+        CHECK(g.datain() == kBusy, "after the result, DATAIN is busy again");
         g.feed(0x99);
-        CHECK(g.datain() == 0x00, "and a later data read starts nothing");
+        CHECK(g.datain() == kBusy, "and a later data read starts nothing");
     }
 
     SECTION("FPB-A board -- what is not an operand (§3.1, §5)");
@@ -286,8 +300,8 @@ void busTests() {
         CHECK(setProperty(*g.fpb, "base", "9FF0", g.err), "base = 9FF0");
         CHECK(g.m.bus.memRead(0xDFF0) == 0xFF && g.m.bus.lastResponder() == nullptr,
               "DFF0 is not decoded now");
-        CHECK(g.m.bus.memRead(0x9FF0) == 0xFF && g.m.bus.lastResponder() == g.fpb,
-              "9FF0 is");
+        CHECK(g.m.bus.memRead(0x9FF1) == kBusy && g.m.bus.lastResponder() == g.fpb,
+              "9FF1 is");
         g.m.bus.memRead(0x9FF2);
         g.feed(P6 | kFpbDiv);
         g.feed(three, 4);
@@ -295,6 +309,40 @@ void busTests() {
         g.restart();  // DFF2: nothing there now
         CHECK(g.m.bus.memRead(0x9FF1) == 0x80, "RESTART and DATAIN moved with it");
         CHECK(g.m.bus.memRead(0x9FF1) == 0x40, "and the result comes out at 9FF1");
+    }
+
+    SECTION("FPB-A board -- RESTART drives nothing, so RAM can answer that read");
+    {
+        // RAM through DFFF: the memory board decodes the page of the block too.
+        Rig g("8080", 0xE000);
+        g.m.bus.memWrite(0xDFF2, 0x5A);
+        CHECK(g.m.bus.memRead(0xDFF2) == 0x5A, "the RESTART read gives the RAM byte");
+        CHECK(g.m.bus.lastResponder() != nullptr && g.m.bus.lastResponder() != g.fpb,
+              "the RAM drove it");
+        BusCycle c;
+        c.type = Cycle::MemRead;
+        c.addr = 0xDFF2;
+        CHECK(g.m.bus.respondersTo(c).size() == 1, "one board drives DFF2: no contention");
+        CHECK(g.fpb->phase() == NorthStarFpb::Phase::Intake, "and the board restarts");
+    }
+
+    SECTION("FPB-A board -- SHOW BUS MAP has one row for the block");
+    {
+        Rig g;
+        Monitor mon(g.m);
+        auto ex = [&](const char* cmd) {
+            std::ostringstream o;
+            mon.exec(cmd, o);
+            return o.str();
+        };
+        const std::string map = ex("SHOW BUS MAP");
+        const size_t at = map.find("fpb0");
+        CHECK(map.find("DFF0-DFFF  fpb0") != std::string::npos, "the row is the whole block");
+        CHECK(at != std::string::npos && map.find("fpb0", at + 1) == std::string::npos,
+              "and it is the only row of the board");
+        CHECK(ex("WHO DFF1").find("fpb0") != std::string::npos, "WHO DFF1 (DATAIN) says fpb0");
+        CHECK(ex("WHO DFF2").find("fpb0") == std::string::npos,
+              "WHO DFF2 (RESTART) does not: nothing drives that read");
     }
 
     SECTION("FPB-A board -- the base property");
@@ -356,7 +404,7 @@ void busTests() {
             CHECK(g.fpb->phase() == NorthStarFpb::Phase::Intake, "and restarts");
             // While busy: the busy response, then a new operation that runs.
             g.feed(0x84);
-            CHECK(g.m.bus.memRead(a) == 0x00, "an 11 read while busy gives RD = 0");
+            CHECK(g.m.bus.memRead(a) == kBusy, "an 11 read while busy gives RD = 0");
             CHECK(g.fpb->phase() == NorthStarFpb::Phase::Intake, "and restarts again");
             g.feed(0x84);
             g.feed(V({0x41, 0x00, 0x00, 0x00, 0x30}), 5);
@@ -393,7 +441,7 @@ void busTests() {
         StateReader r2(w2.data());
         c.fpb->deserialize(r2);
         CHECK(c.datain() == 0x67 && c.datain() == 0x66 && c.datain() == 0x66 &&
-                  c.datain() == 0x00,
+                  c.datain() == kBusy,
               "a snapshot between result bytes goes on from the next one");
     }
 }

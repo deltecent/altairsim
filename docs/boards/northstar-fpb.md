@@ -40,7 +40,7 @@ bytes, and the FPB reads them as they go by. The program reads the result from D
 | Source | Path | Authority |
 |---|---|---|
 | North Star *Hardware Floating Point Board FPB-A Manual*, © 1977–1980 | [`reference/NorthStar FPB-A Manual.md`](../../reference/NorthStar%20FPB-A%20Manual.md) | Everything here: the address jumpers (§2), the protocol and the two programs (§3), the formats (§4), the signals (§5), the arithmetic steps (§7), the check-out (§9). |
-| North Star *Floating Point Board FPB-A*, Revision 5, © 1978 | [`reference/NorthStar FPB-A Manual.md`](../../reference/NorthStar%20FPB-A%20Manual.md), "Schematics (Rev 5)" | The address decode: A1 is RESTART, A0 is DATAIN, and A3 and A2 are not decoded (PDF p. 25). |
+| North Star *Floating Point Board FPB-A*, Revision 5, © 1978 | [`reference/NorthStar FPB-A Manual.md`](../../reference/NorthStar%20FPB-A%20Manual.md), "Schematics (Rev 5)" | The address decode: A1 is RESTART, A0 is DATAIN, and A3 and A2 are not decoded (PDF p. 25). The data drivers: a busy DATAIN drives only DI7 (PDF p. 24). |
 | North Star *BASIC Version 5* manual | [`reference/North Star BASIC Version 5.md`](../../reference/North%20Star%20BASIC%20Version%205.md) | Version 5-FPB, and the note that other FPB addresses need a changed BASIC (p. 15). |
 | The `FPBASIC` code on the NS DOS disks | (the guest) | The aliases: `LDA EFFE`, the command, the right operand, the left operand, then a poll of `EFFD`. Seen with `BREAK` and `HISTORY BUS` in a running guest. |
 
@@ -53,10 +53,10 @@ All addresses are offsets from `base` (default `DFF0`). Reads only. The board de
 
 | Offset | Read |
 |---|---|
-| `+1`, `+5`, `+9`, `+D` | **DATAIN.** `00` while the board is busy. After that, the status byte, the N result bytes, and `00` again |
-| `+2`, `+6`, `+A`, `+E` | **RESTART.** Starts a new operation. The read returns `FF` |
+| `+1`, `+5`, `+9`, `+D` | **DATAIN.** `7F` while the board is busy. After that, the status byte, the N result bytes, and `7F` again |
+| `+2`, `+6`, `+A`, `+E` | **RESTART.** Starts a new operation. The board drives nothing, so the bus gives `FF` |
 | `+3`, `+7`, `+B`, `+F` | **Both.** Returns the DATAIN byte, then starts a new operation |
-| `+0`, `+4`, `+8`, `+C` | `FF`. The board drives nothing and starts nothing |
+| `+0`, `+4`, `+8`, `+C` | The board drives nothing and starts nothing. The bus gives `FF` |
 
 **One operation** (§3.1):
 
@@ -88,20 +88,23 @@ with the exponent last, and reads them from the top down.
 
 - **Source.** `src/boards/northstar-fpb.{h,cpp}` is the bus side. The arithmetic is
   `src/boards/northstar-fpb-math.{h,cpp}`, with no bus in it.
-- **Decode.** Memory reads of `base`–`base+F` only. The decode covers 16 bytes of one page, so
-  `decodeIsPageUniform()` returns false, as the Tarbell and the Turnkey Module do.
+- **Decode.** `decodes()` is true for a memory read of `base`–`base+F` with A0 set, because only
+  A0 turns on the data drivers of the real board. The other addresses give different answers in
+  one page, so `decodeIsPageUniform()` returns false, as the Tarbell and the Turnkey Module do.
+- **The memory map.** `memMap()` gives the block as one range with `whole` set. `SHOW BUS MAP`
+  prints one row for it, and `WHO` tells you which addresses the board drives.
 - **Snoop.** `wantsSnoop()` is true. `snoop()` sees each cycle after it ends, with the byte
   filled in. A read of RESTART starts the intake in any state. A read of another address in the
-  block is not an operand, because the board drives it. Any other memory read is the next byte,
-  if `status & StM1` is clear and `Bus::hlda()` is false. pHLDA (pin 26) is set by the DMA grant
-  loop (`DESIGN.md` §4.5).
+  block is not an operand (see [Limitations](#limitations-and-deliberate-departures)). Any other
+  memory read is the next byte, if `status & StM1` is clear and `Bus::hlda()` is false. pHLDA
+  (pin 26) is set by the DMA grant loop (`DESIGN.md` §4.5).
 - **The answer is ready at once.** After the N-th left byte, `fpbOperate()` runs, and the next
   DATAIN read gives RD = 1. Data reads after that are not taken until the next RESTART.
 - **The arithmetic** follows the manual's routines (§7), one decimal digit at a time. Each
   register has P + 2 digits: one overflow digit and one rounding digit. Rounding is half up on
   the rounding digit. An error returns zero with OF, UF or DZ set.
-- **`peek()` is false**, because a DATAIN read takes a result byte. `DUMP` and `DISASM` show
-  `FF` for the block.
+- **`peek()` is false**, because a DATAIN read takes a result byte. `DISASM` shows `FF` for the
+  block. `DUMP` runs real read cycles, so a `DUMP` of the block starts a new operation.
 - **No interrupt, no DMA, no wait states.** The board does not stop the processor (§6).
 - **An interrupt during the operands corrupts the operation.** The board takes every data read
   after RESTART, and the interrupt routine's data reads are data reads too. The model does the
@@ -111,7 +114,7 @@ with the exponent last, and reads them from the top down.
 
 ### Reset
 
-- `Reset::PowerOn` (POC*, cold): the board goes idle. DATAIN reads `00`, and data reads are not
+- `Reset::PowerOn` (POC*, cold): the board goes idle. DATAIN reads `7F`, and data reads are not
   taken until the first RESTART.
 - `Reset::Bus` (RESET*, warm): **nothing.** The manual's list of S-100 signals (§5) has no
   RESET* and no POC*. An operation continues across a bus reset.
@@ -123,9 +126,8 @@ with the exponent last, and reads them from the top down.
 | The operand bytes of instructions are data reads, and the board takes them. | Both of the manual's programs (§3.2, §3.3) send the command byte as the operand of `MVI`. A board that counts instructions does not see the command. |
 | Opcode fetches (M1) are not data reads. | A one-byte `LDAX` would send its own opcode as an operand, and every result would be wrong. |
 | DMA cycles (pHLDA) are not data reads. | A DMA board in the machine would put its bytes into an operand. |
-| Reads of the board's own block are not operands. | A program that reads DATAIN while it sends the operands would change them. |
 | Bytes after the last left byte are not taken. | The `LXI D,DATAIN` and `JP` after the operands in the manual's divide program would start a new operation. |
-| DATAIN reads `00` (RD = 0) while busy. | FPBASIC waits for RD. A busy DATAIN that read `FF` would look like a done operation with every error bit set. |
+| DATAIN reads `7F` while busy. The board pulls DI7 (RD) low and drives no other line. | FPBASIC waits for RD. A busy DATAIN that read `FF` would look like a done operation with every error bit set. |
 
 ## Limitations and deliberate departures
 
@@ -150,12 +152,14 @@ with the exponent last, and reads them from the top down.
   - **A digit that is not BCD** (A–F) is not checked.
 - **The manual's text gives only `+2` and `+1`.** The schematic gives the aliases (Rev 5,
   PDF p. 25).
-- **The RESTART read and the `+0`, `+4`, `+8`, `+C` reads return `FF`.** The schematic shows
-  that only A0 turns on the board's data drivers.
+- **A read of the block is never an operand here.** The real board may take the byte of a DATAIN
+  read, or of a `+0`, `+4`, `+8` or `+C` read, during the operands. The signal that latches an
+  operand (ARGS-AV, PDF p. 25) has no address input. The schematic alone does not settle it (issue
+  #1108).
 - **The power-on dummy operation is not needed here.** Power leaves the board idle. The manual's
   dummy operation runs, and does no harm.
 - **The RAM rule.** The `memory` board decodes whole pages of 256 bytes, so a RAM region that
-  reaches into `xF00`–`xFFF` decodes `xFF0`–`xFFF` too. Both boards then drive those reads, and
+  reaches into `xF00`–`xFFF` decodes `xFF0`–`xFFF` too. Both boards then drive a DATAIN read, and
   the guest gets wrong results. With RAM to `DFF0`, the manual's divide program does not
   finish. For the standard `DFF0`, RAM must end at `DEFF`. The real board needed only
   `xFF0`–`xFFF` free, so a period memory board with a finer decode could use more of that page.
@@ -172,6 +176,8 @@ with the exponent last, and reads them from the top down.
   give 2 ÷ 3.
 - **The bus.** The block, DATAIN and the status byte. M1, pHLDA and the board's own reads are not
   taken. The tests also cover:
+  - the reads that the board does not drive, and a RESTART read that RAM answers
+  - the one row in `SHOW BUS MAP`
   - a RESTART in the middle of an operation
   - a bus reset
   - a move of `base`, and the `base` check
@@ -190,6 +196,9 @@ The tests were broken on purpose, and each of these changes made them fail:
 - a multiply that keeps one digit fewer
 - A2 decoded again
 - RESTART and DATAIN decoded as the low two bits together, not as A1 and A0
+- all 16 addresses driven by the board
+- a busy byte of `00`
+- `whole` ignored by `SHOW BUS MAP`
 
 The check-out in FPBASIC (§9) was run with NS DOS 5.0, 5.1 and 5.2 over `--mcp`, with
 `base = EFF0`. `PRINT 2/3` prints ` .66666667`, and 1/3, 1.5\*4, 10-0.25, 2+2 and 3\*7 are

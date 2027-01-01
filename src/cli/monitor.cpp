@@ -2967,6 +2967,14 @@ void Monitor::showBus(const std::vector<std::string>& a, std::ostream& out) {
         for (const auto& b : m_.boards())
             for (const auto& e : b->memMap()) {
                 const uint32_t hi = std::min<uint32_t>(e.hi, 0xFFFF);
+                if (e.whole) {
+                    for (uint32_t addr = e.lo; addr <= hi; ++addr)
+                        if (answers(b.get(), addr)) {
+                            rows.push_back({e.lo, hi, b->id, e.what, e.note});
+                            break;
+                        }
+                    continue;
+                }
                 int64_t start = -1;
                 for (uint32_t addr = e.lo; addr <= hi; ++addr) {
                     bool live = answers(b.get(), addr);
