@@ -484,7 +484,10 @@ now (`Bus::respondersTo()`, the question `WHO` asks), for a read or for a write.
 has switched out has no row, and RAM that a shadow takes off the bus for reads and writes shows
 only its live part. `memMap()` stays a fixed description of how the board is built — it is what
 `SHOW MACHINE` prints, and that must not change when the guest writes a port. So no board makes
-`memMap()` follow its latch.
+`memMap()` follow its latch. A board can set `whole` on a range that it uses but does not drive at
+every address. The North Star FPB-A drives only the odd addresses of its 16 bytes, and it watches
+the others. `SHOW BUS MAP` prints such a range in one row while the board answers at any address in
+it, and `WHO` still gives the answer for each address.
 
 What `SHOW BUS MAP` prints is the range, the board, what it is, and the unmapped
 remainder — no `state` column and no `notes` column:

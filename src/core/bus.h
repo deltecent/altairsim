@@ -172,6 +172,10 @@ struct MapEntry {
     uint32_t lo = 0, hi = 0;  // inclusive
     std::string what;         // "ram", "rom", "read/write"
     std::string note;         // "bank 3", "phantom:all", "empty socket"
+    // The board uses the whole range, but does not drive every address in it: some of them
+    // it only watches. SHOW BUS MAP then prints the range in one row while the board answers
+    // at any address in it. Without this, each run of addresses that answers gets a row.
+    bool whole = false;
 };
 
 class Bus {

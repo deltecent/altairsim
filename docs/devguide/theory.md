@@ -514,7 +514,8 @@ empty socket between them. One card can occupy two separate ranges, because a re
 `SHOW BUS MAP` is per-*range*, not per-board, for that reason. It is also the bus as it is
 *now*: the monitor takes each range from the board's `memMap()` and asks `Bus::respondersTo()`
 which of its addresses the board answers, for a read or for a write. A PROM that the guest has
-switched out has no row. `memMap()` itself is a fixed description of the board, and
+switched out has no row. A range with `whole` set prints in one row if the board answers at any
+address in it. `memMap()` itself is a fixed description of the board, and
 `SHOW MACHINE` prints it unchanged.
 
 **An empty socket decodes nothing.** It does not read as zero — it floats to `FF`, like anything
