@@ -99,6 +99,14 @@ bool TarbellBoardBase::decodes(const BusCycle& c) const {
     return false;
 }
 
+// Asks decodes(), as the bus does for a read, so the two cannot disagree: the enable, the DIP,
+// the flip-flop and A5 all decide here too.
+bool TarbellBoardBase::peek(uint16_t addr, uint8_t& out) const {
+    if (!decodes(BusCycle{Cycle::MemRead, addr, 0, false})) return false;
+    out = prom_[addr & 0x1F];
+    return true;
+}
+
 uint8_t TarbellBoardBase::read(const BusCycle& c) {
     if (c.type == Cycle::MemRead) return prom_[c.addr & 0x1F];  // only reached while shadowing
 

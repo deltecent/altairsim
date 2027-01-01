@@ -59,6 +59,9 @@ public:
     bool    decodes(const BusCycle& c) const override;
     uint8_t read(const BusCycle& c) override;
     void    write(const BusCycle& c) override;
+    // A PROM read has no side effect, so DISASM, HISTORY and NEXT can have the byte a read
+    // would get. Only snoop() releases the shadow, and a peek is not a cycle it can see.
+    bool    peek(uint16_t addr, uint8_t& out) const override;
 
     // ---- the boot PROM shadows low RAM over PHANTOM* until A5 releases it ----
     bool assertsPhantom(const BusCycle& c) const override;

@@ -66,6 +66,9 @@ public:
     bool    decodes(const BusCycle& c) const override;
     uint8_t read(const BusCycle& c) override;
     void    write(const BusCycle& c) override;
+    // A PROM read has no side effect, so DISASM, HISTORY and NEXT can have the byte a read
+    // would get.
+    bool    peek(uint16_t addr, uint8_t& out) const override;
 
     // The RDOS boot PROM SHADOWS RAM while armed (the Tarbell idiom): it pulls PHANTOM*
     // over its C000 window on reads, so a 64K RAM card underneath is inhibited there and

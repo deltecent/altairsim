@@ -126,6 +126,11 @@ every bus cycle, such as `tarbell`, gains less.
   Flashwriter II counted one vertical blanking start too many after a gap in status reads, so `run`
   could stop as `idle` too early.
 
+- **The debugger sees the boot PROM of the `tarbell`, `tarbelldd`, `16fdc` and `64fdc` boards** (issue
+  #1093). Before, `DISASM`, `HISTORY` and `STEP` showed `FF`, an `RST` instruction, for each byte of
+  the PROM. `NEXT` took the `FF` for a call. For example, `NEXT` at `0000` in the `tarbell` machine
+  ran the guest, and now stops at `0002`. Under `--mcp`, `mem_save` wrote `FF` for the PROM, and
+  `mem_search` did not find its bytes.
 - **`Tab` completes `SHOW CLOCK`.** Before, `SHOW CL` and `Tab` did nothing, because the list of
   words for `SHOW` did not have `CLOCK`.
 - **The `#>` notes of a built-in machine print when it loads.** Before, only the notes of a machine
