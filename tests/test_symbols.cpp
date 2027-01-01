@@ -2,11 +2,13 @@
 
 #include "core/symbols.h"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 
 #include <cstring>
 #include <string>
+#include <vector>
 
 using namespace altair;
 
@@ -189,6 +191,88 @@ void test_symbols() {
                 CHECK(dump(t) == before, replace ? "...and REPLACE did not clear the table"
                                                  : "...and the merge left nothing behind");
             }
+        }
+    }
+
+    // ---- .PRN: a label with no address on its line (issue #1087) ----
+    {
+        using Names = std::vector<std::string>;
+        auto read = [](const std::string& rel) {
+            std::ifstream f(std::string(ALTAIR_SOURCE_DIR) + "/" + rel, std::ios::binary);
+            return std::string((std::istreambuf_iterator<char>(f)), {});
+        };
+
+        // MAC's .SYM has every symbol and its value, so it checks what the loader takes from the
+        // lines around a label. The labels in a skipped block are in neither.
+        struct Case { const char* prn; const char* sym; Names unplaced; };
+        for (const Case& c : {Case{"ALONEASM.PRN", "ALONEMAC.SYM", {"MAYBE1", "MAYBE2", "PASTDB", "PASTDS"}},
+                              Case{"ALONEMAC.PRN", "ALONEMAC.SYM", {"MAYBE1", "MAYBE2", "PASTDB", "PASTDS"}},
+                              Case{"MACROS.PRN", "MACROS.SYM", {}}}) {
+            const std::string dir = "tests/programs/symbols/", who = std::string(c.prn) + ": ";
+            SymbolTable t, truth;
+            SymbolTable::LoadStats st, st2;
+            std::string err;
+            CHECK(loadSym(sv(read(dir + c.sym)), c.sym, truth, true, st2, err) && truth.size() >= 5,
+                  (who + "MAC's .SYM loads").c_str());
+            CHECK(loadPrn(sv(read(dir + c.prn)), c.prn, t, true, st, err), (who + "loads").c_str());
+            CHECK(st.unplaced == c.unplaced, (who + "names each label that it cannot settle").c_str());
+
+            for (const auto& [name, sym] : t.byName) {
+                uint32_t v = 0;
+                if (name == "CNT") continue;   // MAC leaves a SET out of its .SYM
+                CHECK(truth.lookup(name, v) && v == sym.value, (who + name + " has MAC's value").c_str());
+            }
+            for (const auto& [name, sym] : truth.byName) {
+                const bool left = std::find(st.unplaced.begin(), st.unplaced.end(), name) != st.unplaced.end();
+                CHECK(t.byName.count(name) + (left ? 1 : 0) == 1,
+                      (who + name + " is loaded, or named as not loaded").c_str());
+            }
+            for (const auto& [name, sym] : t.byName)
+                CHECK(sym.isAddr != sym.isConst, (who + name + " is a label or a constant").c_str());
+        }
+
+        auto load = [](const std::string& text, SymbolTable& t) {
+            SymbolTable::LoadStats st;
+            std::string err;
+            loadPrn(sv(text), "x.PRN", t, true, st, err);
+            return st.unplaced;
+        };
+        auto bare = [](const char* src) { return std::string(16, ' ') + src + "\r\n"; };
+        uint32_t v = 0;
+
+        // ORG prints the new address. Four bytes give the old one. Five can be the start of more.
+        for (bool five : {false, true}) {
+            SymbolTable t;
+            Names left = load(prn("0100", five ? "0102030405" : "01020304", "\tDB\t1,2,3,4") +
+                              bare("TOP:") + prn("0200", "", "\tORG\t200H"), t);
+            CHECK(five ? left == Names{"TOP"} : left.empty() && t.lookup("TOP", v) && v == 0x0104,
+                  five ? "after five bytes, the label before an ORG is named"
+                       : "after four bytes, the label before an ORG is placed");
+        }
+        {
+            SymbolTable t;
+            CHECK(load(read("roms/POLEX311/POLEX311.PRN"), t).empty(), "POLEX311 has no label left over");
+            CHECK(t.lookup("RAMEND", v) && v == 0x07FE, "...and its RAMEND is above an ORG");
+        }
+        {
+            // An instruction in column 1 of the source is not a label.
+            SymbolTable t;
+            CHECK(load(bare("\tIF\t0") + bare("OFF:") + bare("RET") + bare("\tENDIF") +
+                       prn("0100", "00", "\tNOP"), t).empty() && t.empty(),
+                  "a skipped block loads nothing and reports nothing");
+        }
+        {
+            // A name that the listing gives in another block is not reported.
+            SymbolTable t;
+            CHECK(load(bare("\tIF\t0") + bare("HERE:") + bare("\tENDIF") + prn("0100", "00", "HERE:\tNOP"), t)
+                          .empty() && t.lookup("HERE", v) && v == 0x0100,
+                  "a name that is loaded is not also named as not loaded");
+        }
+        {
+            // The listing can end with no END line.
+            SymbolTable t;
+            CHECK(load(prn("0100", "C9", "\tRET") + bare("TAIL:"), t).empty() && t.lookup("TAIL", v) && v == 0x0101,
+                  "a label on the last line goes after the last byte");
         }
     }
 

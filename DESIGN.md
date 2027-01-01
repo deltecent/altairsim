@@ -1754,6 +1754,20 @@ lines of its listing have the same layout as those of an absolute `MAC` listing.
 nothing to refuse on, so it accepts both files. The documents tell the user to load the linker's
 `.SYM` instead.
 
+**A label alone on its line has no address in an `ASM` or `MAC` listing.** A label in a block that a
+false `IF` skips looks the same, and it is not in the program. The loader needs proof of two things
+before it loads such a label:
+
+- **Its address.** This is the next address in the listing. An `EQU` prints a value, so it does not
+  count. An `ORG` prints the new address, so the label gets the address after the bytes above it. A
+  listing shows five bytes of a line at most. After five bytes or a `DS`, the old address is not known.
+- **Its block was assembled.** `IF`, `ELSE` and `ENDIF` divide the listing into parts, and so do the
+  `MAC` macro words. A part is assembled if one of its lines has an address, or if it is outside all
+  blocks. A part that has instructions and no address was skipped, and its labels are dropped.
+
+`SYMBOLS LOAD` names each label that the listing does not settle. A wrong name on an address is worse
+than a missing one. MAC's `.SYM` gives the true values for the test.
+
 ### 10.3.3 Source from memory — `SAVE FORMAT=ASM`
 
 **The contract is the bytes.** `SAVE x.asm` writes source that Digital Research `ASM` assembles to
@@ -1789,8 +1803,8 @@ A constant from a listing never heads a line, but it can name a target outside t
 `Sym::isConst` keeps the difference. A name that `ASM` would refuse is not used, and `SAVE` prints it.
 
 **Each label is on a line that has an address**: its instruction, its `DB`, or a `DS 0` for a second
-name. `ASM` prints no address for a line that holds only a label, so `SYMBOLS LOAD` could not read
-the name back from the `.PRN`. That round trip is how names survive a second `SAVE`.
+name. `ASM` prints no address for a line that holds only a label, and `SYMBOLS LOAD` cannot always find
+it from the other lines (§10.3.2). That round trip is how names survive a second `SAVE`.
 
 **8080 only.** The mnemonics, the flow table and `ASM` itself are 8080. Another processor, or none,
 is refused unless the operator types `CPU=8080`. All refusals come before the file is opened, so a

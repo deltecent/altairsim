@@ -167,7 +167,8 @@ void test_asmsource() {
         name(t, "SETDMA", 0x0101, Label);
         name(t, "L0100", 0x0100, Label);
         AsmSource s = writeAsmSource(0x0100, Bytes{0xC9, 0xC9}, {0x0100}, t);
-        // The .PRN has no address on a line that holds only a label, so SYMBOLS LOAD would lose it.
+        // The .PRN has no address on a line that holds only a label, and SYMBOLS LOAD cannot always
+        // find it from the lines around the label.
         CHECK(mentions(s, "L0100:\tDS\t0\r\nSET$DMA:\tRET\r\n"),
               "two names can share an address, and neither is alone on its line");
         CHECK(s.unusedNames == std::vector<std::string>{"SETDMA"}, "ASM ignores $, so SETDMA is a repeat");

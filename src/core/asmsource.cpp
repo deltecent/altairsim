@@ -15,9 +15,9 @@
 //     S error. A `$` is legal and ignored, so A$B and AB are one name.
 //   - 16 characters count. The rest are dropped, so two longer names can become one.
 //   - The names in kReserved get an error as a label. MAC's own words (PAGE, LOW, ...) do not.
-//   - The .PRN has no address on a line that holds only a label, so SYMBOLS LOAD cannot read
-//     that label back. Each label here is on a line that has an address: its instruction, its
-//     DB, or a `DS 0` when two labels have one address.
+//   - The .PRN has no address on a line that holds only a label, and the lines around it do not
+//     always prove one. Each label here is on a line that has an address, so that SYMBOLS LOAD
+//     reads it back: its instruction, its DB, or a `DS 0` when two labels have one address.
 //   - A string can have 64 characters. Lower case, `;`, `!` and `$` are safe in one.
 //   - `!` ends a statement everywhere else, a comment included. Never write one in a comment.
 
@@ -85,7 +85,7 @@ std::string asmKey(const std::string& name) {
         key += (char)std::toupper((unsigned char)c);
     }
     if (key.empty() || key.size() > 16 || std::isdigit((unsigned char)key[0])) return "";
-    return kReserved.count(key) ? "" : key;
+    return isAsmReserved(key) ? "" : key;
 }
 
 class Writer {
@@ -346,6 +346,8 @@ private:
 };
 
 } // namespace
+
+bool isAsmReserved(const std::string& word) { return kReserved.count(word) != 0; }
 
 AsmSource writeAsmSource(uint16_t lo, std::span<const uint8_t> bytes,
                          const std::vector<uint16_t>& entries, const SymbolTable& syms) {

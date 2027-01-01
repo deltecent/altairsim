@@ -671,6 +671,12 @@ or `MAC`. `SYMBOLS LOAD` finds the layout of each assembler itself. A listing gi
 `.SYM` file, because it shows each `EQU` and `SET`. For this reason, the debugger can tell a constant from a program label. Only program labels show as label
 lines, so `0005` does not show as `BDOS:`.
 
+**`ASM` and `MAC` print no address for a label that is alone on its line.** `SYMBOLS LOAD` gets the
+address from the next lines of the listing. It does not load a label in a block that a false `IF`
+skips. In some places the listing does not show the address, for example after a long `DB` and before
+an `ORG`. `SYMBOLS LOAD` prints the names of these labels and does not load them. To load such a
+label, put `DS 0` after it on the same line, and assemble the program again.
+
 **The addresses must be absolute.** A relocatable `M80` listing marks its addresses, and
 `SYMBOLS LOAD` refuses a listing that gives a name to such an address and names the line. Link the program and load the `.SYM`, or assemble
 it to an absolute origin. A `.SYM` does not mark its addresses, so `SYMBOLS LOAD` does not check

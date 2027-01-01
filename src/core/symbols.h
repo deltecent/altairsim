@@ -26,6 +26,10 @@
 //         console instead; that is not a file. Verified against the L80 manual 2026-07-17.)
 //         DR LINK writes one with no switches, also only the globals.
 //
+// A LABEL ALONE ON ITS LINE has no address in an ASM or MAC listing, and a label in a block that
+// a false IF skips looks the same. loadPrn takes the address from the lines around it, and only
+// when they prove it. LoadStats::unplaced names the labels that they do not settle.
+//
 // ABSOLUTE ADDRESSES ONLY. A relocatable M80 listing marks its addresses with a
 // trailing apostrophe; loadPrn REFUSES a file that defines a name at such an address and
 // names the line, because a
@@ -95,6 +99,7 @@ struct SymbolTable {
         int added = 0;
         int redefined = 0;
         std::vector<std::string> redefinedNames;   // the first few, for the message
+        std::vector<std::string> unplaced;         // labels whose address the listing does not show
     };
 };
 

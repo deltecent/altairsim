@@ -868,6 +868,20 @@ void test_cli() {
         CHECK(has(exec1("SYMBOLS LOAD " + symName + " REPLACE"), "1 symbol(s)"), "REPLACE still loads");
         std::filesystem::remove(sym);
 
+        // A label that the listing gives no address for was left out without a word (#1087).
+        const std::filesystem::path prn = std::filesystem::temp_directory_path() / "altairsim-1087.prn";
+        {
+            std::ofstream f(prn, std::ios::binary);
+            f << " 0100 00        START:\tNOP\r\n"
+                 "                \tIF\tX\r\n                LOST:\r\n                \tENDIF\r\n"
+                 " 0101           \tEND\r\n";
+        }
+        const std::string left = exec1("SYMBOLS LOAD \"" + prn.generic_string() + "\" REPLACE");
+        CHECK(has(left, "1 symbol(s)") &&
+                  has(left, "1 label(s) not loaded -- the listing does not show the address: LOST"),
+              "SYMBOLS LOAD names the label that it did not load");
+        std::filesystem::remove(prn);
+
         // UNMOUNT named the board twice: `dsk0: dsk0:drive0 is empty`.
         const std::string um = exec1("UNMOUNT dsk0:drive0");
         CHECK(has(um, "dsk0:drive0 is empty") && !has(um, "dsk0: dsk0:"),
