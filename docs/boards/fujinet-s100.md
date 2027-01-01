@@ -312,8 +312,7 @@ A block that is off in the board that is restored takes nothing from the snapsho
 - **CP/M with its write verify off can lose the last directory sector, as on the real board.** The BIOS of the 8-inch
   CP/M disk writes only 134 bytes to a sector of tracks 0 to 5. The directory is on track 2. If the drive is idle after
   that write, the sector is lost. The verify is on by default. It reads the sector position after each write, and the sector is
-  then sent. The firmware change for [the report of this fault](https://github.com/FujiNetWIFI/fujinet-firmware/issues/2975) helps
-  only a sector with all 137 bytes written.
+  then sent. This fault is [reported to the project](https://github.com/FujiNetWIFI/fujinet-firmware/issues/3036).
 - **A long session works here and can fail on the real board.** The firmware measures time with a 32-bit counter of
   microseconds, and two of its comparisons fail when too much time passes. altairsim counts time in 64 bits and has neither
   fault. Both are reported to the project:
