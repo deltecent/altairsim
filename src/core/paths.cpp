@@ -20,6 +20,11 @@ std::string expandUser(const std::string& path) {
     return home + path.substr(1);  // "~" -> HOME; "~/x" -> HOME + "/x"
 }
 
+std::string tildeNote(const std::string& path) {
+    if (path != "~" && path.rfind("~/", 0) != 0 && path.rfind("~\\", 0) != 0) return {};
+    return "\n  (in a file, '~' is an ordinary character and not the home directory: give the full path)";
+}
+
 std::string dirOf(const std::string& file) {
     return fs::path(file).parent_path().generic_string();
 }
@@ -49,11 +54,9 @@ bool hasScheme(const std::string& p) {
 } // namespace
 
 std::string resolveFrom(const std::string& dir, const std::string& path) {
-    if (path.empty()) return path;
-    // Empty dir == a path TYPED at the prompt, resolved against the shell's cwd.
-    // We ARE the shell for it, so a leading `~` is ours to expand (core/paths.h).
-    // A path from a machine file (dir set) is left literal -- see expandUser().
-    if (dir.empty()) return expandUser(path);
+    // A `~` is NOT expanded here. An empty `dir` does not mean "typed": a machine file in
+    // the current folder gives it too, and its `~` is an ordinary character (issue #1101).
+    if (path.empty() || dir.empty()) return path;
     if (hasScheme(path)) return path;
     if (fs::path(path).is_absolute()) return path;
 

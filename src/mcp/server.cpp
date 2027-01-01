@@ -1114,6 +1114,21 @@ ScriptedStream* console(Machine& m, McpSession& s, std::string& err) {
     return nullptr;
 }
 
+// A tool just connected a unit (`connect`, or `board_set` of a board's own `connect`). A unit
+// wired to the console takes it now, as after a monitor command -- left alone, it writes guest
+// output onto our stdout (issues #756, #759, #1100). `had` is the line the unit was on before:
+// the holder, connected to the console again, keeps its line, as with CONNECT. Returns the
+// "console taken from" lines, each with a newline before it, for the end of the tool's text.
+std::string afterConnect(Machine& m, McpSession& s, bool toConsole, const ScriptedStream* had) {
+    if (toConsole && s.line && asScripted(s.line.get()) == had) s.handover = true;
+    std::string conErr;
+    console(m, s, conErr);
+    std::string text;
+    for (const auto& t : s.taken) text += "\n" + t;
+    s.taken.clear();
+    return text;
+}
+
 // One slice of the guest, in instructions -- for `run` and for the free run alike.
 constexpr uint64_t kSliceSteps = 2000;
 
@@ -1434,6 +1449,7 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
         std::string err;
         Board* b = m.add(args.at("type").str(), args.at("id").str(), err);
         if (!b) return textResult(err, true);
+        b->setConfigDir(m.dir);
         return dataResult(boardJson(b), b->id + ": " + b->type() + " added");
     }
 
@@ -1441,11 +1457,18 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
         Board* b = m.find(args.at("id").str());
         if (!b) return textResult("no board '" + args.at("id").str() + "'", true);
         std::string err;
-        if (!setProperty(*b, args.at("key").str(), args.at("value").str(), err))
-            return textResult(err, true);
-        return dataResult(propsJson(b), b->id + ": " + args.at("key").str() + "=" +
-                                            storedText(b->properties(), args.at("key").str(),
-                                                       args.at("value").str()));
+        // A path is rooted and its `~` expanded as in a typed SET.
+        b->setConfigDir(m.dir);
+        const std::string value =
+            expandTyped(b->properties(), args.at("key").str(), args.at("value").str());
+        const std::string     unit = unitWiredBy(*b, "", args.at("key").str());
+        const ScriptedStream* had  = unit.empty() ? nullptr : asScripted(b->unitStream(unit));
+        if (!setProperty(*b, args.at("key").str(), value, err)) return textResult(err, true);
+        // Read before the console is given to the unit: after that, it shows `scripted`.
+        std::string text = b->id + ": " + args.at("key").str() + "=" +
+                           storedText(b->properties(), args.at("key").str(), args.at("value").str());
+        if (!unit.empty()) text += afterConnect(m, sess, wiredToConsole(*b, unit), had);
+        return dataResult(propsJson(b), text);
     }
 
     if (name == "who") {
@@ -2444,7 +2467,7 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
         Board* b = m.find(args.at("id").str());
         if (!b) return textResult("no board '" + args.at("id").str() + "'", true);
         std::string unit = args.at("unit").str();
-        std::string path = args.at("path").str();
+        std::string path = expandUser(args.at("path").str());
         bool wp = args.has("write_protect") && args.at("write_protect").boolean();
 
         // `media` goes in WITH the disk, checked before a file is made (issue #777), as at
@@ -2556,26 +2579,19 @@ Json callTool(Machine& m, McpSession& sess, const std::string& name, const Json&
         Board* b = m.find(args.at("id").str());
         if (!b) return textResult("no board '" + args.at("id").str() + "'", true);
         std::string unit = args.at("unit").str();
-        std::string endpoint = args.at("endpoint").str();
+        // A path in it is rooted and its `~` expanded as in a typed CONNECT.
+        std::string endpoint = rebaseEndpointPaths(args.at("endpoint").str(), expandUser);
         std::string err;
+        b->setConfigDir(m.dir);
         const ScriptedStream* had = asScripted(b->unitStream(unit));
         if (!b->connect(unit, endpoint, err)) return textResult(err, true);
         endpoint = canonicalEndpoint(endpoint);
-        // The holder, connected to the console again, keeps the line -- as CONNECT does.
-        if (endpointIsConsole(endpoint) && sess.line && asScripted(sess.line.get()) == had)
-            sess.handover = true;
-        // A unit wired to `console` takes the console now, as after a monitor command --
-        // left alone, it writes guest output onto our stdout (issues #756, #759).
-        std::string conErr;
-        console(m, sess, conErr);
+        const std::string taken = afterConnect(m, sess, endpointIsConsole(endpoint), had);
         Json d = Json::obj();
         d["id"] = Json(b->id);
         d["unit"] = Json(unit);
         d["endpoint"] = Json(endpoint);
-        std::string text = b->id + ":" + unit + " <-> " + endpoint;
-        for (const auto& t : sess.taken) text += "\n" + t;
-        sess.taken.clear();
-        return dataResult(d, text);
+        return dataResult(d, b->id + ":" + unit + " <-> " + endpoint + taken);
     }
 
     return textResult("no such tool: " + name, true);

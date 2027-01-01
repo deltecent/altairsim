@@ -401,6 +401,8 @@ sio1:b: connected to console
 
 **A tap does not change any of this.** A unit on `console|FILE` or `console|socket:PORT` holds the console as a unit on `console` does. `CONNECT` opens the tap first and takes the console second. If the tap cannot open, the unit that held the console keeps it.
 
+**`SET` and `BOARDS ADD` take the console as `CONNECT` does.** `SET sio1:b connect=console` prints the same `console taken from sio0:a`. On a board whose `connect` is a setting of the board, such as `lpc` or `fdcplus`, use `SET lpt0 connect=console` or `BOARDS ADD lpc lpt0 connect=console`. A `BOARDS ADD` that is refused takes nothing.
+
 ### The keyboard is buffered by the host
 
 Keys land in a buffer belonging to the *host*, and a card takes characters from it. That is what lets the STOP key be watched whether or not anybody is reading — while the guest is busy computing, and even when there is no serial card in the machine at all. It is also what lets anything *type for you*: an injected byte and a human's are indistinguishable to the board, because at the level the board sees, there is no difference. MCP's `run` tool, which types `input` and waits `until` a string appears, is built on exactly that.

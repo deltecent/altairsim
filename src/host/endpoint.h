@@ -19,6 +19,8 @@
 
 namespace altair {
 
+struct Property;
+
 // Rebase the host PATHs a spec carries, using a board-supplied resolver (the board
 // is the only thing that knows its config dir). Grammar lives HERE, not in the
 // board: only `in:PATH` / `out:PATH` name a path, and each is rewritten in place --
@@ -27,6 +29,14 @@ namespace altair {
 // a line: it calls openEndpoint() below, which also keeps what the operator typed.
 std::string rebaseEndpointPaths(const std::string&                              spec,
                                 const std::function<std::string(const std::string&)>& rebase);
+
+// What an operator TYPED for the property `key` of `props`, with a leading `~` expanded
+// (core/paths.h): the text itself for a property that is a `path`, and each PATH in an
+// endpoint for `connect`. Any other text comes back as it was. SET, BOARDS ADD, REGION ADD
+// and the --mcp tools call it BEFORE the setter, so a board never stores a `~` that a saved
+// machine file could not use. Not for a value that came from a file.
+std::string expandTyped(const std::vector<Property>& props, const std::string& key,
+                        const std::string& text);
 
 // Open an endpoint for a board: rebase its PATHs with `rebase` (the board's resolvePath;
 // null leaves them as typed), open the result with `open` (the board's injected resolver,

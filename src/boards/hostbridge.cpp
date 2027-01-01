@@ -584,6 +584,7 @@ std::vector<Property> HostBridgeBoard::properties() {
         x.help = "The sandbox root. Guest names resolve here and CANNOT escape it. "
                  "Empty = the shell's working directory";
         x.kind = Kind::Str;
+        x.path = true;
         x.get  = [this] { return Value::ofStr(hostdir_); };
         x.set  = [this](const Value& v, std::string&) {
             hostdir_ = v.s();

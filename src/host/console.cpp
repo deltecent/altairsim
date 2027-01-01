@@ -425,7 +425,7 @@ std::vector<Property> Console::properties() {
     // erase what you already captured. Empty path or `off` closes it. An open failure is
     // reported and leaves logging OFF -- a transcript that silently isn't recording is
     // worse than none. The path is opened as given: whoever sets it has rooted it at the
-    // machine's directory, like any other path (core/paths.h). This does NOT round-trip
+    // machine's directory and expanded a typed `~`, like any other path (core/paths.h). This does NOT round-trip
     // through CONFIG SAVE: it is a diagnostic, not machine hardware, and the save writes
     // only the transform keys of `[console]`.
     {
@@ -435,14 +435,13 @@ std::vector<Property> Console::properties() {
         x.kind    = Kind::Str;
         x.get     = [this] { return Value::ofStr(logPath_); };
         x.set     = [this](const Value& v, std::string& err) {
-            const std::string typed = v.s();
-            if (typed.empty() || typed == "off") {
+            const std::string path = v.s();
+            if (path.empty() || path == "off") {
                 logFile_.close();
                 logFile_.clear();  // drop any error state so the handle is reusable
                 logPath_.clear();
                 return true;
             }
-            const std::string path = expandUser(typed);  // typed path; honor a leading `~`
             std::ofstream f(path, std::ios::out | std::ios::app | std::ios::binary);
             if (!f) {
                 err = "cannot open log file: " + path;

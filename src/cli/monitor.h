@@ -35,9 +35,14 @@ bool wiredToConsole(Board& b, const std::string& unit);
 
 // Take the console for keep:keepUnit: disconnect every other serial unit `holds` names, and
 // return one "console taken from <id>:<unit>" line for each. The one routine for the rule --
-// CONNECT ... console calls it, and so does the --mcp console binding (issue #779).
+// CONNECT, SET ... connect= and BOARDS ADD call it, and so does the --mcp console binding
+// (issues #779, #1100).
 std::vector<std::string> takeConsole(Machine& m, const Board* keep, const std::string& keepUnit,
                                      const ConsoleHolds& holds);
+
+// The serial unit that a SET of `key` wires: `unit` itself, or, for a setting of the BOARD
+// (`unit` empty), the one serial line that the board has. Empty when `key` is not `connect`.
+std::string unitWiredBy(Board& b, const std::string& unit, const std::string& key);
 
 class Monitor {
 public:
@@ -75,8 +80,8 @@ public:
     // blocking -- the client advances with the non-blocking `run` tool (mcp/server.h).
     void setMcpMode(bool b) { mcpMode_ = b; }
 
-    // Who holds the console, for SHOW CONSOLE and CONNECT, and how CONNECT ... console takes
-    // it. The defaults are wiredToConsole() and takeConsole() with it. --mcp sets both, to
+    // Who holds the console, for SHOW CONSOLE and CONNECT, and how CONNECT ... console (or a
+    // SET ... connect=console) takes it. The defaults are wiredToConsole() and takeConsole() with it. --mcp sets both, to
     // find the unit on the session's scripted line too, so SHOW CONSOLE names it and CONNECT
     // takes it during the command (issue #779).
     // CONNECT takes the console after the unit is connected, so a tap that will not open
@@ -291,6 +296,11 @@ private:
     void showClock(std::ostream& out);   // emulated time: T-states since POWER, in seconds
     void showSymbols(const std::vector<std::string>& args, std::ostream& out);
     void flush(std::ostream& out);  // print anything the bus or a board said
+
+    // b:unit was just wired to an endpoint. If that is the console, take it from the unit that
+    // holds it, and say so. `had` is as for ConsoleTaker.
+    void takeConsoleFor(Board& b, const std::string& unit, const ScriptedStream* had,
+                        std::ostream& out);
 
     Machine& m_;
     bool failed_ = false;

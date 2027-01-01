@@ -1418,6 +1418,15 @@ add_test(NAME acceptance-userinit
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/acceptance/userinit.cmake)
 set_tests_properties(acceptance-userinit PROPERTIES LABELS acceptance TIMEOUT 60)
 
+# A `~` is the home folder in a typed path and an ordinary character in a file, from
+# whatever folder the program starts in (issue #1101).
+add_test(NAME acceptance-tilde
+         COMMAND ${CMAKE_COMMAND}
+                 -DSIM=$<TARGET_FILE:altairsim>
+                 -DBIN=${CMAKE_CURRENT_BINARY_DIR}
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/acceptance/tilde.cmake)
+set_tests_properties(acceptance-tilde PROPERTIES LABELS acceptance TIMEOUT 60)
+
 # A file name with a space, run unquoted, is two arguments: the error says names, not
 # machines, states the rule and says how to start from a built-in (issue #712).
 add_test(NAME acceptance-cli-args

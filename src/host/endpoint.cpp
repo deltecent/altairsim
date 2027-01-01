@@ -1,5 +1,7 @@
 #include "host/endpoint.h"
 
+#include "core/board.h"  // findProperty
+#include "core/paths.h"
 #include "core/value.h"
 #include "host/console.h"
 #include "host/file.h"
@@ -295,6 +297,15 @@ static std::string rebaseCanonical(const std::string&                           
 std::string rebaseEndpointPaths(const std::string&                                    spec,
                                 const std::function<std::string(const std::string&)>& rebase) {
     return rebaseCanonical(canonicalEndpoint(spec), rebase);
+}
+
+std::string expandTyped(const std::vector<Property>& props, const std::string& key,
+                        const std::string& text) {
+    const Property* p = findProperty(props, key);
+    if (!p) return text;
+    if (p->path) return expandUser(text);
+    if (p->name == "connect") return rebaseEndpointPaths(text, expandUser);
+    return text;
 }
 
 std::unique_ptr<ByteStream> openEndpoint(

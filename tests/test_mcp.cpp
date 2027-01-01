@@ -14,6 +14,7 @@
 #include "host/stream.h"
 #include "host/tee_stream.h"
 #include "mcp/server.h"
+#include "platform/home.h"
 #include "platform/pty.h"
 #include "platform/socket.h"
 #include "util/json.h"
@@ -2702,6 +2703,34 @@ void test_mcp() {
               "mount on an unknown board is an error, not a silent no-op");
     }
 
+    SECTION("MCP: a ~ in a tool's path is the home folder, and a path starts at the machine (#1101)");
+    if (const std::string home = platform::homeDir(); !home.empty()) {
+        setMediaResolver([](const std::string& path, bool ro, std::string&) {
+            return std::make_unique<MemoryMedia>(path, std::vector<uint8_t>(256256, 0xE5), ro);
+        });
+        Machine m;
+        if (!loadAltmon(m)) return;
+        std::ostringstream add;
+        Monitor(m).exec("BOARDS ADD tarbell fdc0", add);
+        m.dir = "no-such-folder";
+        auto rep = runScript(m,
+            R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mount","arguments":{"id":"fdc0","unit":"drive0","path":"~/a.dsk"}}})" "\n"
+            R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"connect","arguments":{"id":"sio0","unit":"b","endpoint":"in:~/no-such-dir/t.tap"}}})" "\n"
+            R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"board_add","arguments":{"type":"hostbridge","id":"hb0"}}})" "\n"
+            R"({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"board_set","arguments":{"id":"hb0","key":"hostdir","value":"~/x"}}})" "\n");
+        CHECK(rep[1].at("result").at("structuredContent").at("path").str() == home + "/a.dsk",
+              "mount opens the file in the home folder, not in the machine's");
+        auto text = [&](int i) { return rep[i].at("result").at("content").items().at(0).at("text").str(); };
+        const std::string said = text(2);
+        CHECK(said.find(home + "/no-such-dir/t.tap") != std::string::npos &&
+                  said.find("no-such-folder") == std::string::npos,
+              ("connect looks in the home folder too: " + said).c_str());
+        const Board* hb = m.find("hb0");
+        CHECK(hb && hb->configDir() == "no-such-folder", "a board that is added starts at the machine's folder");
+        CHECK(text(4).find("hostdir=" + home + "/x") != std::string::npos,
+              "board_set stores the full path");
+    }
+
     SECTION("MCP: disk_fault_add, _list and _clear -- bad sectors on a mounted disk (#966)");
     {
         setMediaResolver([](const std::string& path, bool ro, std::string&) {
@@ -3395,6 +3424,40 @@ void test_mcp() {
             CHECK(textOf(r).rfind("console taken from sio0:a\n", 0) == 0,
                   "CONNECT says first who it took the console from");
             CHECK(key(mcp, 0x200, "g") == "g" && slurp(in("b2.txt")) == "g", "sio0:b has it");
+
+            // SET takes it in the same way (#1100), once. The holder keeps its line.
+            r = monitor(mcp, "SET sio0:a connect=console");
+            CHECK(textOf(r) == "console taken from sio0:b\nsio0:a: connect=console\n",
+                  ("SET says once who it took the console from: " + textOf(r)).c_str());
+            CHECK(key(mcp, 0x100, "j") == "j", "sio0:a has it");
+            mcp.call("reset", R"({"kind":"bus"})");
+            monitor(mcp, "DEPOSIT 300 3E 03 D3 10 3E 11 D3 10 3E 59 D3 11 76");  // 'Y'
+            monitor(mcp, "RUN 300");
+            mcp.call("step", R"({"count":7})");
+            CHECK(textOf(monitor(mcp, "SET sio0:a connect=console")).find("taken") ==
+                      std::string::npos,
+                  "the holder takes it from nobody");
+            CHECK(mcp.data("recv").at("output").str() == "Y", "and keeps its unread output");
+            r = monitor(mcp, "SET sio0:b connect \"" + bad + "\"");
+            CHECK(LiveMcp::isError(r) && textOf(r).find("no-such-folder") != std::string::npos,
+                  ("SET refuses a tap that cannot open: " + textOf(r)).c_str());
+            CHECK(key(mcp, 0x100, "k") == "k", "sio0:a still has the console");
+
+            // `connect` as the board's own setting, with SET and with the board_set tool.
+            monitor(mcp, "BOARDS ADD lpc lpt0 port=02");
+            r = mcp.call("board_set", R"({"id":"lpt0","key":"connect","value":"console"})");
+            CHECK(textOf(r) == "lpt0: connect=console\nconsole taken from sio0:a",
+                  ("board_set says who it took the console from: " + textOf(r)).c_str());
+            CHECK(textOf(monitor(mcp, "SHOW CONSOLE")).find("held by  lpt0:prn (--mcp)\n") !=
+                      std::string::npos,
+                  "SHOW CONSOLE names lpt0:prn alone");
+            monitor(mcp, "CONNECT sio0:a console");
+            r = monitor(mcp, "SET lpt0 connect=console");
+            CHECK(textOf(r) == "console taken from sio0:a\nlpt0: connect=console\n",
+                  ("and so does SET: " + textOf(r)).c_str());
+            r = monitor(mcp, "SET sio0:b connect=console");
+            CHECK(textOf(r).rfind("console taken from lpt0:prn\n", 0) == 0, "it moves back");
+            CHECK(key(mcp, 0x200, "l") == "l", "and the guest reads and prints on sio0:b");
 
             // A machine file that has the tap. The load replaces every board.
             r = monitor(mcp, "CONFIG LOAD \"" + in("tapped.toml") + "\"");
