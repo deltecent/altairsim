@@ -92,9 +92,9 @@ and no `sleep`. Exit 142 means a stall. Do not repeat a watch.
 
   ```sh
   perl -e 'alarm 600; exec @ARGV' bash -c '
-    legs() { gh run view "$1" --json jobs --jq ".jobs[] | select(.name == \"linux-x86_64\" or .name == \"macos-arm64\") | select(.status == \"completed\") | .name + \" \" + .conclusion"; }
-    until out=$(legs "$1"); [ "$(printf "%s\n" "$out" | grep -c .)" = 2 ]; do sleep 20; done
-    echo "$out"' watch <id>
+    legs() { gh run view <id> --json jobs --jq ".jobs[] | select(.name == \"linux-x86_64\" or .name == \"macos-arm64\") | select(.status == \"completed\") | .name + \" \" + .conclusion"; }
+    until out=$(legs); [ "$(printf "%s\n" "$out" | grep -c .)" = 2 ]; do sleep 20; done
+    echo "$out"'
   ```
 
   Exit 0 means that both legs ended, not that they passed. Each line must say `success`. Report
