@@ -90,6 +90,10 @@ every bus cycle, such as `tarbell`, gains less.
 - **`readonly = "True"` in a `[[board.drive]]` table protects the disk.** Before, ten disk boards
   accepted `True`, `Yes` and `ON` with no message and mounted the disk writable. `writeprotect` and
   `create` had the same fault.
+- **`SYMBOLS LOAD` loads a label that is alone on its line in an `ASM` or `MAC` listing** (issue #1087).
+  Before, it left out the label with no message, because the listing has no address on that line. For
+  example, `AMON.PRN` lost 21 labels, and `BREAK MAIN` did not work. If the listing does not show the
+  address of a label, the command now prints its name.
 - **A `SYMBOLS LOAD` that is refused does not change the symbols.** Before, a relocatable `M80`
   listing gave the error, but `REPLACE` had already removed your symbols.
 - **`CONFIG SAVE` keeps a symbol file that only changes symbols.** Before, it left out a file

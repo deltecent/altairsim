@@ -1,0 +1,29 @@
+                ; MACROS.ASM - LABELS NEAR MACROS, FOR MAC
+ 0100           	ORG	0100H
+                BUMP	MACRO	R
+                	INR	R
+                	ENDM
+                UNUSED	MACRO
+                INBODY:
+                	NOP
+                	ENDM
+                ALONE1:
+                	BUMP	B
+ 0100+04        	INR	B
+                ONCALL:	BUMP	C
+ 0101+0C        	INR	C
+                SKIPPED:
+                	IF	0
+                OFF:
+                	NOP
+                	ELSE
+                ON:
+ 0102 00        	NOP
+                	ENDIF
+                	REPT	2
+                	NOP
+                	ENDM
+ 0103+00        	NOP
+ 0104+00        	NOP
+                LAST:
+ 0105           	END

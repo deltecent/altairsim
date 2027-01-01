@@ -6931,6 +6931,12 @@ bool Monitor::exec(const std::string& line, std::ostream& out) {
             // did parse -- it is not that case.
             if (st.added == 0 && st.redefined == 0)
                 out << "  (found no symbols -- expected a CP/M .SYM or an ASM/M80/MAC .PRN)\n";
+            if (!st.unplaced.empty()) {
+                out << "  (" << st.unplaced.size()
+                    << " label(s) not loaded -- the listing does not show the address:";
+                for (const std::string& name : st.unplaced) out << " " << name;
+                out << ")\n";
+            }
             return true;
         }
 

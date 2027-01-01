@@ -1,0 +1,55 @@
+                ; ALONE.ASM - LABELS THAT ARE ALONE ON A LINE
+ 0000 =         NO	EQU	0
+ 0001 =         YES	EQU	1
+ 0100           	ORG	0100H
+                START:
+ 0100 110C01    	LXI	D,TEXT
+                TWO1:
+                TWO2:			; A COMMENT AFTER THE LABEL
+ 0103 00        	NOP
+                NOCOL
+ 0104 00        	NOP
+                PASTNOTE:
+                
+                ; A COMMENT, AN EQU AND A SET
+ 1234 =         VALUE	EQU	1234H
+ 0001 #         CNT	SET	1
+ 0105 00        	NOP
+                PASTIF:
+                	IF	NO
+                OFF1:
+                OFF2:	NOP
+                OFFVAL	EQU	5
+                OFF3:
+                	ENDIF
+ 0106 00        	NOP
+                	IF	YES
+                ON1:
+ 0107 00        	NOP
+                ON2:
+                	ENDIF
+ 0108 00        	NOP
+                	IF	YES
+                MAYBE1:
+                	ENDIF
+                	IF	NO
+                MAYBE2:
+                	ENDIF
+ 0109 00        	NOP
+                ONIF:	IF	YES
+ 010A 00        	NOP
+                ONENDIF:	ENDIF
+ 010B 00        	NOP
+                TEXT:
+ 010C 4C4F4E4720	DB	'LONG TEXT'
+                PASTDB:
+ 0200           	ORG	0200H
+                BUF:
+ 0200           	DS	16
+                PASTDS:
+ 0300           	ORG	0300H
+ 0300 0001030103	DW	START,TWO1,TWO2,NOCOL,PASTNOTE,PASTIF
+ 030C 0701080109	DW	ON1,ON2,MAYBE1,ONIF,ONENDIF,TEXT
+ 0318 1501000210	DW	PASTDB,BUF,PASTDS,LAST
+                LAST:
+ 0320           	END	START

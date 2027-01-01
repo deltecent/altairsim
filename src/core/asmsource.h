@@ -45,4 +45,8 @@ struct AsmSource {
 AsmSource writeAsmSource(uint16_t lo, std::span<const uint8_t> bytes,
                          const std::vector<uint16_t>& entries, const SymbolTable& syms);
 
+// True for a word that ASM keeps for itself: an instruction, a directive, a register or an
+// operator. It cannot be a label. `word` is in upper case.
+bool isAsmReserved(const std::string& word);
+
 } // namespace altair
